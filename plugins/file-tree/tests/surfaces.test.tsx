@@ -1480,6 +1480,57 @@ test('focus on open off: a bare /filetree toggles the tree and reopens it after 
   expect(opens.at(-1)).toMatchObject({ id: 'file-tree', focus: true })
 })
 
+// Ramzi's patch: the switchboard's eye asks to open and close the tree in one chat through empty files
+// in <config>/mods, and the tree keeps a marker there while it is open (hooks/asks.ts).
+test("the switchboard's open and close requests open and close the tree, and the marker follows it, the tab's close too", { timeoutMs: 20_000, options: { start: 'off' } }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const mods = '/home/k/.claude/mods'
+  const ask = (kind: string) => `${mods}/.${kind}-file-tree-test-session`
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '', files: { [ask('open')]: '' } }
+  const clock = world(on, w, ran)
+  const start = opens.length
+  let closedAt = -1
+  const shown = () => opens.length > start && closedAt !== opens.length
+  const has = (path: string) => w.files?.[path] !== undefined
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('ui.close', () => {
+    closedAt = opens.length
+    return { value: undefined }
+  })
+  on('ui.panes', () => ({ value: shown() ? [{ id: 'file-tree', title: 'File Tree', isFocused: false, isShown: true, isPlaced: true }] : [] }))
+  await $.session.start({ cwd: root, surface: null, isInteractive: false })
+  await clock.settle()
+  await clock.advance(3_100)
+  expect(opens.length, 'a request from before the start opens nothing').toBe(start)
+  expect(has(ask('open')), 'and is dropped').toBe(false)
+  expect(has(ask('shown')), 'no marker while closed').toBe(false)
+
+  w.files = { ...w.files, [ask('open')]: '' }
+  await clock.advance(3_100)
+  expect(shown(), 'an open request opens the tree').toBe(true)
+  expect(opens.at(-1)).toMatchObject({ id: 'file-tree' })
+  expect(has(ask('shown')), 'and writes the marker').toBe(true)
+  expect(has(ask('open')), 'the request is used up').toBe(false)
+
+  w.files = { ...w.files, [ask('close')]: '' }
+  await clock.advance(3_100)
+  expect(shown(), 'a close request closes it').toBe(false)
+  expect(has(ask('shown')), 'and drops the marker').toBe(false)
+  expect(has(ask('close')), 'the request is used up').toBe(false)
+
+  const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
+  expect(JSON.stringify(await $.command.run(bare)), 'a bare /filetree still opens it').toContain('File tree on')
+  await clock.advance(3_100)
+  expect(has(ask('shown')), 'the marker says open').toBe(true)
+  closedAt = opens.length
+  await clock.advance(3_100)
+  expect(has(ask('shown')), "the tab's close drops the marker").toBe(false)
+  const writes = ran.filter(r => r[0] === 'write' && (r[1] ?? '').startsWith(mods)).length
+  await clock.advance(9_300)
+  expect(ran.filter(r => r[0] === 'write' && (r[1] ?? '').startsWith(mods)).length, 'a quiet poll writes nothing').toBe(writes)
+})
+
 const shimmer = (name: string, tone: string) => `"t":${JSON.stringify(name)},"sh":"${tone}"`
 const fullscreen = (args: string) => ({ command: 'filetree', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } }) satisfies CommandRunInput
 

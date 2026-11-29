@@ -8,10 +8,10 @@ each mod from it, so a machine with those settings installs all of them.
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
-| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.13.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.8.0) |
-| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.5.0) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.10) |
+| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.14.0) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.9.0) |
+| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.0) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.11) |
 
 ## Renamed ids
 
@@ -19,8 +19,7 @@ On 2026-11-29 three ids changed: `filetree` became `file-tree`, `helper-desk` be
 `tasks-and-agents` and `chat-inventory` became `context-inventory`; `mods` kept its id. Their
 commands `/helpers` and `/inventory` became `/tasks-agents` and `/context-inventory`, while
 `/filetree` and `/mods` stayed. The `switches.json` keys follow the ids (`tasks-and-agents`,
-`tasks-and-agents:hidden`, `tasks-and-agents:band`, `context-inventory`,
-`context-inventory:hidden`), and so does the plan tool, now `mcp__tasks-and-agents__plan`. A
+`tasks-and-agents:band`, `context-inventory`), and so does the plan tool, now `mcp__tasks-and-agents__plan`. A
 machine that installed the old ids must uninstall them and install the new ones.
 
 ## Where each one comes from
@@ -67,10 +66,15 @@ machine that installed the old ids must uninstall them and install the new ones.
     context-inventory no longer open themselves, and Ramzi's settings set file-tree's `start`
     to `off`). On the desktop app each row draws an icon, an eye and an on/off switch,
     as in Ben AI's newer pane, through `hooks/hit.tsx`, a click layer over each picture; the
-    switches and eyes sit in fixed columns. Ben AI's Open button is gone: the eye already opens
-    a side pane when it shows it. A mod with a panel of its own but no `switches.json`
-    (file-tree) gets an eye that runs its own command (`PANE_COMMAND`, `/filetree`). The eye sits right
-    beside the switch, and the text runs to them before the app cuts it.
+    switches and eyes sit in fixed columns, the eye right beside the switch, and the text runs
+    to them before the app cuts it. Ben AI's Open button is gone.
+  - The eye means "this mod's pane is open in this chat", the same for file-tree,
+    tasks-and-agents and context-inventory: every pane starts closed with its eye closed, one
+    click opens it, the next closes it, and closing it with the tab's ✕ or its Hide button
+    moves the eye too. They agree through files in `<config>/mods/`, per chat (session id):
+    `.open-<id>-<sid>` and `.close-<id>-<sid>` ask the mod to open or close its pane, and the
+    mod keeps `.shown-<id>-<sid>` while its pane is open; each side polls every 3 s and writes
+    only on a change. Ben AI's global `<id>:hidden` flag is left only for a mod with no pane.
   - All three of Ben AI's mods share one `hooks/platform.ts`, cut to Windows and Linux: Ramzi
     works only on PCs, so the third system's branches (and the `uname` probe that chose it) are
     gone. Keep the three copies identical.

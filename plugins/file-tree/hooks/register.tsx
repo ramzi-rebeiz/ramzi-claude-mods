@@ -23,13 +23,18 @@ import { scrollSplit, scrollPreview } from './preview'
 import { canClearPane, CLEAR_PANE_VERSION, clearPane, readOptions } from './options'
 import { onMessage } from './messages'
 import { renderPane } from './pane'
+import { closeTree, endAsks, markShown, openBare, serveAsks, startAsks } from './asks'
 
 // Ramzi's patch: the plugin id is file-tree; the command stays /filetree.
 const PANE = 'file-tree'
 const TREE = { plugin: 'file-tree', key: 'tree' } as const
 const GIT_POLL_MS = 2000
+// Ramzi's patch: the switchboard's open and close requests are read this often (asks.ts); the 2 s
+// git poll is faster than a request needs.
+const ASK_POLL_MS = 3000
 
 let gitPoll: Timer | null = null
+let askPoll: Timer | null = null
 
 export const register: Register = (on, options) => {
   readOptions(options)
@@ -56,6 +61,10 @@ export const register: Register = (on, options) => {
     pics.pictureBase = ((await $.env.get('XDG_RUNTIME_DIR')) || (await $.env.get('TMPDIR')) || '/tmp').replace(/\/+$/, '') || '/'
     machine.home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
     vcs.activityId = Math.max(vcs.activityId, ...(await activities($)).map(a => a.id))
+    // Ramzi's patch: before the tree opens, so its own open writes the marker after this start.
+    await startAsks($).catch(() => undefined)
+    askPoll?.cancel()
+    askPoll = $.clock.every(ASK_POLL_MS, () => void serveAsks($).catch(() => undefined))
     void (async () => {
       const ready = (async () => {
         machine.pointer = await finePointerOk($)
@@ -100,21 +109,20 @@ export const register: Register = (on, options) => {
     if (given === 'keys') return { text: await bindKeys($, machine.home) }
     const mine = given ? undefined : (await $.ui.panes().catch(() => [])).find(p => p.id === PANE)
     if (mine?.isShown) {
-      settings.noDock = true
-      if (zjump.on) jumpClose($)
-      await $.ui.close({ id: PANE }).catch(() => undefined)
+      await closeTree($)
       return { text: 'File tree closed.' }
     }
     const terminal = await $.session.surfaces().then(s => s.includes('terminal'), () => true)
     if (terminal && !e.presentation.isFullscreen) return { text: 'File Tree shows in the sidebar, which needs the fullscreen layout. Run /tui fullscreen, then /filetree.' }
     if (terminal && e.presentation.columns < 110) return { text: 'File Tree shows in the sidebar, which needs a terminal at least 110 columns wide. Widen it, then run /filetree.' }
-    settings.noDock = false
     const arg = given === 'open' ? '' : given
-    const cwd = await cwdOf($)
-    tree.follow = !arg
-    const root = arg ? resolve(cwd, arg, machine.home) : cwd
-    await reset($, root, settings.focusOnOpen || given !== '' || mine?.isPlaced === true)
-    return { text: `File tree on ${shortPath(root)}${tree.follow ? ' (opens on the cwd each session)' : ''}.` }
+    // Ramzi's patch: a bare open is openBare, which the switchboard's open request runs too.
+    if (!arg) return { text: `File tree on ${shortPath(await openBare($, given !== '' || mine?.isPlaced === true))} (opens on the cwd each session).` }
+    settings.noDock = false
+    tree.follow = false
+    const root = resolve(await cwdOf($), arg, machine.home)
+    await reset($, root, true)
+    return { text: `File tree on ${shortPath(root)}.` }
   })
 
   on('tool.call', async ($, e, next) => {
@@ -231,6 +239,7 @@ export const register: Register = (on, options) => {
   on('ui.message', onMessage)
 
   on('session.end', async ($, e, next) => {
+    await endAsks($).catch(() => undefined)
     // Ramzi's patch: the dots on Claude's changes last as long as the session, so the next one starts clean.
     if (tree.cached && Object.keys(tree.cached.edits ?? {}).length) await $.state.set(TREE, { ...tree.cached, edits: {} }).catch(() => undefined)
     tree.cached = null
@@ -254,13 +263,23 @@ export const register: Register = (on, options) => {
     return result
   })
 
+  // Ramzi's patch: the switchboard's eye follows an open or a close these hooks hear (/filetree, the
+  // tab's ✕) at once, and the rest from the 3 s poll (asks.ts).
+  on('ui.open', async ($, e, next) => {
+    const result = await next(e)
+    if (e.id === PANE) await markShown($, true).catch(() => undefined)
+    return result
+  })
+
   on('ui.close', async ($, e, next) => {
     if (e.id === PANE && zjump.on) jumpClose($)
     if (e.id === PANE) {
       ui.shortcutsShown = settings.shortcutsSetting === 'always'
       ui.shortcutsTop = 0
     }
-    return next(e)
+    const result = await next(e)
+    if (e.id === PANE) await markShown($, false).catch(() => undefined)
+    return result
   })
 
   on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {

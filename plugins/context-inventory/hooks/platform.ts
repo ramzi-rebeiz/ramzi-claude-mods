@@ -89,6 +89,66 @@ export async function removeFile($: EngineInterface, path: string) {
   else await $.process.run(['rm', '-f', path])
 }
 
+// ---- A pane per chat, opened and closed through files ----
+// Ramzi's patch: the switchboard's eye means "this mod's pane is open in this chat", the same for
+// every pane mod. The eye asks with an empty .open-<id>-<sid> or .close-<id>-<sid> in <config>/mods;
+// the mod answers on its next poll and keeps .shown-<id>-<sid> there exactly while its pane is open
+// in that chat, which the eye reads.
+export type PaneFile = 'open' | 'close' | 'shown'
+export function paneFile($: EngineInterface, kind: PaneFile, id: string, sid: string) {
+  return `${claudeDirOf($)}/mods/.${kind}-${id}-${sid}`
+}
+export async function writeEmpty($: EngineInterface, path: string) {
+  await mkdirs($, path.slice(0, path.lastIndexOf('/')))
+  await $.fs.write(path, '')
+}
+export async function removeIfThere($: EngineInterface, path: string) {
+  if (await $.fs.exists(path).catch(() => false)) await removeFile($, path)
+}
+// The pane mod's side, one pane per plugin: its ui.open and ui.close hooks call markPane, which
+// writes or removes the marker only when it changes: every state write redraws the desktop app, and
+// a poll that wrote each time made it jitter.
+let paneSid = ''
+let paneMarked: boolean | null = null
+export async function markPane($: EngineInterface, id: string, up: boolean) {
+  if (!paneSid || paneMarked === up) return
+  const path = paneFile($, 'shown', id, paneSid)
+  if (up) await writeEmpty($, path)
+  else await removeIfThere($, path)
+  paneMarked = up
+}
+// A session's start or a reload: a request left from before is dropped, so nothing opens by itself,
+// and the marker says what the engine's record of this plugin's open panes says.
+export async function startPane($: EngineInterface, id: string, pane: string, sid: string) {
+  paneSid = sid
+  paneMarked = null
+  if (!sid) return
+  await removeIfThere($, paneFile($, 'open', id, sid))
+  await removeIfThere($, paneFile($, 'close', id, sid))
+  await markPane($, id, await $.ui.panes().then(ps => ps.some(p => p.id === pane), () => false))
+}
+export async function endPane($: EngineInterface, id: string) {
+  await markPane($, id, false)
+  paneSid = ''
+  paneMarked = null
+}
+// One poll: answer this chat's request, then drop it, answered or not; then the marker follows the
+// engine's record, so a close no hook heard (the tab's ✕ is heard by ui.close) still reaches the eye.
+export async function servePane($: EngineInterface, id: string, pane: string, open: () => Promise<unknown>, close: () => Promise<unknown>) {
+  if (!paneSid) return
+  for (const [kind, act] of [['open', open], ['close', close]] as const) {
+    const path = paneFile($, kind, id, paneSid)
+    if (!(await $.fs.exists(path).catch(() => false))) continue
+    try {
+      await act()
+    } finally {
+      await removeFile($, path)
+    }
+  }
+  const up = await $.ui.panes().then(ps => ps.some(p => p.id === pane), () => null)
+  if (up !== null) await markPane($, id, up)
+}
+
 // ---- Open a file or a link with its default app ----
 // Windows: Start-Process (Explorer wants backslashes in a file path).
 // Linux: xdg-open, then wslview (WSL), then gio open. Resolves { exitCode, stderr }.

@@ -18,7 +18,8 @@ const disk = (p: string) => {
 }
 
 /** Mocks every $ call the mod makes. `files` is the fake disk. */
-function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][]) {
+// Ramzi's patch: up is the engine's record of open panes, which a test empties as the tab's ✕ does.
+function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], up = new Set<string>()) {
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
   on('command.register', async () => ({ value: undefined }) as never)
   on('command.list', async () => ({ value: [] }) as never)
@@ -56,12 +57,15 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
   on('ui.invalidate', async () => ({ value: undefined }) as never)
   on('ui.open', async ($, e) => {
     opened.push((e as { id: string }).id)
+    up.add((e as { id: string }).id)
     return { value: { id: (e as { id: string }).id } } as never
   })
   on('ui.close', async ($, e) => {
     opened.push(`closed:${(e as { id: string }).id}`)
+    up.delete((e as { id: string }).id)
     return { value: undefined } as never
   })
+  on('ui.panes', async () => ({ value: [...up].map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }) as never)
   on('ui.toast', async () => ({ value: undefined }) as never)
   on('tool.call', async () => ({ result: 'ok' }) as never)
   return clock
@@ -209,48 +213,62 @@ for (const surface of ['desktop', 'terminal'] as const) {
 }
 
 const SW = '~/.claude/mods/switches.json'
+const MARK = '~/.claude/mods/.shown-context-inventory-sid'
+const ASK = (kind: 'open' | 'close') => `~/.claude/mods/.${kind}-context-inventory-sid`
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`Hide writes the shared flag, closes the pane and stops auto-open (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  // Ramzi's patch: these two tests said Hide wrote the global "context-inventory:hidden" flag and that
+  // the flag kept the pane from opening. The pane now opens and closes in one chat, and keeps the
+  // marker the switchboard's eye reads.
+  test(`Hide closes the pane in this chat only, writes no flag and drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const opened: string[] = []
     const clock = setup(on, files, opened, [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
+    expect(MARK in files, 'no marker while closed').toBe(false)
+    await $.command.run({ command: 'context-inventory', args: '' } as never)
+    expect(MARK in files, 'the marker says open').toBe(true)
     const ui = await $.ui.mount({ plugin: 'context-inventory', surface, component: 'Pane', requestId: 'context-inventory', props: paneProps })
     expect(await ui.find({ key: 'hide' }), 'a Hide button').toBeDefined()
     await ui.press({ key: 'hide' })
-    expect(JSON.parse(files[SW] ?? '{}'), 'flag written').toEqual({ 'context-inventory:hidden': true })
     expect(opened, 'the pane closed').toContain('closed:context-inventory')
-
-    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
-    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
-    await clock.settle()
-    expect(opened, 'no auto-open while hidden').not.toContain('context-inventory')
+    expect(MARK in files, 'the marker goes').toBe(false)
+    expect(SW in files, 'no flag written').toBe(false)
   })
 
-  test(`clearing the flag lets Show open the pane again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = { [SW]: JSON.stringify({ 'context-inventory:hidden': true }) }
+  test(`nothing opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    // A hidden flag from before, which nothing reads any more, and a request left from before the start.
+    const files: Record<string, string> = { [SW]: JSON.stringify({ 'context-inventory:hidden': true }), [ASK('open')]: '' }
     const opened: string[] = []
-    const clock = setup(on, files, opened, [])
+    const up = new Set<string>()
+    const clock = setup(on, files, opened, [], up)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
     await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
-    await clock.settle()
-    expect(opened, 'hidden at start').not.toContain('context-inventory')
-
-    // Show in /mods clears the flag and writes the open request.
-    files[SW] = '{}'
-    files['~/.claude/mods/.open-context-inventory-sid'] = ''
     await clock.advance(3500)
-    expect(opened, 'the pane opened').toContain('context-inventory')
+    expect(opened, 'a request from before the start opens nothing').not.toContain('context-inventory')
+    expect(ASK('open') in files, 'and is dropped').toBe(false)
 
-    // /context-inventory also clears the flag.
-    files[SW] = JSON.stringify({ 'context-inventory:hidden': true })
+    files[ASK('open')] = ''
     await clock.advance(3500)
+    expect(opened, 'an open request opens the pane').toContain('context-inventory')
+    expect(MARK in files, 'and writes the marker').toBe(true)
+    expect(ASK('open') in files, 'the request is used up').toBe(false)
+
+    files[ASK('close')] = ''
+    await clock.advance(3500)
+    expect(opened, 'a close request closes it').toContain('closed:context-inventory')
+    expect(MARK in files, 'and drops the marker').toBe(false)
+    expect(ASK('close') in files, 'the request is used up').toBe(false)
+
     await $.command.run({ command: 'context-inventory', args: '' } as never)
-    expect(JSON.parse(files[SW] ?? '{}'), '/context-inventory clears the flag').toEqual({})
+    expect(MARK in files, 'open again').toBe(true)
+    // The tab's ✕: the engine drops the pane (a test cannot raise ui.close, whose hook drops the
+    // marker at once); the next poll reads the engine's record.
+    up.delete('context-inventory')
+    await clock.advance(3500)
+    expect(MARK in files, 'the ✕ drops the marker').toBe(false)
   })
 }
 

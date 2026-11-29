@@ -10,6 +10,20 @@ async function hit(v: View, surface: string, key: string) {
   else await v.press({ key })
 }
 
+// Ramzi's patch: what a pane mod's eye reads: the drawn eye's alt on the desktop app, the button's
+// word in the terminal.
+type Found = { text?: string; props: Record<string, unknown> }
+type Finder = { find: (q: object) => Promise<unknown>; findAll: (q: object) => Promise<unknown[]> }
+async function eyeSays(v: Finder, surface: string, title: string, name: string) {
+  if (surface === 'desktop') {
+    const pics = (await v.findAll({ type: 'Svg' })) as Found[]
+    const alt = String(pics.find(p => String(p.props.alt).startsWith(`${title} pane`))?.props.alt ?? '')
+    return alt.endsWith('open') ? 'open' : alt.endsWith('closed') ? 'closed' : ''
+  }
+  const text = ((await v.find({ key: `show-${name}` })) as Found | undefined)?.text ?? ''
+  return /Open/.test(text) ? 'open' : /Closed/.test(text) ? 'closed' : ''
+}
+
 // The seven mods the pane knows by name, installed in a mods folder and each reading
 // switches.json: the pane draws a known mod's row only when it finds that mod installed.
 const KNOWN = ['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'tasks-and-agents', 'context-inventory']
@@ -29,7 +43,7 @@ function knownList(path: string) {
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`switches a mod off, and Show opens a side pane (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
+  test(`switches a mod off, and the eye opens and closes a side pane in this chat (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const opened: string[] = []
     const find = (end: string) => Object.keys(files).find(k => k.endsWith(end))
@@ -42,7 +56,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
       opened.push((e as { id: string }).id)
       return { value: { isPlaced: true } } as never
     })
-    on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
+    // Ramzi's patch: rm removes the file, as the eye drops a request the other way before asking.
+    on('process.run', async (_$, e) => {
+      const argv = (e as { argv: string[] }).argv
+      if (argv[0] === 'rm') delete files[argv[argv.length - 1] ?? '']
+      return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+    })
     on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files || knownFile((e as { path: string }).path) !== undefined }) as never)
     on('fs.read', async ($, e) => {
       const path = (e as { path: string }).path
@@ -69,7 +88,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
     expect(await v.find({ text: 'Cache Clock' }), 'first row').toBeDefined()
     expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
-    expect(await v.find({ text: /Off means off in every chat\. Hidden keeps it on but out of sight\. Changes apply within 3 seconds\./ }), 'footer').toBeDefined()
+    expect(await v.find({ text: /Off means off in every chat\. An eye opens or closes its mod's pane in this chat\. Changes apply within 3 seconds\./ }), 'footer').toBeDefined()
     expect(await v.find({ text: 'New mods appear here by themselves.' }), 'footer line on new mods').toBeDefined()
     // Ramzi's patch: tasks-and-agents is shown as Tasks and Agents.
     expect(await v.find({ text: 'Tasks and Agents' }), 'tasks-and-agents shows as Tasks and Agents').toBeDefined()
@@ -84,15 +103,36 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock off').toEqual({ 'cache-clock': false })
     expect(await v.find({ text: 'Cache Clock is off in every chat.' }), 'note after the press').toBeDefined()
 
-    // Tasks and Agents (tasks-and-agents): Hide, then Show, which clears the flag and leaves the empty request file for this chat.
+    // Ramzi's patch: this part pressed Hide, then Show, on the global "tasks-and-agents:hidden" flag.
+    // The eye now means "its pane is open in this chat": closed at the start, a press asks to open,
+    // the mod's marker keeps it open, and the next press asks to close. No hidden flag is written.
+    expect(await eyeSays(v as never, surface, 'Tasks and Agents', 'tasks-and-agents'), 'closed at the start').toBe('closed')
     await hit(v as never, surface, 'show-tasks-and-agents')
-    expect(JSON.parse(files[sw] ?? '{}'), 'desk hidden').toEqual({ 'cache-clock': false, 'tasks-and-agents:hidden': true })
-    expect(find('/.claude/mods/.open-tasks-and-agents-sid-123'), 'no request on Hide').toBeUndefined()
-    await hit(v as never, surface, 'show-tasks-and-agents')
-    expect(JSON.parse(files[sw] ?? '{}'), 'desk shown').toEqual({ 'cache-clock': false })
     const ask = find('/.claude/mods/.open-tasks-and-agents-sid-123') ?? ''
-    expect(ask, 'request file has the session id').not.toBe('')
+    expect(ask, 'open request for this chat').not.toBe('')
     expect(files[ask], 'request file is empty').toBe('')
+    expect(JSON.parse(files[sw] ?? '{}'), 'no hidden flag').toEqual({ 'cache-clock': false })
+    expect(await eyeSays(v as never, surface, 'Tasks and Agents', 'tasks-and-agents'), 'open at once').toBe('open')
+    // The mod answers: the request goes, its marker comes; the next poll reads the marker.
+    delete files[ask]
+    files[ask.replace('/.open-', '/.shown-')] = ''
+    await clock.advance(3_100)
+    expect(await eyeSays(v as never, surface, 'Tasks and Agents', 'tasks-and-agents'), 'open from the marker').toBe('open')
+    await hit(v as never, surface, 'show-tasks-and-agents')
+    expect(find('/.claude/mods/.close-tasks-and-agents-sid-123'), 'close request for this chat').toBeDefined()
+    expect(await eyeSays(v as never, surface, 'Tasks and Agents', 'tasks-and-agents'), 'closed at once').toBe('closed')
+    // The mod closes it and drops the marker.
+    delete files[find('/.claude/mods/.close-tasks-and-agents-sid-123') ?? '']
+    delete files[ask.replace('/.open-', '/.shown-')]
+    await clock.advance(3_100)
+    expect(await eyeSays(v as never, surface, 'Tasks and Agents', 'tasks-and-agents'), 'closed from the marker').toBe('closed')
+
+    // A request no mod answers holds the eye 10 s; the poll after that reads the marker.
+    await hit(v as never, surface, 'show-context-inventory')
+    expect(await eyeSays(v as never, surface, 'Context Inventory', 'context-inventory'), 'open while it waits').toBe('open')
+    await clock.advance(13_100)
+    expect(await eyeSays(v as never, surface, 'Context Inventory', 'context-inventory'), 'unanswered, the marker says closed').toBe('closed')
+    expect(JSON.parse(files[sw] ?? '{}'), 'still no hidden flag').toEqual({ 'cache-clock': false })
 
     // Off: Shown/Hidden cannot be pressed for that mod, and On brings the key back out.
     await hit(v as never, surface, 'toggle-tasks-and-agents')
@@ -134,7 +174,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const sw = find('/.claude/mods/switches.json') ?? ''
     expect(JSON.parse(files[sw] ?? '{}'), 'hidden key set').toEqual({ 'cache-clock:hidden': true })
     expect(await v.find({ text: 'Cache Clock is hidden in every chat.' }), 'note says hidden').toBeDefined()
-    expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
+    // Ramzi's patch: on the desktop app this check found "Hidden" in the old footer; the row's word is
+    // the drawn eye's alt there.
+    if (surface === 'desktop') expect((await v.findAll({ type: 'Svg' })).some(p => String((p as Found).props.alt) === 'Cache Clock hidden'), 'the eye reads hidden').toBe(true)
+    else expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
     expect(find('/.claude/mods/.open-cache-clock-sid-123'), 'a band mod needs no open request').toBeUndefined()
 
     await hit(v as never, surface, 'show-cache-clock')
@@ -239,7 +282,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // Ramzi's patch: its known name is Tasks and Agents.
     expect(await v.find({ text: 'Tasks and Agents' }), 'tasks-and-agents keeps its known name').toBeDefined()
     expect(await v.find({ text: 'long text' }), 'and its known description').toBeUndefined()
-    expect(await v.find({ key: 'show-tasks-and-agents' }), 'and its Shown/Hidden').toBeDefined()
+    expect(await v.find({ key: 'show-tasks-and-agents' }), 'and its eye').toBeDefined()
     expect(await v.find({ text: 'Cache Clock' }), 'a known mod that is not installed gets no row').toBeUndefined()
     expect(await v.find({ key: 'toggle-brain-dump' }), 'nor does Brain-Dump').toBeUndefined()
     expect(await v.find({ key: 'show-zeta-notes' }), 'a new mod has no Shown/Hidden').toBeUndefined()
@@ -368,9 +411,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
-// Ramzi's patch: a mod with a panel of its own and no switches.json gets an eye that runs its command.
+// Ramzi's patch: this test said file-tree's eye ran /filetree (PANE_COMMAND), which only opens, so a
+// second press could not close it. Its eye now asks through the request files, as the other pane mods'.
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`the eye on a panel mod runs its own command (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
+  test(`file-tree's eye asks to open and close its pane in this chat (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
     const files: Record<string, string> = {
       '/opt/p/file-tree/.claude-plugin/plugin.json': JSON.stringify({ name: 'file-tree', description: 'Progress of each agent' }),
       '/opt/p/file-tree/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
@@ -389,7 +433,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     })
     mock.clock(on, { now: new Date(2026, 10, 29, 12, 0).getTime() })
     on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
-    on('process.run', async ($, e) => ({ value: { exitCode: 0, stdout: (e as { argv: string[] }).argv[0] === 'uname' ? 'Linux\n' : '', stderr: '' } }) as never)
+    on('process.run', async ($, e) => {
+      const argv = (e as { argv: string[] }).argv
+      if (argv[0] === 'rm') delete files[argv[argv.length - 1] ?? '']
+      return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+    })
     on('fs.exists', async ($, e) => ({ value: at((e as { path: string }).path) !== undefined }) as never)
     on('fs.read', async ($, e) => {
       const k = at((e as { path: string }).path)
@@ -414,9 +462,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ key: 'show-file-tree' }), 'it has an eye').toBeDefined()
     expect(await v.find({ key: 'toggle-file-tree' }), 'and its Claude Code switch').toBeDefined()
 
+    expect(await eyeSays(v as never, surface, 'File Tree', 'file-tree'), 'closed at the start').toBe('closed')
     await hit(v as never, surface, 'show-file-tree')
-    expect(ran, 'the eye runs /filetree').toEqual(['filetree'])
-    expect(await v.find({ text: "File Tree's panel toggled in this chat." }), 'note').toBeDefined()
+    expect(ran, 'no command runs').toEqual([])
+    expect(at('/.claude/mods/.open-file-tree-sid-8'), 'an open request').toBeDefined()
+    expect(await v.find({ text: 'Opening File Tree in this chat.' }), 'note').toBeDefined()
+    files['/home/tom/.claude/mods/.shown-file-tree-sid-8'] = ''
+    delete files[at('/.claude/mods/.open-file-tree-sid-8') ?? '']
+    await hit(v as never, surface, 'show-file-tree')
+    expect(at('/.claude/mods/.close-file-tree-sid-8'), 'the second press asks to close').toBeDefined()
 
     // Turned off in Claude Code's settings, it keeps its switch but loses the eye.
     files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'file-tree@market': false } })

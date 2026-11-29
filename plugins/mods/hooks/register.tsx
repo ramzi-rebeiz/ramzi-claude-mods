@@ -1,11 +1,11 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { claudeDirOf, findPaths, homeOf, isWin, mkdirs } from './platform'
+import { claudeDirOf, findPaths, homeOf, isWin, mkdirs, paneFile, removeIfThere, writeEmpty } from './platform'
 
 // The Mods pane: one row per knowledge-work mod, with an On/Off switch that works
 // in every chat (switches.json). Mods that draw something also get Shown/Hidden,
 // kept as "<name>:hidden": true in the same file. Showing a side pane, or the
-// Refresh panel, also leaves an open request for this chat. A mod with a panel of its own
-// but no switches.json gets an eye that runs its own command (PANE_COMMAND).
+// Refresh panel, also leaves an open request for this chat. Ramzi's patch: a pane mod's eye
+// (PANE_MODS) opens and closes its pane in this chat instead, through paneFile in platform.ts.
 // The list is found on disk, not typed in: every folder under <config>/mods with a
 // plugin.json and a hooks.json that has "modules", every CLAUDE_CODE_PLUGIN_DIRS
 // folder, every plugin in <config>/plugins/installed_plugins.json, and this chat's own
@@ -68,10 +68,14 @@ const ICON_OF: Record<string, string> = {
   'output-tray': 'inbox',
 }
 const iconOf = (name: string) => ICON_OF[name] ?? 'box'
-// These mods own a panel the switchboard cannot see ($.ui.panes() lists only this plugin's
-// panes), so the eye runs the mod's own command, which toggles its panel in this chat.
-// Ramzi's patch: file-tree keeps its /filetree command.
-const PANE_COMMAND: Record<string, string> = { 'file-tree': 'filetree' }
+// Ramzi's patch: these mods own a pane the switchboard cannot see ($.ui.panes() lists only this
+// plugin's panes), so each keeps a marker file while its pane is open in a chat (paneFile). Their eye
+// reads it and writes an open or close request; it never writes "<id>:hidden", which is left to a
+// mod with no pane. The eye said shown for a pane that started closed, so the first press hid nothing.
+const PANE_MODS = new Set(['tasks-and-agents', 'context-inventory', 'file-tree'])
+// A press shows its outcome at once and holds it while its request waits this long for the mod;
+// after that, or once the mod took the request, the marker says.
+const ASK_MS = 10_000
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
 }
@@ -99,14 +103,17 @@ const MODS: readonly Mod[] = [
   { name: 'brain-dump', title: 'Brain-Dump Shaper', what: 'Turns long rambling prompts into clear briefs', hide: false, ask: false, tip: '' },
   // Ramzi's patch: Ben AI's helper-desk and chat-inventory, renamed tasks-and-agents (/tasks-agents) and
   // context-inventory (/context-inventory) on 2026-11-29, with their switches.json keys.
-  { name: 'tasks-and-agents', title: 'Tasks and Agents', what: 'Task list and progress bar, plus a card per subagent', hide: true, ask: true, tip: '/tasks-agents to open' },
-  { name: 'context-inventory', title: 'Context Inventory', what: 'Connectors, files and skills this chat used', hide: true, ask: true, tip: '/context-inventory to open' },
+  { name: 'tasks-and-agents', title: 'Tasks and Agents', what: 'Task list and progress bar, plus a card per subagent', hide: false, ask: false, tip: '/tasks-agents to open' },
+  { name: 'context-inventory', title: 'Context Inventory', what: 'Connectors, files and skills this chat used', hide: false, ask: false, tip: '/context-inventory to open' },
 ]
 
 // Module variables reset on a reload; the switches themselves live in the file.
 let sid = ''
 let lastRaw = ''
 let cache: { at: number; rows: Row[] } | null = null
+// Ramzi's patch: the press each pane mod's eye last made in this chat, and the eyes last drawn.
+const asked = new Map<string, { open: boolean; at: number }>()
+let eyesDrawn = ''
 
 const NOT_SWITCHABLE = 'Not switchable: it is not installed as a plugin, so only removing its folder turns it off.'
 
@@ -201,6 +208,22 @@ async function askOpen($: EngineInterface, name: string) {
   if (!sid) throw new Error('no session id')
   await $.fs.write(`${claudeDirOf($)}/mods/.open-${name}-${sid}`, '')
 }
+
+// Ramzi's patch: whether a pane mod's pane is open in this chat: what the last press asked while
+// its request still waits, else the mod's own marker.
+async function paneOpen($: EngineInterface, name: string) {
+  if (!sid) return false
+  const ask = asked.get(name)
+  const exists = (path: string) => $.fs.exists(path).catch(() => false)
+  if (ask && (await $.clock.now()) - ask.at < ASK_MS && (await exists(paneFile($, ask.open ? 'open' : 'close', name, sid)))) return ask.open
+  return exists(paneFile($, 'shown', name, sid))
+}
+async function eyesOf($: EngineInterface, rows: readonly Row[]) {
+  const out = new Map<string, boolean>()
+  for (const r of rows) if (PANE_MODS.has(r.name)) out.set(r.name, await paneOpen($, r.name))
+  return out
+}
+const eyesSig = (eyes: ReadonlyMap<string, boolean>) => [...eyes].map(([n, up]) => `${n}:${up}`).join(',')
 
 async function readText($: EngineInterface, path: string) {
   try {
@@ -455,11 +478,14 @@ async function scanPoll($: EngineInterface) {
   if (sigOf(rows) !== before) $.ui.invalidate('ui.render')
 }
 
-// Another chat may flip a switch: redraw when the file changes.
+// Another chat may flip a switch: redraw when the file changes. Ramzi's patch: or when a pane
+// mod's pane opened or closed in this chat; nothing is written, only a changed eye redraws.
 async function poll($: EngineInterface) {
   const raw = await readRaw($)
-  if (raw === lastRaw) return
+  const eyes = cache ? eyesSig(await eyesOf($, cache.rows)) : eyesDrawn
+  if (raw === lastRaw && eyes === eyesDrawn) return
   lastRaw = raw
+  eyesDrawn = eyes
   $.ui.invalidate('ui.render')
 }
 
@@ -469,6 +495,7 @@ export const register: Register = on => {
       await findPaths($)
       sid = await $.session.id()
       cache = null
+      asked.clear()
       await $.command.register({ name: 'mods', description: 'Open the Mods pane: turn each mod on or off, or show or hide it, in every chat', immediate: true })
       lastRaw = await readRaw($)
       // Ramzi's patch: the switchboard is the one pane that opens at a session's start; every other
@@ -537,6 +564,8 @@ export const register: Register = on => {
       await log($, 'scan', err)
       list = []
     }
+    const eyes = await eyesOf($, list)
+    eyesDrawn = eyesSig(eyes)
 
     // A drawn picture with a Client layer over it: the layer takes the click. The picture's
     // key carries its state, so a flip draws the new one.
@@ -553,8 +582,9 @@ export const register: Register = on => {
     const rows = list.map(m => {
       const off = m.via === 'file' ? isOff(json, m.name) : m.via === 'plugin' ? pluginOff(settings, m.plugin) : false
       const hidden = isHidden(json, m.name)
-      const canHide = m.hide && m.via === 'file'
-      const panel = !canHide && Object.hasOwn(PANE_COMMAND, m.name)
+      const panel = PANE_MODS.has(m.name)
+      const canHide = !panel && m.hide && m.via === 'file'
+      const up = eyes.get(m.name) === true
       const controls = m.switchable || panel
       const width = controls ? left : cols - (drawn ? 3 : 0)
       // The desktop app draws proportional text, narrower than a cell per letter, so a cut by
@@ -603,8 +633,7 @@ export const register: Register = on => {
               <Box flexDirection="row" alignItems="center" flexShrink={0} width={DRAWN_CONTROLS_COLS}>
                 <Box flexShrink={0} width={DRAWN_EYE_COLS} flexDirection="row" justifyContent="flex-end">
                   {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, eyeSvg(!hidden, false), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 22) : null}
-                  {/* Whether its panel is open cannot be read, so the eye is always drawn open. */}
-                  {panel && !off ? hitBox(`show-${m.name}`, 'panel', eyeSvg(true, false), `${m.title} panel`, 26, 22) : null}
+                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', eyeSvg(up, false), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 22) : null}
                 </Box>
                 <Box flexShrink={0} width={DRAWN_SWITCH_COLS} flexDirection="row" justifyContent="flex-end">
                   {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 36, 22) : null}
@@ -637,10 +666,10 @@ export const register: Register = on => {
                 )
               ) : panel ? (
                 off ? (
-                  <Text dimColor>Panel</Text>
+                  <Text dimColor>Closed</Text>
                 ) : (
                   <Button key={`show-${m.name}`} onPress={noop}>
-                    Panel
+                    {up ? <Text color={GOOD}>Open</Text> : <Text dimColor>Closed</Text>}
                   </Button>
                 )
               ) : null}
@@ -667,7 +696,7 @@ export const register: Register = on => {
             </Text>
           ) : null}
           <Text dimColor wrap="wrap">
-            Off means off in every chat. Hidden keeps it on but out of sight. Changes apply within 3 seconds.
+            Off means off in every chat. An eye opens or closes its mod's pane in this chat. Changes apply within 3 seconds.
           </Text>
           <Text dimColor wrap="wrap">
             A mod without its own switch is switched by Claude Code, from the next chat.
@@ -715,18 +744,26 @@ async function pressShow($: EngineInterface, name: string) {
   }
 }
 
-// The eye: Shown/Hidden for a mod that reads switches.json, else its own panel command.
+// The eye: a pane mod's pane in this chat, else Shown/Hidden for a mod that reads switches.json.
 async function pressEye($: EngineInterface, name: string) {
   const rows = await getRows($)
-  if (rows.some(m => m.name === name && m.hide && m.via === 'file')) return pressShow($, name)
-  const command = Object.hasOwn(PANE_COMMAND, name) ? PANE_COMMAND[name] : undefined
   const mod = rows.find(m => m.name === name)
-  if (!command || !mod) return
+  if (mod && PANE_MODS.has(name)) return pressPane($, mod)
+  if (rows.some(m => m.name === name && m.hide && m.via === 'file')) return pressShow($, name)
+}
+
+// Ramzi's patch: open the pane when the eye reads closed, close it when it reads open. A request the
+// other way still waiting is dropped first, or the mod would answer both.
+async function pressPane($: EngineInterface, mod: Row) {
   try {
-    await $.command.run({ command, args: '' })
-    await $.state.set(NOTE, `${mod.title}'s panel toggled in this chat.`)
+    if (!sid) throw new Error('no session id')
+    const open = !(await paneOpen($, mod.name))
+    await removeIfThere($, paneFile($, open ? 'close' : 'open', mod.name, sid))
+    await writeEmpty($, paneFile($, open ? 'open' : 'close', mod.name, sid))
+    asked.set(mod.name, { open, at: await $.clock.now() })
+    await $.state.set(NOTE, `${open ? 'Opening' : 'Closing'} ${mod.title} in this chat.`)
   } catch (err) {
-    await log($, `panel ${name}`, err)
-    await $.state.set(NOTE, failNote($, `Could not toggle ${mod.title}'s panel`, err))
+    await log($, `pane ${mod.name}`, err)
+    await $.state.set(NOTE, failNote($, `Could not open or close ${mod.title}`, err))
   }
 }

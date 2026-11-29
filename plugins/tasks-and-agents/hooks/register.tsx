@@ -1,5 +1,5 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
-import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
+import { claudeDirOf, endPane, findPaths, markPane, mkdirs, servePane, startPane } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { connectorName, splitTool } from './connectors'
@@ -16,7 +16,6 @@ const CLOCK = { plugin: 'tasks-and-agents', key: 'clock' } as const
 const VIEW = { plugin: 'tasks-and-agents', key: 'view' } as const
 const COST = { plugin: 'tasks-and-agents', key: 'cost' } as const
 const OFF = { plugin: 'tasks-and-agents', key: 'off' } as const
-const HIDDEN = { plugin: 'tasks-and-agents', key: 'hidden' } as const
 const PLAN = { plugin: 'tasks-and-agents', key: 'plan' } as const
 const SHIM = { plugin: 'tasks-and-agents', key: 'shimmer' } as const
 // Ramzi's patch: false while the person hid the bar above the chat from the pane.
@@ -185,10 +184,10 @@ let home = ''
 let claudeDir = ''
 let sessionId = ''
 let off = false
-// "tasks-and-agents:hidden": true in switches.json closes the pane and stops it opening by itself.
-let hidden = false
+// Ramzi's patch: Ben AI's "tasks-and-agents:hidden" (in every chat) is gone; the pane opens and
+// closes per chat, and the switchboard's eye follows its marker (markPane in platform.ts).
 // Ramzi's patch: "tasks-and-agents:band": false in switches.json hides the bar above the prompt in every
-// chat; the pane's copy still draws. Apart from "hidden", which hides both.
+// chat; the pane's copy still draws.
 let bandOn = true
 let ticker: { cancel: () => void } | null = null
 // Ramzi's patch: the slow clock for elapsed times, when a terminal pane last drew (0: never),
@@ -605,13 +604,12 @@ async function setOff($: EngineInterface, value: boolean) {
   await $.state.set(OFF, off)
   if (off) {
     $.ui.status(undefined)
-    await $.ui.close({ id: PANE }).catch(() => undefined)
+    await closePane($)
   }
   syncTimers($)
   syncShimmer($)
 }
 
-const HIDE_KEY = `${NAME}:hidden`
 // Ramzi's patch: the key for the bar above the prompt; it is written only as false, shown deletes it.
 const BAND_KEY = `${NAME}:band`
 const switchesPath = () => `${claudeDir}/mods/switches.json`
@@ -625,14 +623,6 @@ async function readSwitches($: EngineInterface): Promise<Record<string, unknown>
 async function readSwitch($: EngineInterface) {
   try {
     const json = await readSwitches($)
-    const nowHidden = json[`${NAME}:hidden`] === true
-    if (nowHidden && !hidden) await $.ui.close({ id: PANE }).catch(() => undefined)
-    if (nowHidden !== hidden) {
-      hidden = nowHidden
-      // The band reads this key, so a change redraws it.
-      await $.state.set(HIDDEN, hidden)
-      syncShimmer($)
-    }
     // Ramzi's patch: the bar above the prompt can be hidden on its own.
     const nowBand = json[BAND_KEY] !== false
     if (nowBand !== bandOn) {
@@ -646,24 +636,14 @@ async function readSwitch($: EngineInterface) {
   }
 }
 
-// Read, change, write the whole file, so every chat sees the choice within 3 s.
-async function setHidden($: EngineInterface, value: boolean) {
-  try {
-    const json = await readSwitches($)
-    if (value) json[HIDE_KEY] = true
-    else delete json[HIDE_KEY]
-    await mkdirs($, `${claudeDirOf($)}/mods`)
-    await $.fs.write(switchesPath(), `${JSON.stringify(json, null, 2)}\n`)
-  } catch (err) {
-    await log($, `save hidden: ${String(err)}`)
-  }
-  hidden = value
-  await $.state.set(HIDDEN, hidden)
-  syncShimmer($)
-  if (value) await $.ui.close({ id: PANE }).catch(() => undefined)
+// Ramzi's patch: the pane's Hide closes it in this chat only, and so does the switch going off.
+async function closePane($: EngineInterface) {
+  await $.ui.close({ id: PANE }).catch(() => undefined)
+  await markPane($, NAME, false).catch(err => log($, `pane mark: ${String(err)}`))
 }
 
-// Ramzi's patch: Hide in chat / Show in chat in the pane, written as setHidden writes its key.
+// Ramzi's patch: Hide in chat / Show in chat in the pane; read, change, write the whole file, so
+// every chat sees the choice within 3 s.
 async function setBand($: EngineInterface, value: boolean) {
   try {
     const json = await readSwitches($)
@@ -679,21 +659,24 @@ async function setBand($: EngineInterface, value: boolean) {
   syncShimmer($)
 }
 
+// Ramzi's patch: an open writes the marker here, since a ui.open hook does not hear an open its own
+// timer makes (the switchboard's request).
 async function openPane($: EngineInterface) {
   await $.ui.open({ id: PANE, title: TITLE })
-}
-
-async function checkOpen($: EngineInterface) {
-  if (!sessionId) return
-  const path = `${claudeDirOf($)}/mods/.open-${NAME}-${sessionId}`
-  if (!(await $.fs.exists(path).catch(() => false))) return
-  await removeFile($, path)
-  if (!off) await openPane($)
+  await markPane($, NAME, true).catch(err => log($, `pane mark: ${String(err)}`))
 }
 
 async function switchPoll($: EngineInterface) {
   await readSwitch($)
-  await checkOpen($).catch(err => log($, `open request: ${String(err)}`))
+  // Ramzi's patch: the switchboard's eye asks to open or close the pane in this chat; an open
+  // request is used up, and opens nothing, while the mod is off.
+  await servePane(
+    $,
+    NAME,
+    PANE,
+    () => (off ? Promise.resolve() : openPane($)),
+    () => closePane($),
+  ).catch(err => log($, `pane request: ${String(err)}`))
 }
 
 // ---------- The plan: one list per chat, shared with context-inventory through a file ----------
@@ -802,7 +785,7 @@ async function drawPlan($: EngineInterface) {
 /** The shimmer clock runs only while a shown plan has a step in progress. */
 function syncShimmer($: EngineInterface) {
   // Ramzi's patch: only the band above the prompt shimmers, so a hidden band needs no clock.
-  const need = !off && !hidden && bandOn && planShown && !!plan?.steps.some(st => st.status === 'in_progress')
+  const need = !off && bandOn && planShown && !!plan?.steps.some(st => st.status === 'in_progress')
   if (need) {
     // Ramzi's patch: the tick moves only the terminal's text shimmer; the desktop animates in
     // CSS, and each needless tick redrew it. A tick is written only while a terminal band draws.
@@ -1383,6 +1366,8 @@ export const register: Register = on => {
     // Ramzi's patch: no status line; cleared once here, as an earlier version may have set one.
     $.ui.status(undefined)
     await readSwitch($)
+    // Ramzi's patch: no request from before a reload is answered, and the marker follows the pane.
+    await startPane($, NAME, PANE, sessionId).catch(err => log($, `pane start: ${String(err)}`))
     await loadPlan($)
     switcher ??= $.clock.every(SWITCH_MS, () => {
       void switchPoll($).catch(err => log($, `switch: ${String(err)}`))
@@ -1412,20 +1397,30 @@ export const register: Register = on => {
   on('command.run', { command: 'tasks-agents' }, async $ => {
     // Ramzi's patch: replies name Tasks and Agents.
     if (off) return { text: `${SHOWN} is off. Turn it on with /mods.` }
-    if (hidden) await setHidden($, false)
     await openPane($)
     return { text: helpers.length ? `${SHOWN} opened.` : `${SHOWN} opened. Cards show up when Claude starts a subagent.` }
   })
 
   on('ui.press', { plugin: NAME, element: 'hide' }, async ($, e) => {
-    await setHidden($, true)
+    await closePane($)
     try {
-      // Ramzi's patch: the toast names Tasks and Agents.
-      $.ui.toast(`${SHOWN} hidden. Type /tasks-agents or open /mods to show it.`)
+      // Ramzi's patch: the toast names Tasks and Agents; Hide closes the pane in this chat only.
+      $.ui.toast(`${SHOWN} closed. Type /tasks-agents or press its eye in /mods to open it again.`)
     } catch {
       // The toast is only a hint.
     }
     return { element: e.element }
+  })
+
+  // Ramzi's patch: the tab's ✕ drops the marker too; openPane and closePane mark every other way.
+  on('ui.close', async ($, e, next) => {
+    const r = await next(e)
+    if (e.id === PANE) await markPane($, NAME, false).catch(err => log($, `pane mark: ${String(err)}`))
+    return r
+  })
+  on('session.end', async ($, e, next) => {
+    await endPane($, NAME).catch(err => log($, `pane end: ${String(err)}`))
+    return next(e)
   })
 
   // Ramzi's patch: the pane's Hide in chat / Show in chat button.
@@ -1880,11 +1875,10 @@ export const register: Register = on => {
     wallMs = await $.clock.now()
     if (off || e.props.hasSurvey) return next(e)
     const { value: isOff = false } = await $.state.get(OFF)
-    const { value: isHidden = false } = await $.state.get(HIDDEN)
     // Ramzi's patch: hidden from the pane's Hide in chat, in every chat; the pane's copy still draws.
     const { value: bandShown = true } = await $.state.get(BAND)
     const { value: p = null } = await $.state.get(PLAN)
-    if (isOff || isHidden || hidden || !bandShown || !bandOn || !p || !p.shown || !p.steps.length) return next(e)
+    if (isOff || !bandShown || !bandOn || !p || !p.shown || !p.steps.length) return next(e)
     // The other mods' bands draw above this one. Claude Code's own placeholder is never nested.
     const drawn = await Promise.resolve(next(e)).catch(() => null)
     const rest = drawn && typeof drawn === 'object' && (drawn as { type?: string }).type !== 'engine' ? drawn : null

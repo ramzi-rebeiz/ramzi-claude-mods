@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
+import { claudeDirOf, endPane, findPaths, markPane, mkdirs, servePane, startPane } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, ConnectorRow, FileRow, Inventory, SkillRow } from '../types'
@@ -68,8 +68,8 @@ let seq = 0
 // Ramzi's patch: the pane never opens by itself (Ben AI's opened it the first time the chat used
 // something); it opens from /mods or /context-inventory, since only the switchboard opens on its own.
 let off = false
-// "context-inventory:hidden": true in switches.json closes the pane and stops it opening by itself.
-let hidden = false
+// Ramzi's patch: Ben AI's "context-inventory:hidden" (in every chat) is gone; the pane opens and
+// closes per chat, and the switchboard's eye follows its marker (markPane in platform.ts).
 let switchTimer: unknown
 const seen = new Set<string>()
 let skillNames = new Set<string>()
@@ -247,8 +247,11 @@ function apply(list: Inventory, hits: Stamped[]): Inventory {
   return { connectors, files, skills }
 }
 
+// Ramzi's patch: an open writes the marker here, since a ui.open hook does not hear an open its own
+// timer makes (the switchboard's request).
 async function openPane($: EngineInterface) {
   await $.ui.open({ id: PANE, title: TITLE })
+  await markPane($, NAME, true).catch(err => logError($, 'pane mark', err))
 }
 
 async function record($: EngineInterface, id: string, hits: Hit[]) {
@@ -369,7 +372,6 @@ async function seed($: EngineInterface) {
   if (hits.length) await update($, inv, list => apply(list, hits))
 }
 
-const HIDE_KEY = `${NAME}:hidden`
 const switchesPath = () => `${claudeDir}/mods/switches.json`
 
 async function readSwitches($: EngineInterface): Promise<Record<string, unknown>> {
@@ -378,50 +380,38 @@ async function readSwitches($: EngineInterface): Promise<Record<string, unknown>
   return json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : {}
 }
 
-/** Reads the shared switch file and the open request for this chat. Never throws. */
+/** Reads the shared switch file and answers this chat's open or close request. Never throws. */
 async function readSwitch($: EngineInterface) {
   try {
     let next = false
-    let nowHidden = false
     try {
-      const json = await readSwitches($)
-      next = json[NAME] === false
-      nowHidden = json[HIDE_KEY] === true
+      next = (await readSwitches($))[NAME] === false
     } catch {
       next = false
-      nowHidden = hidden
     }
-    if (nowHidden && !hidden) await $.ui.close({ id: PANE }).catch(() => undefined)
-    hidden = nowHidden
     if (next !== off) {
       off = next
       await update($, offAtom, () => next)
       $.ui.invalidate('ui.render')
     }
-    const sid = await $.session.id()
-    const req = `${claudeDirOf($)}/mods/.open-${NAME}-${sid}`
-    if (await $.fs.exists(req)) {
-      await removeFile($, req)
-      if (!off) await openPane($)
-    }
+    // Ramzi's patch: the switchboard's eye asks to open or close the pane in this chat; an open
+    // request is used up, and opens nothing, while the mod is off.
+    await servePane(
+      $,
+      NAME,
+      PANE,
+      () => (off ? Promise.resolve() : openPane($)),
+      () => closePane($),
+    )
   } catch (err) {
     await logError($, 'switch', err)
   }
 }
 
-// Read, change, write the whole file, so every chat sees the choice within 3 s.
-async function setHidden($: EngineInterface, value: boolean) {
-  try {
-    const json = await readSwitches($)
-    if (value) json[HIDE_KEY] = true
-    else delete json[HIDE_KEY]
-    await mkdirs($, `${claudeDirOf($)}/mods`)
-    await $.fs.write(switchesPath(), `${JSON.stringify(json, null, 2)}\n`)
-  } catch (err) {
-    await logError($, 'save hidden', err)
-  }
-  hidden = value
-  if (value) await $.ui.close({ id: PANE }).catch(() => undefined)
+// Ramzi's patch: the pane's Hide closes it in this chat only.
+async function closePane($: EngineInterface) {
+  await $.ui.close({ id: PANE }).catch(() => undefined)
+  await markPane($, NAME, false).catch(err => logError($, 'pane mark', err))
 }
 
 const newest = <T extends { seq: number }>(rows: T[]) => [...rows].sort((a, b) => b.seq - a.seq)
@@ -468,6 +458,8 @@ export const register: Register = on => {
     home = (await findPaths($)).home
     claudeDir = claudeDirOf($)
     await $.command.register({ name: 'context-inventory', description: 'Show the connectors, files and skills this chat used', immediate: true })
+    // Ramzi's patch: no request from before a reload is answered, and the marker follows the pane.
+    await startPane($, NAME, PANE, await $.session.id().catch(() => '')).catch(err => logError($, 'pane start', err))
     await readSwitch($)
     if (!switchTimer)
       switchTimer = $.clock.every(3000, () => {
@@ -480,7 +472,6 @@ export const register: Register = on => {
 
   on('command.run', { command: 'context-inventory' }, async $ => {
     if (off) return { text: 'Context Inventory is off. Turn it on with /mods.' }
-    if (hidden) await setHidden($, false)
     await openPane($)
     void loadMemoryFiles($).catch(err => logError($, 'memory', err))
     return { text: 'Opened the Context pane.' }
@@ -536,10 +527,22 @@ export const register: Register = on => {
     return { element: e.element }
   })
 
+  // Ramzi's patch: the tab's ✕ drops the marker too; openPane and closePane mark every other way.
+  on('ui.close', async ($, e, next) => {
+    const r = await next(e)
+    if (e.id === PANE) await markPane($, NAME, false).catch(err => logError($, 'pane mark', err))
+    return r
+  })
+  on('session.end', async ($, e, next) => {
+    await endPane($, NAME).catch(err => logError($, 'pane end', err))
+    return next(e)
+  })
+
   on('ui.press', { plugin: 'context-inventory', element: 'hide' }, async ($, e) => {
-    await setHidden($, true)
+    await closePane($)
     try {
-      $.ui.toast('Context Inventory hidden. Type /context-inventory or open /mods to show it.')
+      // Ramzi's patch: Hide closes the pane in this chat only.
+      $.ui.toast('Context Inventory closed. Type /context-inventory or press its eye in /mods to open it again.')
     } catch {
       // The toast is only a hint.
     }

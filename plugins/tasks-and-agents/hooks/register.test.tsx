@@ -41,14 +41,19 @@ function rig(on: On, files: Record<string, string>) {
     return { model: 'claude-opus-5-5', agentId: id } as never
   })
   on('agent.list', async () => ({ value: agents.map(a => ({ ...a })) }) as never)
+  // Ramzi's patch: the engine's record of open panes, which a test empties as the tab's ✕ does.
+  const up = new Set<string>()
   on('ui.open', async ($, e) => {
     opened.push((e as { id: string }).id)
+    up.add((e as { id: string }).id)
     return { value: { isPlaced: true } } as never
   })
   on('ui.close', async ($, e) => {
     closed.push((e as { id: string }).id)
+    up.delete((e as { id: string }).id)
     return { value: undefined } as never
   })
+  on('ui.panes', async () => ({ value: [...up].map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }) as never)
   on('ui.status', async ($, e) => {
     statuses.push((e as { text: string | undefined }).text)
     return { value: undefined } as never
@@ -78,7 +83,7 @@ function rig(on: On, files: Record<string, string>) {
     if (hit) delete files[hit]
     return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
   })
-  return { agents, statuses, opened, closed, ran, clock, toasts, prompts }
+  return { agents, statuses, opened, closed, ran, clock, toasts, prompts, up }
 }
 
 /** What the band says: the drawing's alt text on desktop, every text in the terminal. */
@@ -95,6 +100,10 @@ const barText = async (v: { findAll: (q: object) => Promise<unknown[]> }) =>
   ((await v.findAll({ type: 'Text', text: /^[█▓▒░]+$/ })) as { text: string }[]).reduce((a, t) => (t.text.length > a.length ? t.text : a), '')
 
 const bandProps = (bodyColumns = 40) => ({ isWorking: true, hasSurvey: false, maxRows: 20, bodyColumns, scroll: {}, view: {} }) as never
+
+/** Ramzi's patch: whether this chat's marker for the switchboard's eye is on the disk. */
+const shown = (files: Record<string, string>) => Object.keys(files).some(k => k.endsWith('/.claude/mods/.shown-tasks-and-agents-sess1'))
+const ask = (kind: 'open' | 'close') => `*/.claude/mods/.${kind}-tasks-and-agents-sess1`
 
 /** The plan file this chat writes, whatever the home. */
 const planFile = (files: Record<string, string>) => Object.keys(files).find(k => k.endsWith('/.claude/mods-state/plan-sess1.json'))
@@ -459,7 +468,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(String(bad.result), 'bad input refused').toContain('Not noted')
   })
 
-  test(`Hide in the pane writes the shared flag and closes it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  // Ramzi's patch: these two tests said Hide wrote the global "tasks-and-agents:hidden" flag and that
+  // the flag kept the pane from opening. The pane now opens and closes in one chat, and keeps the
+  // marker the switchboard's eye reads.
+  test(`Hide closes the pane in this chat only, writes no flag and drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const { opened, closed, clock } = rig(on, files)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -467,29 +479,49 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     // Ramzi's patch: it does not open by itself; the person opens it with /tasks-agents.
     expect(opened, 'not opened by itself').not.toContain('tasks-agents')
+    expect(shown(files), 'no marker while closed').toBe(false)
     await $.command.run({ command: 'tasks-agents', args: '' } as never)
     expect(opened, 'opened by /tasks-agents').toContain('tasks-agents')
+    expect(shown(files), 'the marker says open').toBe(true)
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     await v.press({ key: 'hide' })
-    const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''
-    expect(JSON.parse(files[sw] ?? '{}'), 'Hide writes the shared flag').toEqual({ 'tasks-and-agents:hidden': true })
     expect(closed, 'the pane closes').toContain('tasks-agents')
+    expect(shown(files), 'the marker goes').toBe(false)
+    expect(Object.keys(files).some(k => k.endsWith('/switches.json')), 'no switches.json written').toBe(false)
   })
 
-  test(`hidden, it does not open by itself; cleared, Show opens it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = { '*/.claude/mods/switches.json': JSON.stringify({ 'tasks-and-agents:hidden': true }) }
-    const { opened, clock } = rig(on, files)
+  test(`nothing opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    // A hidden flag from before, which nothing reads any more, and a request left from before the start.
+    const files: Record<string, string> = { '*/.claude/mods/switches.json': JSON.stringify({ 'tasks-and-agents:hidden': true }), [ask('open')]: '' }
+    const { opened, closed, clock, up } = rig(on, files)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
-    await clock.settle()
-    expect(opened, 'no auto open while hidden').not.toContain('tasks-agents')
-
-    files['*/.claude/mods/switches.json'] = '{}'
-    files['*/.claude/mods/.open-tasks-and-agents-sess1'] = ''
     await clock.advance(3_100)
-    expect(opened, 'Show opens the pane').toContain('tasks-agents')
+    expect(opened, 'a request from before the start opens nothing').not.toContain('tasks-agents')
+    expect(ask('open') in files, 'and is dropped').toBe(false)
+
+    files[ask('open')] = ''
+    await clock.advance(3_100)
+    expect(opened, 'an open request opens the pane').toContain('tasks-agents')
+    expect(shown(files), 'and writes the marker').toBe(true)
+    expect(ask('open') in files, 'the request is used up').toBe(false)
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     expect(await v.find({ text: /Build the landing page/ }), 'the card draws').toBeDefined()
+
+    files[ask('close')] = ''
+    await clock.advance(3_100)
+    expect(closed, 'a close request closes it').toContain('tasks-agents')
+    expect(shown(files), 'and drops the marker').toBe(false)
+    expect(ask('close') in files, 'the request is used up').toBe(false)
+
+    await $.command.run({ command: 'tasks-agents', args: '' } as never)
+    expect(shown(files), 'open again').toBe(true)
+    // The tab's ✕: the engine drops the pane (a test cannot raise ui.close, whose hook drops the
+    // marker at once); the next poll reads the engine's record.
+    up.delete('tasks-agents')
+    await clock.advance(3_100)
+    expect(shown(files), 'the ✕ drops the marker').toBe(false)
+    expect(opened.filter(id => id === 'tasks-agents').length, 'and nothing reopens it').toBe(2)
   })
 
   test(`the plan tool writes the plan file and draws "2 of 4" (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -598,7 +630,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandSays(v, surface), 'new plan shows').toContain('Tasks 0/4')
   })
 
-  test(`off or hidden: the band draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`off: the band draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const { clock } = rig(on, files)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -608,9 +640,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps() })
     expect(await v.find({ key: 'plan-band' }), 'drawn while on').toBeDefined()
 
+    // Ramzi's patch: this said the global hidden flag hid the band; nothing reads that flag any more.
     files['*/.claude/mods/switches.json'] = JSON.stringify({ 'tasks-and-agents:hidden': true })
     await clock.advance(3_100)
-    expect(await v.find({ key: 'plan-band' }), 'hidden: no band').toBeUndefined()
+    expect(await v.find({ key: 'plan-band' }), 'the old hidden flag hides nothing').toBeDefined()
 
     files['*/.claude/mods/switches.json'] = JSON.stringify({ 'tasks-and-agents': false })
     await clock.advance(3_100)
@@ -743,7 +776,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await band.find({ text: /Tasks|Now:/ }), 'nothing of its own above the prompt').toBeUndefined()
     expect(await pane.find({ type: 'Text', text: /^Draft the outline$/ }), 'the pane still lists the steps').toBeDefined()
     expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'label flips').toContain('Show in chat')
-    // The switchboard's eye keeps its meaning: "hidden" is untouched, the pane stays open.
+    // The switchboard's eye is a different thing: no "hidden" is written.
     expect(files[sw] ?? '', 'hidden untouched').not.toContain('tasks-and-agents:hidden')
 
     // Another chat's choice reaches this one through the 3 s poll.
