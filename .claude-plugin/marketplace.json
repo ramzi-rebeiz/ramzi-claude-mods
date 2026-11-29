@@ -42,20 +42,10 @@
       }
     },
     {
-      "name": "reflect",
-      "source": "./plugins/reflect",
-      "description": "When you correct Claude, offers to save the fix as a lasting rule in CLAUDE.md or in a rules folder you choose",
-      "version": "0.2.0",
-      "author": {
-        "name": "Ben AI",
-        "url": "https://www.benai.co"
-      }
-    },
-    {
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every mod on this Mac by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.5.3",
+      "version": "0.5.4",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

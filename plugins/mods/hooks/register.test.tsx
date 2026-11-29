@@ -12,7 +12,7 @@ async function hit(v: View, surface: string, key: string) {
 
 // The seven mods the pane knows by name, installed in a mods folder and each reading
 // switches.json: the pane draws a known mod's row only when it finds that mod installed.
-const KNOWN = ['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'reflect', 'helper-desk', 'chat-inventory']
+const KNOWN = ['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'helper-desk', 'chat-inventory']
 function knownFile(path: string): string | undefined {
   const m = /\/mods\/([^/]+)\/(\.claude-plugin\/plugin\.json|hooks\/hooks\.json|hooks\/register\.tsx)$/.exec(path)
   if (!m || !KNOWN.includes(m[1] ?? '')) return undefined
