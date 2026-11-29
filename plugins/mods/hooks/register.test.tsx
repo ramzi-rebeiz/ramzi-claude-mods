@@ -367,18 +367,18 @@ for (const surface of ['desktop', 'terminal'] as const) {
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`the eye on a panel mod runs its own command (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
     const files: Record<string, string> = {
-      '/opt/p/savvy-progress/.claude-plugin/plugin.json': JSON.stringify({ name: 'savvy-progress', description: 'Progress of each agent' }),
-      '/opt/p/savvy-progress/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
-      '/opt/p/savvy-progress/hooks/register.ts': "await $.command.register({ name: 'agents-info' })",
-      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'savvy-progress@market': [{ installPath: '/opt/p/savvy-progress' }] } }),
-      '/home/tom/.claude/settings.json': JSON.stringify({ enabledPlugins: { 'savvy-progress@market': true } }),
+      '/opt/p/filetree/.claude-plugin/plugin.json': JSON.stringify({ name: 'filetree', description: 'Progress of each agent' }),
+      '/opt/p/filetree/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
+      '/opt/p/filetree/hooks/register.ts': "await $.command.register({ name: 'filetree' })",
+      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'filetree@market': [{ installPath: '/opt/p/filetree' }] } }),
+      '/home/tom/.claude/settings.json': JSON.stringify({ enabledPlugins: { 'filetree@market': true } }),
     }
     const at = (end: string) => Object.keys(files).find(k => k === end || k.endsWith(end))
     const ran: string[] = []
     on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
     on('session.id', async () => ({ value: 'sid-8' }) as never)
     on('command.register', async () => ({ value: undefined }) as never)
-    on('command.run', { command: 'agents-info' }, async ($, e) => {
+    on('command.run', { command: 'filetree' }, async ($, e) => {
       ran.push((e as { command: string }).command)
       return {} as never
     })
@@ -398,26 +398,26 @@ for (const surface of ['desktop', 'terminal'] as const) {
     })
     on('fs.list', async ($, e) => {
       const path = ((e as { path?: string }).path ?? '').replace(/\/+$/, '')
-      if (path === '/opt/p/savvy-progress/hooks') return { value: [{ name: 'register.ts', kind: 'file', size: 40, mtimeMs: 0, isLink: false }] } as never
+      if (path === '/opt/p/filetree/hooks') return { value: [{ name: 'register.ts', kind: 'file', size: 40, mtimeMs: 0, isLink: false }] } as never
       return { value: [] } as never
     })
     mock.env(on, { HOME: '/home/tom' })
 
     await $.session.start({ source: 'startup', cwd: '/work', surface, isInteractive: true } as never)
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
-    expect(await v.find({ text: 'Savvy Progress' }), 'listed').toBeDefined()
-    expect(await v.find({ key: 'show-savvy-progress' }), 'it has an eye').toBeDefined()
-    expect(await v.find({ key: 'toggle-savvy-progress' }), 'and its Claude Code switch').toBeDefined()
+    expect(await v.find({ text: 'Filetree' }), 'listed').toBeDefined()
+    expect(await v.find({ key: 'show-filetree' }), 'it has an eye').toBeDefined()
+    expect(await v.find({ key: 'toggle-filetree' }), 'and its Claude Code switch').toBeDefined()
 
-    await hit(v as never, surface, 'show-savvy-progress')
-    expect(ran, 'the eye runs /agents-info').toEqual(['agents-info'])
-    expect(await v.find({ text: "Savvy Progress's panel toggled in this chat." }), 'note').toBeDefined()
+    await hit(v as never, surface, 'show-filetree')
+    expect(ran, 'the eye runs /filetree').toEqual(['filetree'])
+    expect(await v.find({ text: "Filetree's panel toggled in this chat." }), 'note').toBeDefined()
 
     // Turned off in Claude Code's settings, it keeps its switch but loses the eye.
-    files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'savvy-progress@market': false } })
+    files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'filetree@market': false } })
     await v.unmount()
     const off = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
-    expect(await off.find({ key: 'toggle-savvy-progress' }), 'still has its switch').toBeDefined()
-    expect(await off.find({ key: 'show-savvy-progress' }), 'no eye while it is off').toBeUndefined()
+    expect(await off.find({ key: 'toggle-filetree' }), 'still has its switch').toBeDefined()
+    expect(await off.find({ key: 'show-filetree' }), 'no eye while it is off').toBeUndefined()
   })
 }

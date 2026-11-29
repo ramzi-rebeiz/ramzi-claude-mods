@@ -4,7 +4,7 @@
     "name": "Ramzi Rebeiz"
   },
   "metadata": {
-    "description": "The Claude Code mods Ramzi runs on every machine: two by link to their authors' repos, pinned to reviewed commits, and three by Ben AI copied here unchanged."
+    "description": "The Claude Code mods Ramzi runs on every machine: some by link to their authors' repos, pinned to reviewed commits, and Ben AI's copied here and patched."
   },
   "plugins": [
     {
@@ -19,22 +19,6 @@
         "name": "Kurt Buhler"
       },
       "homepage": "https://github.com/data-goblin/claude-code-filetree",
-      "license": "MIT"
-    },
-    {
-      "name": "savvy-progress",
-      "description": "Progress bar above the prompt and a live agents panel (/agents-info) of running, finished and planned subagents",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/JohnnyVizz/claude-kit.git",
-        "path": "plugins/savvy-progress",
-        "sha": "c871c153ead54ad9547cc717d0f3e5a676c73986"
-      },
-      "author": {
-        "name": "johnnyvizz",
-        "url": "https://github.com/johnnyvizz"
-      },
-      "homepage": "https://github.com/JohnnyVizz/claude-kit/tree/main/plugins/savvy-progress",
       "license": "MIT"
     },
     {
@@ -71,7 +55,7 @@
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every mod on this Mac by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

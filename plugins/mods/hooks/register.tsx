@@ -26,12 +26,14 @@ const BUTTONS_COLS = EYE_COLS + 1 + SWITCH_COLS + 1
 const GOOD = '#16a34a'
 
 // Ramzi's patch: on the desktop app each row draws an icon, an eye and a switch, as in Ben AI's
-// newer pane. The pictures are SVG in CSS pixels, the slots that hold them are cells: a cell
-// is taken as at least 6 pixels, so the 30-pixel eye gets 5 and the 40-pixel switch 7, and
-// each picture sits at its slot's right edge so every row's pictures line up.
-const DRAWN_EYE_COLS = 5
-const DRAWN_SWITCH_COLS = 7
-const DRAWN_CONTROLS_COLS = DRAWN_EYE_COLS + 1 + DRAWN_SWITCH_COLS
+// newer pane. The pictures are SVG in CSS pixels, the slots that hold them are cells: the
+// desktop app reports a cell as about 8 pixels (savvy-progress sizes its bar the same way),
+// so the 26-pixel eye gets 4 and the 36-pixel switch 5. Each picture sits at its slot's right
+// edge, with no gap between the slots, so the eye sits beside the switch and every row's
+// pictures line up; the cells left over go to the title.
+const DRAWN_EYE_COLS = 4
+const DRAWN_SWITCH_COLS = 5
+const DRAWN_CONTROLS_COLS = DRAWN_EYE_COLS + DRAWN_SWITCH_COLS
 // The icon (2), the gaps either side of the text (2) and the controls.
 const DRAWN_COLS = 2 + 2 + DRAWN_CONTROLS_COLS
 const INK = '#9ca3af'
@@ -48,7 +50,6 @@ const ICONS: Record<string, string> = {
   sliders: '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>',
   clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
   tree: '<path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/>',
-  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
@@ -65,23 +66,22 @@ const ICON_OF: Record<string, string> = {
   'helper-desk': 'sliders',
   'chat-inventory': 'clipboard',
   filetree: 'tree',
-  'savvy-progress': 'activity',
   'context-gauge': 'gauge',
   'output-tray': 'inbox',
 }
 const iconOf = (name: string) => ICON_OF[name] ?? 'box'
 // These mods own a panel the switchboard cannot see ($.ui.panes() lists only this plugin's
 // panes), so the eye runs the mod's own command, which toggles its panel in this chat.
-const PANE_COMMAND: Record<string, string> = { 'savvy-progress': 'agents-info', filetree: 'filetree' }
+const PANE_COMMAND: Record<string, string> = { filetree: 'filetree' }
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
 }
 function toggleSvg(on: boolean) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="24" viewBox="0 0 40 24"><rect x="1" y="2" width="38" height="20" rx="10" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 29 : 11}" cy="12" r="8" fill="#ffffff"/></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="22" viewBox="0 0 36 22"><rect x="1" y="2" width="34" height="18" rx="9" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 26 : 10}" cy="11" r="7" fill="#ffffff"/></svg>`
 }
 function eyeSvg(shown: boolean, dim: boolean) {
   const color = dim ? DIM : INK
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="24" viewBox="0 0 30 24"><rect x="1" y="1" width="28" height="22" rx="6" fill="none" stroke="${DIM}" stroke-width="1"/><g transform="translate(8 5) scale(0.5833)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? ICONS.eye : ICONS.eyeOff}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="22" viewBox="0 0 26 22"><rect x="1" y="1" width="24" height="20" rx="6" fill="none" stroke="${DIM}" stroke-width="1"/><g transform="translate(6 4) scale(0.5833)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? ICONS.eye : ICONS.eyeOff}</g></svg>`
 }
 
 // hide: has a Shown/Hidden switch. ask: Show also leaves an open request. tip: the slash command.
@@ -593,14 +593,14 @@ export const register: Register = on => {
             </Box>
             {about}
             {controls ? (
-              <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0} width={DRAWN_CONTROLS_COLS}>
+              <Box flexDirection="row" alignItems="center" flexShrink={0} width={DRAWN_CONTROLS_COLS}>
                 <Box flexShrink={0} width={DRAWN_EYE_COLS} flexDirection="row" justifyContent="flex-end">
-                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, eyeSvg(!hidden, false), hidden ? `${m.title} hidden` : `${m.title} shown`, 30, 24) : null}
+                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, eyeSvg(!hidden, false), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 22) : null}
                   {/* Whether its panel is open cannot be read, so the eye is always drawn open. */}
-                  {panel && !off ? hitBox(`show-${m.name}`, 'panel', eyeSvg(true, false), `${m.title} panel`, 30, 24) : null}
+                  {panel && !off ? hitBox(`show-${m.name}`, 'panel', eyeSvg(true, false), `${m.title} panel`, 26, 22) : null}
                 </Box>
                 <Box flexShrink={0} width={DRAWN_SWITCH_COLS} flexDirection="row" justifyContent="flex-end">
-                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 40, 24) : null}
+                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 36, 22) : null}
                 </Box>
               </Box>
             ) : null}
