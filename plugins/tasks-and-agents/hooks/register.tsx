@@ -1,7 +1,7 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
 import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
 
-import type { BandPlan, Helper, HelperPhase, PlanStatus, Step, StepKind } from '../types'
+import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { connectorName, splitTool } from './connectors'
 
 const NAME = 'tasks-and-agents'
@@ -23,6 +23,12 @@ const SHIM = { plugin: 'tasks-and-agents', key: 'shimmer' } as const
 const BAND = { plugin: 'tasks-and-agents', key: 'band' } as const
 
 const TICK_MS = 300
+// Ramzi's patch: every state write redraws the whole desktop app (the band, the pane, other mods'
+// buttons), so a 300 ms tick there made it all jitter three times a second. The tick now writes
+// only while a terminal drew the pane within TERMINAL_HOLD_MS (each tick's redraw keeps that
+// fresh), the desktop animates in CSS, and elapsed times move on each event and every SLOW_MS.
+const TERMINAL_HOLD_MS = 1000
+const SLOW_MS = 10_000
 const POLL_MS = 2000
 const SWITCH_MS = 3000
 const HISTORY = 3
@@ -108,10 +114,12 @@ function crab(frame: number): { body: Px[]; eyes: Px[] } {
 }
 
 const petCache = new Map<string, string>()
+const partsCache = new Map<string, string>()
 
-function petSvg(hue: number, frame: number) {
+/** One frame's rects: outline, body, eyes. */
+function petParts(hue: number, frame: number) {
   const key = `${hue % HUES.length}:${frame}`
-  const hit = petCache.get(key)
+  const hit = partsCache.get(key)
   if (hit) return hit
   const { body, eyes } = crab(frame)
   const fill = hueOf(hue).color
@@ -133,9 +141,37 @@ function petSvg(hue: number, frame: number) {
     ...body.map(([x, y]) => rect(x, y, fill)),
     ...eyes.map(([x, y]) => rect(x, y, EYE)),
   ]
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 13" width="${PET_PX_W}" height="${PET_PX_H}" shape-rendering="crispEdges">${parts.join('')}</svg>`
+  const out = parts.join('')
+  partsCache.set(key, out)
+  return out
+}
+
+function petSvg(hue: number, frame: number) {
+  const key = `${hue % HUES.length}:${frame}`
+  const hit = petCache.get(key)
+  if (hit) return hit
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 13" width="${PET_PX_W}" height="${PET_PX_H}" shape-rendering="crispEdges">${petParts(hue, frame)}</svg>`
   petCache.set(key, svg)
   return svg
+}
+
+// The time one pet frame shows in the desktop's CSS loop, as the terminal's two 300 ms ticks.
+const PET_FRAME_S = 0.6
+
+/**
+ * Ramzi's patch: a running pet on the desktop holds all four frames and steps through them in CSS,
+ * phase-locked to the clock (see phaseAt), instead of a state write every 300 ms per frame.
+ */
+function petAnimSvg(hue: number, seat: number) {
+  const cycle = PET_FRAME_S * FRAMES
+  const css = Array.from({ length: FRAMES }, (_, f) => `.${S}f${f}{animation:${S}fr ${cycle}s step-end ${phaseAt(cycle, cycle - f * PET_FRAME_S)} infinite}`).join('')
+  const groups = Array.from({ length: FRAMES }, (_, f) => `<g class="${S}f${f}">${petParts(hue, f)}</g>`).join('')
+  const hidden = Array.from({ length: FRAMES - 1 }, (_, f) => `.${S}f${f + 1}`).join(',')
+  const all = Array.from({ length: FRAMES }, (_, f) => `.${S}f${f}`).join(',')
+  return scoped(
+    `pet${seat}`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 13" width="${PET_PX_W}" height="${PET_PX_H}" shape-rendering="crispEdges" overflow="hidden"><style>${hidden}{opacity:0}${css}@keyframes ${S}fr{0%{opacity:1}25%,100%{opacity:0}}@media (prefers-reduced-motion: reduce){${all}{animation:none}}</style>${groups}</svg>`,
+  )
 }
 
 // ---------- The desk itself; $.state carries a copy for the pane to draw ----------
@@ -155,6 +191,12 @@ let hidden = false
 // chat; the pane's copy still draws. Apart from "hidden", which hides both.
 let bandOn = true
 let ticker: { cancel: () => void } | null = null
+// Ramzi's patch: the slow clock for elapsed times, when a terminal pane last drew (0: never),
+// and what was last written, so a timer writes only a value that changed.
+let slow: { cancel: () => void } | null = null
+let terminalPaneAt = 0
+let lastHelpers = ''
+let lastUsd: number | null | undefined
 let poller: { cancel: () => void } | null = null
 let switcher: { cancel: () => void } | null = null
 const strangers = new Set<string>()
@@ -189,6 +231,8 @@ function describe(tool: string, args: Record<string, unknown>): Step {
     const name = base(p) || 'a file'
     return { kind, label: name, dim: p ? folder(p) : '', live: `${verb} ${name}` }
   }
+  // Ramzi's patch: this mod's own plan tool reads as a list update, not as a connector.
+  if (tool === PLAN_TOOL || tool === APP_PLAN) return { kind: 'Tool', label: 'Update its plan', dim: '', live: 'Updating its plan' }
   if (tool.startsWith('mcp__')) {
     const { server, name: toolName } = splitTool(tool)
     const name = connectorName(server, toolName)
@@ -293,7 +337,12 @@ function pickHue() {
   nextHue = hue + 1
   return hue
 }
-const copy = (hp: Helper): Helper => ({ ...hp, steps: hp.steps.map(st => ({ ...st })) })
+const copy = (hp: Helper): Helper => ({
+  ...hp,
+  steps: hp.steps.map(st => ({ ...st })),
+  todo: hp.todo.map(st => ({ ...st })),
+  progress: hp.progress ? { ...hp.progress } : null,
+})
 
 async function log($: EngineInterface, line: string) {
   try {
@@ -308,15 +357,27 @@ async function log($: EngineInterface, line: string) {
   }
 }
 
-async function tick($: EngineInterface) {
-  tickN += 1
+async function writeClock($: EngineInterface) {
   await $.state.set(CLOCK, { tick: tickN, now: await $.clock.now() })
+}
+
+// Ramzi's patch: the 300 ms tick moves only the terminal's pets, spinner and bars; it writes
+// only while a terminal drew the pane lately, so a desktop-only session never redraws on it.
+async function tick($: EngineInterface) {
+  const now = await $.clock.now()
+  if (!terminalPaneAt || now - terminalPaneAt > TERMINAL_HOLD_MS) return
+  tickN += 1
+  await $.state.set(CLOCK, { tick: tickN, now })
 }
 
 async function readCost($: EngineInterface) {
   try {
     const u = await $.session.usage()
-    await $.state.set(COST, { usd: typeof u.cost?.usd === 'number' ? u.cost.usd : null })
+    const usd = typeof u.cost?.usd === 'number' ? u.cost.usd : null
+    // Ramzi's patch: the 2 s poll asks every time but writes only a changed total.
+    if (usd === lastUsd) return
+    lastUsd = usd
+    await $.state.set(COST, { usd })
   } catch {
     // No ledger here: the tile stays hidden.
   }
@@ -352,23 +413,34 @@ function syncTimers($: EngineInterface) {
     ticker ??= $.clock.every(TICK_MS, () => {
       void tick($).catch(() => undefined)
     })
+    slow ??= $.clock.every(SLOW_MS, () => {
+      void writeClock($).catch(() => undefined)
+    })
     poller ??= $.clock.every(POLL_MS, () => {
       void poll($).catch(err => log($, `poll: ${String(err)}`))
     })
   } else {
     ticker?.cancel()
+    slow?.cancel()
     poller?.cancel()
     ticker = null
+    slow = null
     poller = null
   }
 }
 
 async function publish($: EngineInterface) {
-  await $.state.set(HELPERS, helpers.map(copy))
-  await $.state.set(CLOCK, { tick: tickN, now: await $.clock.now() })
+  // Ramzi's patch: a write only when the cards changed; each one redraws the whole desktop app.
+  const snap = helpers.map(copy)
+  const key = JSON.stringify(snap)
+  if (key !== lastHelpers) {
+    lastHelpers = key
+    await $.state.set(HELPERS, snap)
+    await writeClock($)
+  }
   await readCost($)
-  // No status line: on desktop it drew over Context Meter's footer bar. The pane shows the count.
-  $.ui.status(undefined)
+  // Ramzi's patch: no status line, cleared once at session.start rather than on every event,
+  // since each call could redraw the app's footer.
   syncTimers($)
 }
 
@@ -399,6 +471,8 @@ async function addHelper($: EngineInterface, id: string, description: string, ty
     hasUsage: false,
     seat: seats,
     hue: pickHue(),
+    todo: [],
+    progress: null,
   })
   seats += 1
   await publish($)
@@ -454,6 +528,74 @@ async function finish($: EngineInterface, id: string, phase: HelperPhase, usage:
   if (usage) hp.hasUsage = true
   hp.phase = phase
   hp.endedAt = await $.clock.now()
+  await publish($)
+}
+
+// ---------- Ramzi's patch: a subagent's own progress, for its card bar ----------
+
+const STEP_TOOL = 'mcp__tasks-and-agents__step'
+// Added to every subagent's brief at its spawn (see agent.spawn for why not prompt.compose).
+const STEP_PROMPT =
+  'Tasks and Agents: the person watches your progress on a card. Right after reading this brief, call mcp__tasks-and-agents__step with total (3 to 8 steps) and done 0, then again as each step finishes.'
+const MAX_REPORTED = 50
+
+/** The helper a subagent's call belongs to, adopted from $.agent.list() when its spawn was missed. */
+async function helperOf($: EngineInterface, id: string) {
+  if (!helpers.some(x => x.id === id)) await adopt($, id)
+  return helpers.find(x => x.id === id)
+}
+
+/** A report or a list update means the subagent is at work, as a tool call does. */
+function wake(hp: Helper) {
+  if (hp.phase === 'working') return
+  hp.phase = 'working'
+  hp.endedAt = 0
+}
+
+function setTodo(hp: Helper, list: StepIn[]) {
+  hp.todo = list.map(st => ({ text: st.text, status: st.status, ...(st.id ? { id: st.id } : {}) }))
+  const now = list.find(st => st.status === 'in_progress')
+  hp.progress = list.length ? { done: doneCount(list), total: list.length, live: !!now, note: now?.text ?? '' } : null
+}
+
+/** The step tool: { done, total, note? } fills the calling subagent's card bar. */
+async function stepFromTool($: EngineInterface, id: string, args: Record<string, unknown>) {
+  const total = typeof args.total === 'number' ? Math.round(args.total) : NaN
+  const done = typeof args.done === 'number' ? Math.round(args.done) : NaN
+  if (!(total >= 1) || !(done >= 0)) return 'Not noted: send done (0 or more) and total (1 or more) as numbers.'
+  const t = Math.min(MAX_REPORTED, total)
+  const d = Math.min(t, done)
+  const hp = await helperOf($, id)
+  if (!hp) return 'Noted.'
+  const note = typeof args.note === 'string' ? cut(oneLine(args.note), 80) : ''
+  hp.progress = { done: d, total: t, live: d < t, note }
+  wake(hp)
+  await publish($)
+  return `Noted: ${d} of ${t} steps done.`
+}
+
+/** A subagent's plan tool call: its card keeps the list, the main chat's band never sees it. */
+async function subPlanFromTool($: EngineInterface, id: string, args: Record<string, unknown>) {
+  const steps = planSteps(args)
+  if (typeof steps === 'string') return steps
+  const hp = await helperOf($, id)
+  if (!hp) return 'Plan noted.'
+  setTodo(hp, steps)
+  wake(hp)
+  await publish($)
+  return `Plan saved to your card: ${doneCount(steps)} of ${steps.length} steps done.`
+}
+
+/** A subagent's TodoWrite, Task tools or update_plan, once the engine answered, update its card. */
+async function subList($: EngineInterface, id: string, tool: string, args: Record<string, unknown>, r: unknown) {
+  const res = (r as { result?: unknown; isError?: boolean; deny?: string } | undefined) ?? {}
+  if (res.deny || res.isError) return
+  const hp = await helperOf($, id)
+  if (!hp) return
+  const cur: StepIn[] = hp.todo.map(st => ({ ...st }))
+  const list = listAfter(tool, args, res.result, cur, cur)
+  if (!list) return
+  setTodo(hp, list)
   await publish($)
 }
 
@@ -731,8 +873,8 @@ async function applyPlan($: EngineInterface, title: string | undefined, incoming
   await drawPlan($)
 }
 
-/** The plan tool's own call: check the input, save it, answer in one line. */
-async function planFromTool($: EngineInterface, args: Record<string, unknown>) {
+/** The plan tool's steps, checked; a string says what is wrong. Ramzi's patch: shared with subagents' cards. */
+function planSteps(args: Record<string, unknown>): StepIn[] | string {
   const raw = args.steps
   if (!Array.isArray(raw)) return 'Plan not saved: send steps as a list of { text, status }.'
   const steps: StepIn[] = []
@@ -743,6 +885,13 @@ async function planFromTool($: EngineInterface, args: Record<string, unknown>) {
     if (!isStatus(o.status)) return `Plan not saved: "${cut(text, 40)}" needs a status of pending, in_progress or completed.`
     steps.push({ text, status: o.status })
   }
+  return steps
+}
+
+/** The plan tool's own call: check the input, save it, answer in one line. */
+async function planFromTool($: EngineInterface, args: Record<string, unknown>) {
+  const steps = planSteps(args)
+  if (typeof steps === 'string') return steps
   await applyPlan($, typeof args.title === 'string' ? oneLine(args.title) : undefined, steps)
   return `Plan saved: ${doneCount(steps)} of ${steps.length} steps done.`
 }
@@ -782,10 +931,13 @@ function appSteps(cur: StepIn[], tool: string, args: Record<string, unknown>): S
   return steps
 }
 
-/** TodoWrite, TaskCreate and TaskUpdate on the main chat feed the same plan. */
-async function mirror($: EngineInterface, tool: string, args: Record<string, unknown>, r: unknown) {
-  const res = (r as { result?: unknown; isError?: boolean; deny?: string } | undefined) ?? {}
-  if (res.deny || res.isError) return
+/**
+ * The list after one TodoWrite, TaskCreate, TaskUpdate or update_plan call; null leaves it as it is.
+ * `current` is the list still under way (a new task joins it), `all` every step kept.
+ * Ramzi's patch: one function for the main chat's plan and each subagent's card.
+ */
+function listAfter(tool: string, args: Record<string, unknown>, result: unknown, current: StepIn[], all: StepIn[]): StepIn[] | null {
+  if (tool === APP_PLAN || tool === APP_WRAP) return appSteps(all, tool, args)
   if (tool === 'TodoWrite') {
     const todos = Array.isArray(args.todos) ? (args.todos as unknown[]) : []
     const steps: StepIn[] = []
@@ -794,34 +946,36 @@ async function mirror($: EngineInterface, tool: string, args: Record<string, unk
       const text = typeof o.content === 'string' ? oneLine(o.content) : ''
       if (text) steps.push({ text, status: isStatus(o.status) ? o.status : 'pending' })
     }
-    await applyPlan($, undefined, steps)
-    return
+    return steps
   }
-  const current: StepIn[] = plan && !planDone ? plan.steps.map(st => ({ text: st.text, status: st.status, ...(st.id ? { id: st.id } : {}) })) : []
   if (tool === 'TaskCreate') {
     const text = typeof args.subject === 'string' ? oneLine(args.subject) : ''
-    if (!text) return
-    const out = (res.result ?? {}) as { task?: { id?: unknown } }
+    if (!text) return null
+    const out = (result ?? {}) as { task?: { id?: unknown } }
     const id = typeof out.task?.id === 'string' ? out.task.id : undefined
-    await applyPlan($, undefined, [...current, { text, status: 'pending', ...(id ? { id } : {}) }])
-    return
+    return [...current, { text, status: 'pending', ...(id ? { id } : {}) }]
   }
   // TaskUpdate: find the task by its id; an unknown one with a subject joins the list.
   const id = typeof args.taskId === 'string' ? args.taskId : ''
-  const all: StepIn[] = plan ? plan.steps.map(st => ({ text: st.text, status: st.status, ...(st.id ? { id: st.id } : {}) })) : []
-  const i = all.findIndex(st => st.id === id)
+  const list = all.map(st => ({ ...st }))
+  const i = list.findIndex(st => st.id === id)
   const subject = typeof args.subject === 'string' ? oneLine(args.subject) : ''
-  if (args.status === 'deleted') {
-    if (i >= 0) await applyPlan($, undefined, all.filter((_, k) => k !== i))
-    return
-  }
+  if (args.status === 'deleted') return i >= 0 ? list.filter((_, k) => k !== i) : null
   const status = isStatus(args.status) ? args.status : undefined
-  if (i < 0) {
-    if (subject) await applyPlan($, undefined, [...current, { text: subject, status: status ?? 'pending', id }])
-    return
-  }
-  all[i] = { ...all[i]!, ...(subject ? { text: subject } : {}), ...(status ? { status } : {}) }
-  await applyPlan($, undefined, all)
+  if (i < 0) return subject ? [...current, { text: subject, status: status ?? 'pending', id }] : null
+  list[i] = { ...list[i]!, ...(subject ? { text: subject } : {}), ...(status ? { status } : {}) }
+  return list
+}
+
+/** TodoWrite, TaskCreate and TaskUpdate on the main chat feed the same plan. */
+async function mirror($: EngineInterface, tool: string, args: Record<string, unknown>, r: unknown) {
+  const res = (r as { result?: unknown; isError?: boolean; deny?: string } | undefined) ?? {}
+  if (res.deny || res.isError) return
+  const kept = (steps: PlanStep[]): StepIn[] => steps.map(st => ({ text: st.text, status: st.status, ...(st.id ? { id: st.id } : {}) }))
+  const current = plan && !planDone ? kept(plan.steps) : []
+  const all = plan ? kept(plan.steps) : []
+  const list = listAfter(tool, args, res.result, current, all)
+  if (list) await applyPlan($, undefined, list)
 }
 
 /** A reload or resume carries on with the plan this chat already saved. */
@@ -863,15 +1017,25 @@ function fitRow(label: string, dim: string, w: number): [string, string] {
   return [label, dim.length > room ? `…${dim.slice(-(room - 1))}` : dim]
 }
 
-/** The terminal bar: one thick row of blocks, full when over, a sliding piece while working. */
-function barParts(phase: HelperPhase, w: number, tick: number, seat: number): [string, string, string] {
-  if (phase !== 'working') return ['', '█'.repeat(w), '']
-  const piece = Math.max(3, Math.floor(w / 4))
+/**
+ * The terminal bar: one thick row, full when over. Ramzi's patch: with a known progress it fills
+ * to done/total (█) with the step under way shaded (▓); with none, a short shaded piece (▒)
+ * slides along the track, with no solid block, so it never reads as a percentage.
+ */
+// Four runs: dim, coloured, coloured, dim.
+function barParts(phase: HelperPhase, w: number, tick: number, seat: number, pr: HelperProgress | null): [string, string, string, string] {
+  if (phase !== 'working') return ['', '█'.repeat(w), '', '']
+  if (pr) {
+    const fill = Math.round((w * pr.done) / pr.total)
+    const live = pr.live && pr.done < pr.total ? Math.max(1, Math.round((w * (pr.done + 1)) / pr.total) - fill) : 0
+    return ['', '█'.repeat(fill), '▓'.repeat(live), '░'.repeat(Math.max(0, w - fill - live))]
+  }
+  const piece = Math.max(3, Math.floor(w / 6))
   const span = w + piece
   const head = ((tick + seat * 5 + piece) % span) - piece
   const from = Math.max(0, head)
   const to = Math.min(w, head + piece)
-  return ['░'.repeat(from), '█'.repeat(Math.max(0, to - from)), '░'.repeat(w - Math.max(from, to))]
+  return ['░'.repeat(from), '', '▒'.repeat(Math.max(0, to - from)), '░'.repeat(w - Math.max(from, to))]
 }
 
 // ---------- Sparkle bars: SVG for the desktop ----------
@@ -962,7 +1126,9 @@ function bandSvg(p: BandPlan, W: number, where = 'band'): string {
   // Ramzi's patch: the bar above the chat holds still. The app redraws everything above the prompt
   // on its own schedule (its subagent timer, for one), and each redraw restarted the bar's
   // animations, which jittered however they were timed; the Tasks pane's bar, which the app
-  // leaves alone, keeps them.
+  // leaves alone, keeps them. It also draws no 1.6 px sparkle squares and no sheen: the app
+  // left stray coloured specks above the band where they were, though headless Chrome draws
+  // them clean, so the band keeps only the gradient, the ticks, the pill and the step's glow.
   const still = where === 'band'
   const n = p.steps.length
   const done = doneCount(p.steps)
@@ -990,11 +1156,11 @@ function bandSvg(p: BandPlan, W: number, where = 'band'): string {
 <style>
 .${S}tt{fill:#1f1f1f}.${S}pc{fill:#6b6b6b}.${S}k{fill:#ece9fb}.${S}tk{fill:#c9c2f0}
 @media (prefers-color-scheme: dark){.${S}tt{fill:#ececec}.${S}pc{fill:#a3a3a3}.${S}k{fill:#2a2640}.${S}tk{fill:#4c4470}}
-${twinkleCss(finished)}
+${still ? '' : twinkleCss(finished)}
 .${S}lv{animation:${S}gl 1.6s ease-in-out ${phaseAt(1.6)} infinite}@keyframes ${S}gl{0%,100%{opacity:.18}50%{opacity:.5}}
-.${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}
+${still ? '' : `.${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}`}
 @media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}}
-${still ? `.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}.${S}lv{opacity:.35}` : ''}
+${still ? `.${S}lv{animation:none}.${S}lv{opacity:.35}` : ''}
 </style>
 <defs>
 <linearGradient id="${S}g" x1="0" x2="1"><stop offset="0" stop-color="${P_LIGHT}"/><stop offset=".55" stop-color="${P_MID}"/><stop offset="1" stop-color="${P_DEEP}"/></linearGradient>
@@ -1009,8 +1175,8 @@ ${still ? `.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}.${S}l
 <g clip-path="url(#${S}c)">
 ${liveW > 0 ? `<rect class="${S}lv" x="${fillW}" width="${liveW}" height="${TRACK_H}" fill="${P_MID}"/>` : ''}
 ${fillW > 0 ? `<rect width="${fillW}" height="${TRACK_H}" fill="url(#${S}g)"/>` : ''}
-<g clip-path="url(#${S}f)" fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>
-${fillW > 0 && !finished ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" width="70" height="${TRACK_H}" fill="url(#${S}s)"/></g>` : ''}
+${still ? '' : `<g clip-path="url(#${S}f)" fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>`}
+${fillW > 0 && !finished && !still ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" width="70" height="${TRACK_H}" fill="url(#${S}s)"/></g>` : ''}
 <g class="${S}tk">${ticks.join('')}</g>
 </g>
 <rect x="${pillX}" width="${pillW}" height="${TRACK_H}" rx="${TRACK_H / 2}" fill="${P_DEEP}"/>
@@ -1021,34 +1187,62 @@ ${fillW > 0 && !finished ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" widt
 }
 
 const CARD_BAR_H = 10
+// Segment ticks on a card bar up to this many steps; past it they would crowd.
+const CARD_TICKS_MAX = 24
 
 /**
- * One thick sparkle bar per subagent card. Ramzi's patch: while it works the whole bar breathes
- * softly in its colour, instead of Ben AI's piece sweeping the track. A subagent's length is not
- * known, and the card redraws on every step, which restarted the sweep several times a second,
- * so it read as progress jumping back to zero; an opacity breath has nothing to jump. The step
- * count on the card carries the progress. Once over the whole bar fills and glows slowly.
+ * One thick sparkle bar per subagent card. Ramzi's patch: the bar shows real progress. With the
+ * subagent's own task list or step reports it fills to done/total, the step under way glowing
+ * softly up to its end, as the band above the chat does. With neither it is indeterminate: a thin
+ * track with a small soft pulse gliding along it, no fill, so it cannot read as a percentage (Ben
+ * AI's full-width bar read as "about 75%, forever"). Done fills the bar; failed fills it red.
  */
-function cardBarSvg(phase: HelperPhase, color: string, W: number, seat: number): string {
+function cardBarSvg(phase: HelperPhase, color: string, W: number, seat: number, pr: HelperProgress | null): string {
   // Ramzi's patch: names scoped per drawing (see scoped), not "hdc<seat>", and the box clips.
   const H = CARD_BAR_H
-  const fill = phase === 'failed' ? BAD : color
   const working = phase === 'working'
-  const body = `<rect${working ? ` class="${S}br"` : ''} width="${W}" height="${H}" fill="url(#${S}g)"/><g fill="#ffffff">${sparkles(W, H, 1.6, working ? 0.1 : 0.18, 0.3, seat * 11)}</g>`
+  if (working && !pr) {
+    const pw = Math.max(18, Math.round(W * 0.14))
+    return scoped(`card${seat}`, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" overflow="hidden">
+<style>
+.${S}go{animation:${S}go 1.8s ease-in-out ${phaseAt(3.6)} infinite alternate}@keyframes ${S}go{from{transform:translateX(0)}to{transform:translateX(${W - pw}px)}}
+.${S}pu{animation:${S}pu 1.8s ease-in-out ${phaseAt(1.8)} infinite}@keyframes ${S}pu{0%,100%{opacity:.45}50%{opacity:.95}}
+@media (prefers-reduced-motion: reduce){.${S}go,.${S}pu{animation:none}}
+</style>
+<defs>
+<linearGradient id="${S}p" x1="0" x2="1"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset=".5" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient>
+</defs>
+<rect y="${H / 2 - 1}" width="${W}" height="2" rx="1" fill="${color}" opacity=".22"/>
+<g class="${S}go"><rect class="${S}pu" y="${H / 2 - 2}" width="${pw}" height="4" rx="2" fill="url(#${S}p)"/></g>
+</svg>`)
+  }
+  const fill = phase === 'failed' ? BAD : color
+  const fillW = working && pr ? Math.round((W * pr.done) / pr.total) : W
+  const liveW = working && pr && pr.live && pr.done < pr.total ? Math.round((W * (pr.done + 1)) / pr.total) - fillW : 0
+  const ticks: string[] = []
+  if (working && pr && pr.total <= CARD_TICKS_MAX) {
+    for (let i = 1; i < pr.total; i++) {
+      const x = Math.round((W * i) / pr.total)
+      if (x > fillW + 2) ticks.push(`<rect x="${x}" y="2" width="1.5" height="${H - 4}" rx="0.75"/>`)
+    }
+  }
   return scoped(`card${seat}`, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" overflow="hidden">
 <style>
 ${twinkleCss(!working)}
-.${S}br{animation:${S}br 2.4s ease-in-out ${phaseAt(2.4)} infinite}
-@keyframes ${S}br{0%,100%{opacity:.4}50%{opacity:.8}}
-@media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}br{animation:none}}
+.${S}lv{animation:${S}lv 1.6s ease-in-out ${phaseAt(1.6)} infinite}@keyframes ${S}lv{0%,100%{opacity:.2}50%{opacity:.5}}
+@media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv{animation:none}}
 </style>
 <defs>
 <linearGradient id="${S}g" x1="0" x2="1"><stop offset="0" stop-color="${fill}" stop-opacity=".55"/><stop offset="1" stop-color="${fill}"/></linearGradient>
 <clipPath id="${S}c"><rect width="${W}" height="${H}" rx="${H / 2}"/></clipPath>
+<clipPath id="${S}f"><rect width="${fillW}" height="${H}"/></clipPath>
 </defs>
 <g clip-path="url(#${S}c)">
 <rect width="${W}" height="${H}" fill="${fill}" opacity=".16"/>
-${body}
+${liveW > 0 ? `<rect class="${S}lv" x="${fillW}" width="${liveW}" height="${H}" fill="${fill}"/>` : ''}
+${fillW > 0 ? `<rect width="${fillW}" height="${H}" fill="url(#${S}g)"/>` : ''}
+<g clip-path="url(#${S}f)" fill="#ffffff">${sparkles(fillW, H, 1.6, working ? 0.1 : 0.18, 0.3, seat * 11)}</g>
+<g fill="${fill}" opacity=".4">${ticks.join('')}</g>
 </g>
 </svg>`)
 }
@@ -1170,6 +1364,24 @@ export const register: Register = on => {
       // In front, not behind ToolSearch: a hidden tool never gets called.
       isDeferred: false,
     }).catch(err => log($, `register plan tool: ${String(err)}`))
+    // Ramzi's patch: a cheap progress report for subagents, which fills their card's bar.
+    await $.tool.register({
+      name: 'step',
+      description:
+        'Subagents: report how far you are, for the card the person watches. Send total (your steps, 3 to 8) and done 0 right after reading your brief, then done again as each step finishes.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          done: { type: 'integer', minimum: 0, description: 'Steps finished so far.' },
+          total: { type: 'integer', minimum: 1, description: 'All your steps.' },
+          note: { type: 'string', description: 'The step now under way, in a few words.' },
+        },
+        required: ['done', 'total'],
+      },
+      isDeferred: false,
+    }).catch(err => log($, `register step tool: ${String(err)}`))
+    // Ramzi's patch: no status line; cleared once here, as an earlier version may have set one.
+    $.ui.status(undefined)
     await readSwitch($)
     await loadPlan($)
     switcher ??= $.clock.every(SWITCH_MS, () => {
@@ -1179,8 +1391,16 @@ export const register: Register = on => {
     if (!helpers.length) {
       const { value } = await $.state.get(HELPERS)
       if (value?.length) {
-        // A copy from before body colours has no hue: its seat picks one.
-        helpers = value.map(hp => ({ ...copy(hp), hue: typeof hp.hue === 'number' ? hp.hue : hp.seat % HUES.length }))
+        // A copy from before body colours has no hue: its seat picks one. Ramzi's patch: one from
+        // before 0.8.0 has no task list or progress either.
+        helpers = value.map(hp =>
+          copy({
+            ...hp,
+            hue: typeof hp.hue === 'number' ? hp.hue : hp.seat % HUES.length,
+            todo: Array.isArray(hp.todo) ? hp.todo : [],
+            progress: hp.progress && typeof hp.progress === 'object' ? hp.progress : null,
+          }),
+        )
         seats = Math.max(...helpers.map(hp => hp.seat)) + 1
         nextHue = (Math.max(...helpers.map(hp => hp.hue)) + 1) % HUES.length
         syncTimers($)
@@ -1237,7 +1457,10 @@ export const register: Register = on => {
   })
 
   on('agent.spawn', async ($, e, next) => {
-    const r = await next(e)
+    // Ramzi's patch: every subagent is asked to report its steps, so its card shows real
+    // progress. This rides on its brief, since prompt.compose cannot tell a subagent's prompt
+    // from the main chat's: its traits have no subagent mark and its input no agent id.
+    const r = await next(off ? e : { ...e, prompt: `${e.prompt}\n\n${STEP_PROMPT}` })
     if (off) return r
     const id = (r as { agentId?: string }).agentId
     if (id) {
@@ -1256,7 +1479,14 @@ export const register: Register = on => {
     if (tool === PLAN_TOOL) {
       // Ramzi's patch: names Tasks and Agents.
       if (off) return { result: `${SHOWN} is off, so no plan was saved. Carry on without it.` } as never
-      if (id) return { result: 'Only the main chat keeps a plan. Carry on with your task.' } as never
+      // Ramzi's patch: a subagent's plan fills its own card's bar, never the band above the chat.
+      if (id) {
+        const said = await subPlanFromTool($, id, args).catch(async err => {
+          await log($, `sub plan: ${String(err)}`)
+          return 'Plan not saved: something went wrong. Carry on.'
+        })
+        return { result: said } as never
+      }
       let said = 'Plan not saved: something went wrong. Carry on.'
       try {
         said = await planFromTool($, args)
@@ -1268,8 +1498,28 @@ export const register: Register = on => {
       staleNudged = false
       return { result: said } as never
     }
+    // Ramzi's patch: a subagent's step report fills its card; it is not a step in its list.
+    if (tool === STEP_TOOL) {
+      if (off) return { result: `${SHOWN} is off, so nothing was noted. Carry on.` } as never
+      if (!id) return { result: 'Only subagents report steps; the main chat keeps its task list. Carry on.' } as never
+      const said = await stepFromTool($, id, args).catch(async err => {
+        await log($, `step: ${String(err)}`)
+        return 'Not noted: something went wrong. Carry on.'
+      })
+      return { result: said } as never
+    }
     if (off) return next(e)
     if (id) {
+      // Ramzi's patch: a subagent's own task list, once the engine answered (TaskCreate's id is
+      // in its result), fills its card's bar.
+      if (MIRRORED.has(tool) || tool === APP_PLAN) {
+        const r = await next(e)
+        void (async () => {
+          await noteTool($, id, describe(tool, args))
+          await subList($, id, tool, args, r)
+        })().catch(err => log($, `sub list ${tool}: ${String(err)}`))
+        return r
+      }
       void noteTool($, id, describe(tool, args)).catch(err => log($, `tool: ${String(err)}`))
       return next(e)
     }
@@ -1349,6 +1599,8 @@ export const register: Register = on => {
     const { Box, Text, Button } = els
     // Svg draws on desktop, the editor and mobile; the terminal gets a glyph.
     const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : null
+    // Ramzi's patch: a glyph drawing keeps the 300 ms tick writing (see tick).
+    if (!Svg) terminalPaneAt = wallMs
     const { value: list = [] } = await $.state.get(HELPERS)
     const { value: clk = { tick: 0, now: 0 } } = await $.state.get(CLOCK)
     const { value: view = { open: [], folded: [] } } = await $.state.get(VIEW)
@@ -1382,9 +1634,11 @@ export const register: Register = on => {
       const hue = hueOf(hp.hue)
       const frame = frameOf(hp)
       if (Svg) {
+        // Ramzi's patch: a running pet steps through its frames in CSS; a finished one stands.
+        const source = hp.phase === 'working' ? petAnimSvg(hp.hue, hp.seat) : petSvg(hp.hue, 0)
         return (
           <Box key={`pet-${hp.id}`} width={PET_W} flexShrink={0}>
-            <Svg source={petSvg(hp.hue, frame)} alt={`Claude crab, ${hue.name}`} width={PET_PX_W} height={PET_PX_H} />
+            <Svg source={source} alt={`Claude crab, ${hue.name}`} width={PET_PX_W} height={PET_PX_H} />
           </Box>
         )
       }
@@ -1406,18 +1660,27 @@ export const register: Register = on => {
       const meta = [hp.hasUsage ? `${tokenText(hp.tokens + hp.turnTokens)} tokens` : '', time].filter(Boolean).join(' · ')
       const who = [hp.type, hp.model, hp.effort].filter(Boolean).join(' · ')
       const current = hp.steps[hp.steps.length - 1]
+      // Ramzi's patch: the spinner and pulse move only on the terminal's tick; the desktop's
+      // bar and pet animate in CSS, so it draws neither (frozen, they read as stuck).
+      const ticking = live && !Svg
       const spin = SPIN[clk.tick % SPIN.length]!
       const pulse = PULSE[clk.tick % PULSE.length]!
+      const pr = hp.progress
+      // Ramzi's patch: "Step n of m" from its own list or reports; the note, else the live call, after it.
+      const known = live && pr ? `Step ${pr.done < pr.total ? pr.done + 1 : pr.total} of ${pr.total}` : ''
       const lead = live
-        ? `Step ${hp.count} · ${current?.live ?? 'Getting started'}`
+        ? known
+          ? `${known} · ${pr!.note || current?.live || 'Getting started'}`
+          : `Step ${hp.count} · ${current?.live ?? 'Getting started'}`
         : hp.phase === 'done'
           ? `Done · ${hp.count} step${hp.count === 1 ? '' : 's'}`
           : `Stopped before it finished · ${hp.count} step${hp.count === 1 ? '' : 's'}`
       // Room for the spinner and pulse on a live line.
-      const leadW = Math.max(6, cw - (live ? 2 + pulse.length + 1 : 0))
+      const leadW = Math.max(6, cw - (ticking ? 2 + pulse.length + 1 : 0))
       const history = (live ? hp.steps.slice(0, -1) : hp.steps).slice(-HISTORY)
-      const [b1, b2, b3] = barParts(hp.phase, cw, clk.tick, hp.seat)
+      const [b0, b1, b2, b3] = barParts(hp.phase, cw, clk.tick, hp.seat, pr)
       const barColor = hp.phase === 'failed' ? BAD : hue.color
+      const barAlt = live ? (pr ? `Working: ${pr.done} of ${pr.total} steps done` : 'Working, no progress reported yet') : hp.phase === 'done' ? 'Done' : 'Stopped'
       const rowW = cw - TAG_W
       // About 6.5 CSS pixels a column, as the pet's 48 pixels fill its 8.
       const barPx = Math.max(60, Math.floor(cw * 6.5))
@@ -1452,13 +1715,13 @@ export const register: Register = on => {
               <Text dimColor>{meta}</Text>
             </Box>
             <Box flexDirection="row" width={cw} marginTop={1}>
-              {live ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
+              {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
               <Box width={leadW}>
                 <Text bold={live} color={live ? ACCENT : hp.phase === 'done' ? GOOD : BAD} wrap="truncate-end">
                   {cut(lead, leadW)}
                 </Text>
               </Box>
-              {live ? <Text color={ACCENT}>{` ${pulse}`}</Text> : null}
+              {ticking ? <Text color={ACCENT}>{` ${pulse}`}</Text> : null}
             </Box>
             {!isOpen &&
               history.map((st, i) => (
@@ -1468,18 +1731,14 @@ export const register: Register = on => {
               ))}
             {Svg ? (
               <Box key={`bar-${hp.id}`} width={cw} marginTop={1}>
-                <Svg
-                  source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat)}
-                  alt={live ? 'Working' : hp.phase === 'done' ? 'Done' : 'Stopped'}
-                  width={barPx}
-                  height={CARD_BAR_H}
-                />
+                <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
               </Box>
             ) : (
               <Text key={`bar-${hp.id}`} wrap="truncate-end">
-                <Text dimColor>{b1}</Text>
-                <Text color={barColor}>{b2}</Text>
-                <Text dimColor>{b3}</Text>
+                {b0 ? <Text dimColor>{b0}</Text> : null}
+                {b1 ? <Text color={barColor}>{b1}</Text> : null}
+                {b2 ? <Text color={barColor}>{b2}</Text> : null}
+                {b3 ? <Text dimColor>{b3}</Text> : null}
               </Text>
             )}
             {hp.steps.length ? (

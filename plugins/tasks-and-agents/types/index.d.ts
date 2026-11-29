@@ -39,7 +39,14 @@ export type Helper = {
   seat: number
   /** Which of the 8 body colours its pet wears; running helpers never share one while there are 8 or fewer. */
   hue: number
+  /** Ramzi's patch: its own task list (TodoWrite, the Task tools, update_plan, the plan tool); empty when it keeps none. */
+  todo: { text: string; status: PlanStatus; id?: string }[]
+  /** Ramzi's patch: how far it is, from its task list or its step reports; null until it says. */
+  progress: HelperProgress | null
 }
+
+/** Ramzi's patch: what a subagent's card bar fills to; `live` while a step is under way. */
+export type HelperProgress = { done: number; total: number; live: boolean; note: string }
 
 export type PlanStatus = 'pending' | 'in_progress' | 'completed'
 
@@ -55,7 +62,7 @@ declare module 'claude-code' {
   interface PluginState {
     'tasks-and-agents': {
       helpers: Helper[]
-      /** Tick count (spinner and pet frames) and the clock time of the last tick, for elapsed times. */
+      /** Tick count (the terminal's spinner and pet frames) and the clock time of the last write, for elapsed times. */
       clock: { tick: number; now: number }
       /** Which cards show their full step list, and which groups are folded. */
       view: { open: string[]; folded: string[] }

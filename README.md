@@ -9,7 +9,7 @@ each mod from it, so a machine with those settings installs all of them.
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.13.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.7.0) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.8.0) |
 | `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.5.0) |
 | `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.10) |
 
@@ -77,7 +77,7 @@ machine that installed the old ids must uninstall them and install the new ones.
   - `context-inventory` 0.5.0 (Ben AI's `chat-inventory`, command `/context-inventory`, his
     `/inventory`) is shown as Context Inventory, its tab Context, and has no To-do section: the
     task list lives in tasks-and-agents' pane.
-  - `tasks-and-agents` 0.7.0 (Ben AI's `helper-desk`, command `/tasks-agents`, his `/helpers`)
+  - `tasks-and-agents` 0.8.0 (Ben AI's `helper-desk`, command `/tasks-agents`, his `/helpers`)
     is shown as Tasks and Agents, its tab Tasks. It follows the Claude
     desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by
     `mcp__ccd_turn__wrap_up`), which Ben AI's 0.5.0 never sees. Once the engine describes that
@@ -93,6 +93,13 @@ machine that installed the old ids must uninstall them and install the new ones.
     the terminal-only shimmer tick no longer writes while only the desktop draws. The bar
     above the chat still jittered, since the app redraws everything above the prompt on its
     own schedule, so that bar is drawn still; the Tasks pane's bar keeps its animation.
+    0.8.0: no constant sub-second state write on the desktop (any such write made the app
+    redraw every pane, which jittered the band and other mods' buttons in sync): the 300 ms tick
+    runs only while a terminal draws the pane, elapsed times move on each event and every 10 s,
+    the pets animate in CSS. Subagent cards show real progress: a subagent's own task list
+    (TodoWrite, the Task tools, update_plan) or the new `mcp__tasks-and-agents__step` tool,
+    which every subagent's brief asks it to call, fills its bar to done/total; a silent one
+    shows a thin pulse, not a fill. The band above the chat has no sparkle squares.
 
 ## Install
 

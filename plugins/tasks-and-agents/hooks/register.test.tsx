@@ -21,6 +21,8 @@ function rig(on: On, files: Record<string, string>) {
   const closed: string[] = []
   const ran: string[][] = []
   const toasts: string[] = []
+  // Ramzi's patch: each subagent's brief as the plugin left it.
+  const prompts: string[] = []
 
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
   on('session.id', async () => ({ value: 'sess1' }) as never)
@@ -32,7 +34,8 @@ function rig(on: On, files: Record<string, string>) {
   })
   const clock = mock.clock(on, { now: 1_000_000 })
   on('agent.spawn', async ($, e) => {
-    const { description, subagentType } = e as { description: string; subagentType: string }
+    const { description, subagentType, prompt } = e as { description: string; subagentType: string; prompt: string }
+    prompts.push(prompt)
     const id = ids[agents.length]!
     agents.push({ id, description, type: subagentType, status: 'running' })
     return { model: 'claude-opus-5-5', agentId: id } as never
@@ -75,7 +78,7 @@ function rig(on: On, files: Record<string, string>) {
     if (hit) delete files[hit]
     return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
   })
-  return { agents, statuses, opened, closed, ran, clock, toasts }
+  return { agents, statuses, opened, closed, ran, clock, toasts, prompts }
 }
 
 /** What the band says: the drawing's alt text on desktop, every text in the terminal. */
@@ -86,6 +89,10 @@ async function bandSays(v: { find: (q: object) => Promise<unknown>; findAll: (q:
   }
   return ((await v.findAll({ type: 'Text' })) as { text: string }[]).map(t => t.text).join(' ')
 }
+
+/** Ramzi's patch: a terminal card bar's glyphs: the longest match, the Text that holds every run. */
+const barText = async (v: { findAll: (q: object) => Promise<unknown[]> }) =>
+  ((await v.findAll({ type: 'Text', text: /^[█▓▒░]+$/ })) as { text: string }[]).reduce((a, t) => (t.text.length > a.length ? t.text : a), '')
 
 const bandProps = (bodyColumns = 40) => ({ isWorking: true, hasSurvey: false, maxRows: 20, bodyColumns, scroll: {}, view: {} }) as never
 
@@ -182,13 +189,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(String(pets[0]!.props.alt), 'alt names the colour').toBe('Claude crab, red')
     expect(Number(pets[0]!.props.width) >= 48, 'a bigger pet').toBe(true)
 
-    // Running: the frame changes on the clock tick.
-    const frames = new Set<string>()
-    for (let i = 0; i < 4; i += 1) {
-      frames.add(String((await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab'))[0]!.props.source))
-      await clock.advance(600)
-    }
-    expect(frames.size >= 2, 'a running pet cycles frames').toBe(true)
+    // Ramzi's patch: a running pet on the desktop holds its four frames and steps through them in
+    // CSS, phase-locked; no clock tick redraws it (it used to change source every 600 ms).
+    expect(a, 'four frames in one drawing').toMatch(/class="hd[0-9a-z]+-f0"[\s\S]*class="hd[0-9a-z]+-f3"/)
+    expect(a, 'stepped in CSS').toMatch(/@keyframes hd[0-9a-z]+-fr\{/)
+    expect(a, 'phase-locked start').toMatch(/step-end -[0-9]+\.[0-9]{2}s infinite/)
 
     // Finished: it stands still.
     await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
@@ -335,7 +340,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect('*/.claude/mods/.open-tasks-and-agents-sess1' in files, 'request file removed').toBe(false)
   })
 
-  test(`each card has one thick sparkle bar (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  // Ramzi's patch: this test said a silent card's bar was a full, breathing strip, which read as
+  // "about 75%, forever"; a subagent that reported nothing now gets an indeterminate bar.
+  test(`a silent subagent's card bar is indeterminate, done is full (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { clock } = rig(on, {})
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
@@ -343,19 +350,113 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     expect(await v.find({ text: /[─━]/ }), 'no thin two-line bar').toBeUndefined()
     if (surface === 'desktop') {
-      const bars = (await v.findAll({ type: 'Svg' })).filter(b => b.props.alt === 'Working')
+      const bars = (await v.findAll({ type: 'Svg' })).filter(b => String(b.props.alt).startsWith('Working'))
       expect(bars, 'one bar for the card').toHaveLength(1)
-      expect(bars[0]!.props.height, 'thick').toBe(10)
-      // Ramzi's patch: keyframe names are scoped per drawing.
-      expect(String(bars[0]!.props.source), 'sparkles twinkle').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
-      // Ramzi's patch: a working bar breathes in place; nothing slides, so a redraw cannot make it jump.
-      expect(String(bars[0]!.props.source), 'no sliding piece').not.toMatch(/translateX/)
-      expect(String(bars[0]!.props.source), 'it breathes').toMatch(/@keyframes hd[0-9a-z]+-br\{/)
-      // Ramzi's patch: each animation starts at the wall clock's phase, so a redraw does not restart it.
-      expect(String(bars[0]!.props.source), 'phase-locked start').toMatch(/ease-in-out -[0-9]+\.[0-9]{2}s infinite/)
+      expect(bars[0]!.props.alt, 'says it has no progress').toBe('Working, no progress reported yet')
+      expect(bars[0]!.props.height, 'thick box').toBe(10)
+      const src = String(bars[0]!.props.source)
+      expect(src, 'a thin track').toMatch(/height="2" rx="1"/)
+      expect(src, 'a small pulse glides').toMatch(/@keyframes hd[0-9a-z]+-go\{/)
+      expect(src, 'no fill, so no percentage').not.toMatch(/fill="url\(#hd[0-9a-z]+-g\)"/)
+      expect(src, 'no sparkles on an empty bar').not.toMatch(/width="1\.6"/)
+      // Each animation starts at the wall clock's phase, so a redraw does not restart it.
+      expect(src, 'phase-locked start').toMatch(/ease-in-out -[0-9]+\.[0-9]{2}s infinite/)
     } else {
-      expect(await v.find({ text: /^[█░]{20,}$/ }), 'one bar of thick blocks').toBeDefined()
+      const bar = await barText(v)
+      expect(bar, 'a sliding shaded piece').toMatch(/▒/)
+      expect(bar, 'no solid block').not.toMatch(/█/)
     }
+    await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
+    await clock.settle()
+    if (surface === 'desktop') {
+      const done = (await v.findAll({ type: 'Svg' })).find(b => b.props.alt === 'Done')
+      expect(String(done?.props.source), 'done is a full bar').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="312"/)
+    } else {
+      expect(await barText(v), 'done is a full bar').toMatch(/^█{20,}$/)
+    }
+  })
+
+  // Ramzi's patch: a subagent's own task list fills its card's bar, never the band above the chat.
+  test(`a subagent's TodoWrite and update_plan fill its card bar (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const todos = [
+      { content: 'Read the brief', status: 'completed', activeForm: 'Reading' },
+      { content: 'Draft the page', status: 'in_progress', activeForm: 'Drafting' },
+      { content: 'Check links', status: 'pending', activeForm: 'Checking' },
+      { content: 'Report back', status: 'pending', activeForm: 'Reporting' },
+    ]
+    await callTool({ tool: 'TodoWrite', tool_use_id: 't1', todos, agentId: 'agent-a1' })
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /Step 2 of 4 · Draft the page/ }), 'step n of m and the step under way').toBeDefined()
+    expect(planFile(files), 'the main chat has no plan from it').toBeUndefined()
+    // 312 px wide (48 columns): 1 of 4 fills 78 px, the step under way glows to 156.
+    const bar = async () => (await v.findAll({ type: 'Svg' })).find(b => String(b.props.alt).startsWith('Working'))
+    if (surface === 'desktop') {
+      expect((await bar())?.props.alt, 'alt').toBe('Working: 1 of 4 steps done')
+      const src = String((await bar())?.props.source)
+      expect(src, 'fills a quarter').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="78"/)
+      expect(src, 'the step under way glows').toMatch(/class="hd[0-9a-z]+-lv" x="78" width="78"/)
+    } else {
+      const t = await barText(v)
+      expect(t.match(/█/g)?.length, 'a quarter of 48 cells').toBe(12)
+      expect(t.match(/▓/g)?.length, 'the step under way').toBe(12)
+    }
+
+    const items = [
+      { content: 'Read the brief', status: 'completed' },
+      { content: 'Draft the page', status: 'completed' },
+      { content: 'Check links', status: 'in_progress' },
+      { content: 'Report back', status: 'pending' },
+    ]
+    await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items, agentId: 'agent-a1' })
+    await clock.settle()
+    await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u2', advance: true, agentId: 'agent-a1' })
+    await clock.settle()
+    expect(await v.find({ text: /Step 4 of 4 · Report back/ }), 'advance moves it on').toBeDefined()
+    if (surface === 'desktop') {
+      expect((await bar())?.props.alt, 'three of four').toBe('Working: 3 of 4 steps done')
+      expect(String((await bar())?.props.source), 'fills three quarters').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="234"/)
+    } else {
+      expect((await barText(v)).match(/█/g)?.length, 'three quarters').toBe(36)
+    }
+    const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps() })
+    expect(await band.find({ key: 'plan-band' }), 'no band from a subagent').toBeUndefined()
+  })
+
+  // Ramzi's patch: the step tool, which every subagent's brief asks it to call.
+  test(`the step tool updates a subagent's card, and every brief asks for it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock, prompts } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown }>
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'Do the job.', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    expect(prompts[0], 'the brief is kept').toMatch(/^Do the job\./)
+    expect(prompts[0], 'and asks for step reports').toContain('mcp__tasks-and-agents__step')
+
+    const said = await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st1', done: 2, total: 5, note: 'Writing the hero', agentId: 'agent-a1' })
+    await clock.settle()
+    expect(String(said.result), 'answered').toBe('Noted: 2 of 5 steps done.')
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /Step 3 of 5 · Writing the hero/ }), 'step and note').toBeDefined()
+    expect(await v.find({ key: 'steps-agent-a1' }), 'a report is not a step in its list').toBeUndefined()
+    if (surface === 'desktop') {
+      const bar = (await v.findAll({ type: 'Svg' })).find(b => String(b.props.alt).startsWith('Working'))
+      expect(bar?.props.alt, 'alt').toBe('Working: 2 of 5 steps done')
+      // 2 of 5 of 312 px.
+      expect(String(bar?.props.source), 'fills two fifths').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="125"/)
+    } else {
+      expect((await barText(v)).match(/█/g)?.length, 'two fifths of 48').toBe(19)
+    }
+    const main = await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st2', done: 1, total: 2 })
+    expect(String(main.result), 'the main chat is told it is for subagents').toContain('Only subagents')
+    const bad = await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st3', done: 'two', total: 5, agentId: 'agent-a1' })
+    expect(String(bad.result), 'bad input refused').toContain('Not noted')
   })
 
   test(`Hide in the pane writes the shared flag and closes it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -417,8 +518,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       const svg = String((await v.find({ type: 'Svg' }))!.props.source)
       expect(svg, 'purple gradient').toContain('#6d28d9')
-      // Ramzi's patch: keyframe and class names are scoped per drawing.
-      expect(svg, 'sparkles twinkle').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
+      // Ramzi's patch: this said the band's sparkles twinkle; the band above the chat now draws
+      // none (the app left stray specks), so it checks they are gone. Names are scoped per drawing.
+      expect(svg, 'no sparkles above the chat').not.toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
       expect(svg, 'the step in progress glows').toMatch(/class="hd[0-9a-z]+-lv"/)
     } else {
       const cells = await v.findAll({ text: /^█$/ })
@@ -724,4 +826,73 @@ test('the bar above the chat holds still, while the pane bar animates', { timeou
   const paneSrc = (await pane.findAll({ type: 'Svg' })).map(x => String(x.props.source)).find(x => x.includes('Tasks 1/3')) ?? ''
   expect(paneSrc, 'pane bar drawn').toMatch(/<svg/)
   expect(paneSrc.replace(/@media[^}]*\}\}/g, ''), 'pane bar animates').not.toMatch(/\{animation:none\}/)
+})
+
+// Ramzi's patch: every state write redraws the whole desktop app, so no timer may write on a
+// desktop-only session while a subagent works, except the 10 s clock for elapsed times.
+test('no timer writes state on a desktop-only session while a subagent works', { timeoutMs: 30000 }, async ($, on) => {
+  const { clock } = rig(on, {})
+  const writes: string[] = []
+  let clockValue: { tick: number; now: number } | undefined
+  on('state.set', async (_$, e, next) => {
+    const w = e as { key?: unknown; value?: unknown }
+    writes.push(String(w.key))
+    if (w.key === 'clock') clockValue = w.value as { tick: number; now: number }
+    return next(e)
+  })
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+  await clock.settle()
+  const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props() })
+  const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps() })
+  expect(await pane.find({ text: /Build the landing page/ }), 'the card draws').toBeDefined()
+  void band
+  const before = clockValue
+  expect(before, 'the spawn wrote the clock').toBeDefined()
+  writes.length = 0
+
+  // Under 10 s from the spawn: the 300 ms tick, the 2 s poll and the 3 s switch poll all run, and none writes.
+  await clock.advance(9_000)
+  expect(writes, 'no write in 9 s').toEqual([])
+  expect(clockValue, 'the clock state is unchanged').toEqual(before)
+
+  // The slow clock moves elapsed times once at 10 s, and nothing else writes.
+  await clock.advance(1_500)
+  expect(writes, 'one clock write at 10 s').toEqual(['clock'])
+  expect(clockValue?.tick, 'the tick does not move on the desktop').toBe(before?.tick)
+  expect((clockValue?.now ?? 0) > (before?.now ?? 0), 'the elapsed time moves').toBe(true)
+
+  // A subagent event writes its card and the clock at once.
+  writes.length = 0
+  await callTool({ tool: 'Read', tool_use_id: 'c1', file_path: '/Users/test/vault/a.md', agentId: 'agent-a1' })
+  await clock.settle()
+  expect(writes, 'the event writes the cards and the clock').toEqual(['helpers', 'clock'])
+  writes.length = 0
+  await clock.advance(5_000)
+  expect(writes, 'quiet again after the event').toEqual([])
+})
+
+// Ramzi's patch: the band above the chat draws no sparkle squares (the app left stray specks); the
+// Tasks pane's bar and the cards keep them.
+test('the band SVG holds no sparkle rects, the pane bar and a card bar do', { timeoutMs: 30000 }, async ($, on) => {
+  const { clock } = rig(on, {})
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(3, true) })
+  await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'One', subagentType: 'general-purpose' } as never)
+  await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st1', done: 3, total: 4, agentId: 'agent-a1' })
+  await clock.settle()
+  const sparkle = /<rect class="hd[0-9a-z]+-s[0-3]"[^>]*width="1\.6"/
+  const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps(80) })
+  const bandSrc = String((await band.find({ type: 'Svg' }))!.props.source)
+  expect(bandSrc, 'no sparkle squares above the chat').not.toMatch(sparkle)
+  expect(bandSrc, 'no 1.6 px squares at all').not.toMatch(/width="1\.6"/)
+  expect(bandSrc, 'the gradient stays').toMatch(/fill="url\(#hd[0-9a-z]+-g\)"/)
+  expect(bandSrc, 'the step glow stays').toMatch(/class="hd[0-9a-z]+-lv"/)
+  expect(bandSrc, 'the pill stays').toContain('Tasks 3/4')
+  const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props() })
+  const svgs = (await pane.findAll({ type: 'Svg' })).map(s => ({ alt: String(s.props.alt), src: String(s.props.source) }))
+  expect(svgs.find(s => s.alt.includes('Tasks 3/4'))?.src ?? '', 'the pane bar sparkles').toMatch(sparkle)
+  expect(svgs.find(s => s.alt.startsWith('Working'))?.src ?? '', 'the card bar sparkles').toMatch(sparkle)
 })
