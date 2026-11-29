@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
-import type { CallRow, ConnectorRow, FileRow, Inventory, Plan, PlanStep, SkillRow } from '../types'
+import type { CallRow, ConnectorRow, FileRow, Inventory, SkillRow } from '../types'
 import { CONNECTOR_NAMES, connectorName as nameOf, splitTool } from './connectors'
 import { LOGOS } from './logos'
 
@@ -16,24 +16,17 @@ const MAX_CALLS = 60
 // Context files show in a window this many rows tall; Up and Down move it.
 const FILE_WINDOW = 10
 const FILE_STEP = 5
-const SECTIONS = ['todo', 'connectors', 'files', 'skills'] as const
+// Ramzi's patch: the To-do section moved to helper-desk's Tasks pane, so it is gone from here.
+const SECTIONS = ['connectors', 'files', 'skills'] as const
 const OFF_LINE = 'Turned off. Open /mods to turn it on.'
-const NO_PLAN = 'No to-do list yet. Claude makes one for jobs with 3 or more steps.'
-// The plan tool helper-desk registers, and Claude's built-in list tools, all feed the To-do section.
+// The plan tool helper-desk registers: Claude's to-do list, never a connector.
 const PLAN_TOOL = 'mcp__helper-desk__plan'
-// Ramzi's patch: the Claude desktop app keeps Claude's task list in its own tools.
-const APP_PLAN = 'mcp__ccd_turn__update_plan'
-const APP_WRAP = 'mcp__ccd_turn__wrap_up'
-const PLAN_TOOLS = new Set([PLAN_TOOL, 'TodoWrite', 'TaskCreate', 'TaskUpdate', APP_PLAN, APP_WRAP])
 
 const ACCENT = '#d97757'
 const INFO = '#2563eb'
-const GOOD = '#16a34a'
 
 const EMPTY: Inventory = { connectors: [], files: [], skills: [] }
 const inv = atom({ plugin: 'chat-inventory', key: 'inv' } as const, EMPTY)
-const NO_STEPS: Plan = { title: '', steps: [], updatedAt: 0 }
-const planAtom = atom({ plugin: 'chat-inventory', key: 'plan' } as const, NO_STEPS)
 const openKey = atom({ plugin: 'chat-inventory', key: 'open' } as const, '')
 const offAtom = atom({ plugin: 'chat-inventory', key: 'off' } as const, false)
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
@@ -171,7 +164,7 @@ function cliHits(command: string): CallHit[] {
 
 /** What one tool call adds to the lists. */
 function hitsOf(tool: string, input: Record<string, unknown>): Hit[] {
-  // The plan tool is the To-do section, not a connector.
+  // Ramzi's patch: the plan tool is Claude's to-do list (helper-desk's Tasks pane), not a connector.
   if (tool === PLAN_TOOL) return []
   const connector = connectorName(tool)
   if (connector) return [{ kind: 'connector', name: connector, call: { tool: humanTool(tool, connector), summary: summaryOf(input), cli: false } }]
@@ -250,141 +243,6 @@ function apply(list: Inventory, hits: Stamped[]): Inventory {
     else files = [...files.filter(f => f.path !== hit.name), { path: hit.name, auto: false, seq: at }]
   }
   return { connectors, files, skills }
-}
-
-const STATUSES = new Set(['pending', 'in_progress', 'completed'])
-const statusOf = (v: unknown): PlanStep['status'] => (typeof v === 'string' && STATUSES.has(v) ? (v as PlanStep['status']) : 'pending')
-const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-
-/** Steps from a list of objects, reading the text from the first key that has it. */
-function stepsOf(raw: unknown, textKeys: string[]): PlanStep[] {
-  if (!Array.isArray(raw)) return []
-  const out: PlanStep[] = []
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue
-    const o = item as Record<string, unknown>
-    const text = textKeys.map(k => str(o[k])).find(Boolean) ?? ''
-    if (!text) continue
-    const active = str(o.activeForm)
-    out.push({ text, status: statusOf(o.status), ...(active ? { active } : {}) })
-  }
-  return out
-}
-
-/** The plan after one main-chat call to a plan tool, or null when the call changes nothing. */
-function planAfter(cur: Plan, tool: string, input: Record<string, unknown>, result: unknown, time: number): Plan | null {
-  if (tool === 'TodoWrite') return { title: cur.title, steps: stepsOf(input.todos, ['content']), updatedAt: time }
-  if (tool === APP_WRAP) return cur.steps.length ? { ...cur, steps: cur.steps.map(st => ({ ...st, status: 'completed' as const })), updatedAt: time } : null
-  if (tool === APP_PLAN) {
-    // update_plan sends the whole list (items), or moves it on (advance, done, start, numbered from 1).
-    if (Array.isArray(input.items)) return { title: cur.title, steps: stepsOf(input.items, ['content']), updatedAt: time }
-    if (!cur.steps.length) return null
-    const steps = cur.steps.map(st => ({ ...st }))
-    for (const n of Array.isArray(input.done) ? (input.done as unknown[]) : []) {
-      const st = typeof n === 'number' ? steps[n - 1] : undefined
-      if (st) st.status = 'completed'
-    }
-    if (input.advance === true) {
-      const i = steps.findIndex(st => st.status === 'in_progress')
-      if (i >= 0) steps[i]!.status = 'completed'
-      const j = steps.findIndex((st, k) => k > i && st.status === 'pending')
-      if (j >= 0) steps[j]!.status = 'in_progress'
-    }
-    const start = typeof input.start === 'number' ? steps[input.start - 1] : undefined
-    if (start) {
-      for (const st of steps) if (st.status === 'in_progress') st.status = 'pending'
-      start.status = 'in_progress'
-    }
-    return { ...cur, steps, updatedAt: time }
-  }
-  if (tool === PLAN_TOOL) {
-    const title = typeof input.title === 'string' ? input.title.trim() : cur.title
-    return { title, steps: stepsOf(input.steps, ['text']), updatedAt: time }
-  }
-  if (tool === 'TaskCreate') {
-    const text = str(input.subject)
-    if (!text) return null
-    const made = (result as { task?: { id?: unknown } } | undefined)?.task?.id
-    const id = typeof made === 'string' || typeof made === 'number' ? String(made) : String(cur.steps.length + 1)
-    const active = str(input.activeForm)
-    return { ...cur, steps: [...cur.steps, { text, status: 'pending', id, ...(active ? { active } : {}) }], updatedAt: time }
-  }
-  if (tool === 'TaskUpdate') {
-    const id = str(input.taskId) || (typeof input.taskId === 'number' ? String(input.taskId) : '')
-    let at = cur.steps.findIndex(st => st.id === id)
-    if (at < 0 && /^\d+$/.test(id) && !cur.steps.some(st => st.id)) at = Number(id) - 1
-    const old = cur.steps[at]
-    if (!old) return null
-    if (input.status === 'deleted') return { ...cur, steps: cur.steps.filter((_, i) => i !== at), updatedAt: time }
-    const text = str(input.subject) || old.text
-    const active = str(input.activeForm) || old.active
-    const status = input.status === undefined ? old.status : statusOf(input.status)
-    const steps = cur.steps.map((st, i) => (i === at ? { ...st, text, status, ...(active ? { active } : {}) } : st))
-    return { ...cur, steps, updatedAt: time }
-  }
-  return null
-}
-
-/** Watches a plan tool call in the main chat, so the list works with helper-desk off. */
-async function watchPlan($: EngineInterface, call: Record<string, unknown> & { tool: string }, result: unknown, time: number) {
-  if (!PLAN_TOOLS.has(call.tool) || call.agentId) return false
-  let changed = false
-  await update($, planAtom, cur => {
-    const nextPlan = planAfter(cur, call.tool, call, result, Math.max(time, cur.updatedAt + 1))
-    if (!nextPlan) return cur
-    changed = true
-    return nextPlan
-  })
-  return changed
-}
-
-const planPath = (sid: string) => `${claudeDir}/mods-state/plan-${sid}.json`
-
-/** Reads the shared plan file for this chat; it wins when it is newer than what the pane has. Never throws. */
-async function readPlan($: EngineInterface) {
-  try {
-    const path = planPath(await $.session.id())
-    if (!(await $.fs.exists(path))) return
-    const json = JSON.parse(String(await $.fs.read(path))) as Record<string, unknown>
-    const at = typeof json.updatedAt === 'string' ? Date.parse(json.updatedAt) : typeof json.updatedAt === 'number' ? json.updatedAt : NaN
-    if (!Number.isFinite(at)) return
-    const cur = await read($, planAtom)
-    if (at <= cur.updatedAt) return
-    // Keep TodoWrite's present-tense text and TaskCreate's ids for steps the file also has.
-    const steps = stepsOf(json.steps, ['text']).map(st => {
-      const was = cur.steps.find(o => o.text === st.text)
-      return { ...st, ...(was?.active && !st.active ? { active: was.active } : {}), ...(was?.id ? { id: was.id } : {}) }
-    })
-    const title = typeof json.title === 'string' ? json.title.trim() : ''
-    await update($, planAtom, () => ({ title, steps, updatedAt: at }))
-  } catch (err) {
-    await logError($, 'plan', err)
-  }
-}
-
-/** Splits text into lines no wider than `width` columns, breaking at spaces. */
-function wrapLines(text: string, width: number): string[] {
-  const w = Math.max(8, width)
-  const lines: string[] = []
-  let cur = ''
-  for (const word of text.replace(/\s+/g, ' ').trim().split(' ')) {
-    let rest = word
-    while (rest.length > w) {
-      if (cur) lines.push(cur)
-      cur = ''
-      lines.push(rest.slice(0, w))
-      rest = rest.slice(w)
-    }
-    if (!rest) continue
-    if (!cur) cur = rest
-    else if (cur.length + 1 + rest.length <= w) cur += ` ${rest}`
-    else {
-      lines.push(cur)
-      cur = rest
-    }
-  }
-  if (cur || !lines.length) lines.push(cur)
-  return lines
 }
 
 async function openPane($: EngineInterface) {
@@ -492,20 +350,6 @@ async function seed($: EngineInterface) {
       if (Array.isArray(child)) all.push(...child)
     }
   }
-  // Plan calls already in the chat, oldest first, stamped old so a newer plan file still wins.
-  let plan = await read($, planAtom)
-  let planChanged = false
-  for (const m of main) {
-    for (const u of m.toolUses) {
-      if (u.agentId || !PLAN_TOOLS.has(u.tool)) continue
-      const nextPlan = planAfter(plan, u.tool, u.input, undefined, plan.updatedAt + 1)
-      if (nextPlan) {
-        plan = nextPlan
-        planChanged = true
-      }
-    }
-  }
-  if (planChanged) await update($, planAtom, cur => (cur.updatedAt >= plan.updatedAt ? cur : plan))
   const times = all.some(m => m.toolUses.length) ? await callTimes($) : new Map<string, number>()
   const hits: Stamped[] = []
   for (const m of all) {
@@ -636,11 +480,8 @@ export const register: Register = on => {
     if (!switchTimer)
       switchTimer = $.clock.every(3000, () => {
         void readSwitch($)
-        if (!off) void readPlan($)
       })
-    void seed($)
-      .then(() => readPlan($))
-      .catch(err => logError($, 'seed', err))
+    void seed($).catch(err => logError($, 'seed', err))
     void loadMemoryFiles($).catch(err => logError($, 'memory', err))
     return next(e)
   })
@@ -673,7 +514,6 @@ export const register: Register = on => {
       if ((ran as { deny?: unknown }).deny === undefined) {
         const call = e as unknown as Record<string, unknown> & { tool: string; tool_use_id: string }
         await record($, call.tool_use_id, hitsOf(call.tool, call))
-        if (await watchPlan($, call, (ran as { result?: unknown }).result, await $.clock.now())) autoOpen($)
       }
     } catch (err) {
       await logError($, 'tool.call', err)
@@ -887,42 +727,11 @@ export const register: Register = on => {
         )
       : none
 
-    // To-do: one row per step, the mark in a fixed column and the text wrapped beside it.
-    const plan = await read($, planAtom)
-    const textCols = inner - 2
-    const todoRow = (st: PlanStep, i: number) => {
-      const done = st.status === 'completed'
-      const now = st.status === 'in_progress'
-      const lines = wrapLines(now && st.active ? st.active : st.text, textCols)
-      return (
-        <Box key={`todo:${i}`} flexDirection="row" width={inner} flexShrink={0}>
-          <Box width={2} flexShrink={0}>
-            {done ? <Text color={GOOD}>✓</Text> : now ? <Text color={ACCENT}>●</Text> : <Text dimColor>○</Text>}
-          </Box>
-          <Box flexDirection="column" width={textCols} flexShrink={0}>
-            {lines.map((line, j) => (
-              <Text key={`l${j}`} wrap="truncate-end" dimColor={done} strikethrough={done} bold={now}>
-                {line}
-              </Text>
-            ))}
-          </Box>
-        </Box>
-      )
-    }
-    const doneCount = plan.steps.filter(st => st.status === 'completed').length
-    const todoBody = plan.steps.length
-      ? [
-          ...(plan.title ? wrapLines(plan.title, inner).map((line, j) => <Text key={`pt${j}`} dimColor wrap="truncate-end">{line}</Text>) : []),
-          ...plan.steps.map(todoRow),
-        ]
-      : wrapLines(NO_PLAN, inner).map((line, j) => <Text key={`np${j}`} dimColor wrap="truncate-end">{line}</Text>)
-
     return (
       <Box flexDirection="column" width={width}>
         <Box key="top" flexDirection="row" justifyContent="flex-end" width={width}>
           <Button key="hide" label="Hide" dimColor onPress={() => undefined} />
         </Box>
-        {section('todo', 'To-do', plan.steps.length ? `${doneCount} of ${plan.steps.length}` : '', todoBody)}
         {section('connectors', 'Connectors', String(conns.length), connectorBody)}
         {section('files', 'Context files', String(files.length), fileBody)}
         {section('skills', 'Skills', String(skills.length), skillBody)}

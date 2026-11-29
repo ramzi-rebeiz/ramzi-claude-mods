@@ -96,7 +96,8 @@ const MODS: readonly Mod[] = [
   { name: 'handoff', title: 'Handoff (Refresh)', what: 'Moves a long chat to a fresh one', hide: true, ask: true, tip: '/refresh to show it' },
   { name: 'screen-share', title: 'Screen-Share Mode', what: 'Hides emails, phones and amounts on screen', hide: false, ask: false, tip: '/screen-share to hide private data' },
   { name: 'brain-dump', title: 'Brain-Dump Shaper', what: 'Turns long rambling prompts into clear briefs', hide: false, ask: false, tip: '' },
-  { name: 'helper-desk', title: 'Helper Desk', what: 'Task progress bar above the prompt, plus a card per subagent', hide: true, ask: true, tip: '/helpers to open' },
+  // Ramzi's patch: helper-desk is shown as Tasks and Agents; its id and /helpers stay, so saved switches keep working.
+  { name: 'helper-desk', title: 'Tasks and Agents', what: 'Task list and progress bar, plus a card per subagent', hide: true, ask: true, tip: '/helpers to open' },
   { name: 'chat-inventory', title: 'Context Inventory', what: 'Connectors, files and skills this chat used', hide: true, ask: true, tip: '/inventory to open' },
 ]
 

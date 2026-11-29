@@ -318,7 +318,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: /Build the landing page/ }), 'no card').toBeUndefined()
     expect(await v.find({ text: /helper/i }), 'nothing of its own').toBeUndefined()
     const r = await $.command.run({ command: 'helpers', args: '' } as never)
-    expect(String((r as { text?: string }).text), 'command says off').toContain('Helper Desk is off')
+    // Ramzi's patch: the replies name Tasks and Agents.
+    expect(String((r as { text?: string }).text), 'command says off').toContain('Tasks and Agents is off')
 
     // An open request is used up but opens nothing while off; on again, it opens.
     const before = opened.length
@@ -344,7 +345,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const bars = (await v.findAll({ type: 'Svg' })).filter(b => b.props.alt === 'Working')
       expect(bars, 'one bar for the card').toHaveLength(1)
       expect(bars[0]!.props.height, 'thick').toBe(10)
-      expect(bars[0]!.props.source, 'sparkles twinkle').toContain('@keyframes tw')
+      // Ramzi's patch: keyframe names are scoped per drawing.
+      expect(String(bars[0]!.props.source), 'sparkles twinkle').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
     } else {
       expect(await v.find({ text: /^[█░]{20,}$/ }), 'one bar of thick blocks').toBeDefined()
     }
@@ -406,8 +408,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       const svg = String((await v.find({ type: 'Svg' }))!.props.source)
       expect(svg, 'purple gradient').toContain('#6d28d9')
-      expect(svg, 'sparkles twinkle').toContain('@keyframes tw')
-      expect(svg, 'the step in progress glows').toContain('class="lv"')
+      // Ramzi's patch: keyframe and class names are scoped per drawing.
+      expect(svg, 'sparkles twinkle').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
+      expect(svg, 'the step in progress glows').toMatch(/class="hd[0-9a-z]+-lv"/)
     } else {
       const cells = await v.findAll({ text: /^█$/ })
       expect(cells, 'half the bar is filled').toHaveLength(23)
@@ -524,7 +527,8 @@ test('the plan tool sits in front, and work without a plan gets one nudge', { ti
   await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', steps: steps4(0, true) })
   const after = await callTool({ tool: 'Read', tool_use_id: 'r1', file_path: '/x' })
   expect(after.context ?? [], 'plan made: quiet').toHaveLength(0)
-  expect(planFile(files), 'plan file written for Chat Inventory').toBeDefined()
+  // Ramzi's patch: the file now serves a reload; chat-inventory no longer reads it.
+  expect(planFile(files), 'plan file written').toBeDefined()
 })
 
 // Ramzi's patch: the Claude desktop app's own task-list tools feed the bar and quiet the nudges.
@@ -561,4 +565,120 @@ test('the desktop app task list feeds the bar, moves it on, and stops the nudges
   await callTool({ tool: 'mcp__ccd_turn__wrap_up', tool_use_id: 'w1', recap: 'Done.' })
   await clock.settle()
   expect(saved().steps.every(st => st.status === 'completed'), 'wrap_up closes the list').toBe(true)
+})
+
+// Ramzi's patch: the task list moved into the Tasks pane, above the subagent cards.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the pane draws the bar and the step list from an update_plan call (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const v = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'Pane', requestId: 'helpers', props: props() })
+    const empty = await v.find({ type: 'Text', text: /^No task list yet\.$/ })
+    expect(empty, 'one line before any plan').toBeDefined()
+    expect(empty?.props.dimColor, 'dim').toBe(true)
+
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    const items = [
+      { content: 'Read the brief', status: 'completed' },
+      { content: 'Write the code', status: 'in_progress' },
+      { content: 'Run the checks', status: 'pending' },
+    ]
+    await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items, scope: 'continuation' })
+    await clock.settle()
+    expect(await v.find({ text: /^No task list yet/ }), 'no empty line').toBeUndefined()
+    if (surface === 'desktop') {
+      const bar = (await v.findAll({ type: 'Svg' })).find(b => String(b.props.alt).includes('Tasks 1/3'))
+      expect(bar, 'the bar, as the band draws it').toBeDefined()
+      expect(String(bar!.props.alt), 'percent').toContain('33%')
+      expect(String(bar!.props.source), 'purple gradient').toContain('#6d28d9')
+    } else {
+      expect(await v.find({ type: 'Text', text: /^Tasks 1\/3$/ }), 'count').toBeDefined()
+      expect(await v.find({ type: 'Text', text: /^33%$/ }), 'percent').toBeDefined()
+    }
+    expect(await v.find({ type: 'Text', text: /^Now: Write the code$/ }), 'current step').toBeDefined()
+    expect((await v.findAll({ type: 'Text', text: /^✓$/ })).length, 'one done mark').toBe(1)
+    // The terminal bar opens with its own purple ● dot; the step mark is the orange one.
+    expect((await v.findAll({ type: 'Text', text: /^●$/ })).filter(t => t.props.color === '#d97757').length, 'one in-progress mark').toBe(1)
+    expect((await v.findAll({ type: 'Text', text: /^○$/ })).length, 'one empty circle').toBe(1)
+    const done = await v.find({ type: 'Text', text: /^Read the brief$/ })
+    expect(done?.props.strikethrough, 'done text struck through').toBe(true)
+    expect(done?.props.dimColor, 'done text dim').toBe(true)
+    expect((await v.find({ type: 'Text', text: /^Write the code$/ }))?.props.bold, 'in-progress bold').toBe(true)
+    expect(await v.find({ type: 'Text', text: /^Run the checks$/ }), 'pending step').toBeDefined()
+
+    // The list stays in the pane after the band's ✕ hides the band.
+    const band = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps() })
+    await band.press({ key: 'plan-dismiss' })
+    expect(await band.find({ key: 'plan-band' }), 'band dismissed').toBeUndefined()
+    expect(await v.find({ type: 'Text', text: /^Run the checks$/ }), 'still listed after a dismiss').toBeDefined()
+  })
+
+  test(`Hide above chat writes the switches key and the band draws nothing, the pane still does (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(1, true) })
+    await clock.settle()
+    const band = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps(80) })
+    const pane = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'Pane', requestId: 'helpers', props: props() })
+    expect(await band.find({ key: 'plan-band' }), 'band drawn').toBeDefined()
+    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'button label').toContain('Hide above chat')
+
+    await pane.press({ key: 'band-toggle' })
+    const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''
+    expect(JSON.parse(files[sw] ?? '{}'), 'the key, beside the switchboard ones').toEqual({ 'helper-desk:band': false })
+    expect(await band.find({ key: 'plan-band' }), 'band hidden').toBeUndefined()
+    expect(await band.find({ text: /Tasks|Now:/ }), 'nothing of its own above the prompt').toBeUndefined()
+    expect(await pane.find({ type: 'Text', text: /^Draft the outline$/ }), 'the pane still lists the steps').toBeDefined()
+    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'label flips').toContain('Show above chat')
+    // The switchboard's eye keeps its meaning: "hidden" is untouched, the pane stays open.
+    expect(files[sw] ?? '', 'hidden untouched').not.toContain('helper-desk:hidden')
+
+    // Another chat's choice reaches this one through the 3 s poll.
+    files[sw] = JSON.stringify({ 'cache-clock': false })
+    await clock.advance(3_100)
+    expect(await band.find({ key: 'plan-band' }), 'shown again from the file').toBeDefined()
+    files[sw] = JSON.stringify({ 'cache-clock': false, 'helper-desk:band': false })
+    await clock.advance(3_100)
+    expect(await band.find({ key: 'plan-band' }), 'hidden again from the file').toBeUndefined()
+
+    await pane.press({ key: 'band-toggle' })
+    expect(JSON.parse(files[sw] ?? '{}'), 'Show deletes the key, keeps the others').toEqual({ 'cache-clock': false })
+    expect(await band.find({ key: 'plan-band' }), 'band back').toBeDefined()
+  })
+}
+
+// Ramzi's patch: drawings share one page on the desktop app, so no two may share an id or class name.
+test('two drawings never share an SVG id, and every url(#…) points into its own drawing', { timeoutMs: 30000 }, async ($, on) => {
+  const { clock } = rig(on, {})
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(2, true) })
+  await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'One', subagentType: 'general-purpose' } as never)
+  await $.agent.spawn({ tool_use_id: 's2', prompt: 'x', description: 'Two', subagentType: 'general-purpose' } as never)
+  await clock.settle()
+  const band = await $.ui.mount({ plugin: 'helper-desk', surface: 'desktop', component: 'AbovePrompt', props: bandProps(60) })
+  const pane = await $.ui.mount({ plugin: 'helper-desk', surface: 'desktop', component: 'Pane', requestId: 'helpers', props: props(60) })
+  const sources = [
+    String((await band.find({ type: 'Svg' }))!.props.source),
+    ...(await pane.findAll({ type: 'Svg' })).map(s => String(s.props.source)).filter(src => src.includes('<defs>')),
+  ]
+  expect(sources.length, 'the band, the pane bar and two card bars').toBe(4)
+  const seen = new Map<string, number>()
+  sources.forEach((src, i) => {
+    const ids = [...src.matchAll(/id="([^"]+)"/g)].map(m => m[1]!)
+    expect(ids.length > 0, `drawing ${i} has ids`).toBe(true)
+    for (const id of ids) {
+      expect(seen.has(id), `id ${id} is only in one drawing`).toBe(false)
+      seen.set(id, i)
+    }
+    for (const m of src.matchAll(/url\(#([^)]+)\)/g)) expect(ids, `url(#${m[1]}) is defined in drawing ${i}`).toContain(m[1]!)
+    const classes = new Set([...src.matchAll(/class="([^"]+)"/g)].map(m => m[1]!))
+    for (const c of classes) expect(/^hd[0-9a-z]+-/.test(c), `class ${c} is scoped`).toBe(true)
+    for (const k of src.matchAll(/@keyframes ([\w-]+)/g)) expect(/^hd[0-9a-z]+-/.test(k[1]!), `keyframes ${k[1]} scoped`).toBe(true)
+    expect(src.includes('overflow="hidden"'), `drawing ${i} clips to its box`).toBe(true)
+  })
+  const prefixes = new Set(sources.map(src => /id="(hd[0-9a-z]+-)/.exec(src)![1]))
+  expect(prefixes.size, 'four different prefixes').toBe(4)
 })

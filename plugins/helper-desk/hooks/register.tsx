@@ -1,4 +1,4 @@
-import type { EngineInterface, Register } from 'claude-code'
+import type { Elements, EngineInterface, Register } from 'claude-code'
 import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, PlanStatus, Step, StepKind } from '../types'
@@ -7,7 +7,9 @@ import { connectorName, splitTool } from './connectors'
 const NAME = 'helper-desk'
 const PANE = 'helpers'
 // The name a person reads; the plugin and its /helpers command keep their old names.
-const TITLE = 'Helper Desk'
+// Ramzi's patch: shown as Tasks and Agents, its pane tab Tasks; the id, /helpers and switches stay.
+const TITLE = 'Tasks'
+const SHOWN = 'Tasks and Agents'
 const HELPERS = { plugin: 'helper-desk', key: 'helpers' } as const
 const CLOCK = { plugin: 'helper-desk', key: 'clock' } as const
 const VIEW = { plugin: 'helper-desk', key: 'view' } as const
@@ -16,6 +18,8 @@ const OFF = { plugin: 'helper-desk', key: 'off' } as const
 const HIDDEN = { plugin: 'helper-desk', key: 'hidden' } as const
 const PLAN = { plugin: 'helper-desk', key: 'plan' } as const
 const SHIM = { plugin: 'helper-desk', key: 'shimmer' } as const
+// Ramzi's patch: false while the person hid the bar above the chat from the pane.
+const BAND = { plugin: 'helper-desk', key: 'band' } as const
 
 const TICK_MS = 300
 const POLL_MS = 2000
@@ -146,6 +150,9 @@ let sessionId = ''
 let off = false
 // "helper-desk:hidden": true in switches.json closes the pane and stops it opening by itself.
 let hidden = false
+// Ramzi's patch: "helper-desk:band": false in switches.json hides the bar above the prompt in every
+// chat; the pane's copy still draws. Apart from "hidden", which hides both.
+let bandOn = true
 let ticker: { cancel: () => void } | null = null
 let poller: { cancel: () => void } | null = null
 let switcher: { cancel: () => void } | null = null
@@ -463,6 +470,8 @@ async function setOff($: EngineInterface, value: boolean) {
 }
 
 const HIDE_KEY = `${NAME}:hidden`
+// Ramzi's patch: the key for the bar above the prompt; it is written only as false, shown deletes it.
+const BAND_KEY = `${NAME}:band`
 const switchesPath = () => `${claudeDir}/mods/switches.json`
 
 async function readSwitches($: EngineInterface): Promise<Record<string, unknown>> {
@@ -480,6 +489,13 @@ async function readSwitch($: EngineInterface) {
       hidden = nowHidden
       // The band reads this key, so a change redraws it.
       await $.state.set(HIDDEN, hidden)
+      syncShimmer($)
+    }
+    // Ramzi's patch: the bar above the prompt can be hidden on its own.
+    const nowBand = json[BAND_KEY] !== false
+    if (nowBand !== bandOn) {
+      bandOn = nowBand
+      await $.state.set(BAND, bandOn)
       syncShimmer($)
     }
     await setOff($, json[NAME] === false)
@@ -503,6 +519,22 @@ async function setHidden($: EngineInterface, value: boolean) {
   await $.state.set(HIDDEN, hidden)
   syncShimmer($)
   if (value) await $.ui.close({ id: PANE }).catch(() => undefined)
+}
+
+// Ramzi's patch: Hide above chat / Show above chat in the pane, written as setHidden writes its key.
+async function setBand($: EngineInterface, value: boolean) {
+  try {
+    const json = await readSwitches($)
+    if (value) delete json[BAND_KEY]
+    else json[BAND_KEY] = false
+    await mkdirs($, `${claudeDirOf($)}/mods`)
+    await $.fs.write(switchesPath(), `${JSON.stringify(json, null, 2)}\n`)
+  } catch (err) {
+    await log($, `save band: ${String(err)}`)
+  }
+  bandOn = value
+  await $.state.set(BAND, bandOn)
+  syncShimmer($)
 }
 
 async function openPane($: EngineInterface) {
@@ -531,23 +563,24 @@ const MIRRORED = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate'])
 const APP_PLAN = 'mcp__ccd_turn__update_plan'
 const APP_WRAP = 'mcp__ccd_turn__wrap_up'
 let appPlanSeen = false
+// Ramzi's patch: the to-do list is in the Tasks pane now, and the nudges say Tasks and Agents.
 const PLAN_PROMPT =
   'Where the app gives you mcp__ccd_turn__update_plan, that is your to-do list and it feeds this progress bar: keep using it and never call mcp__helper-desk__plan. Otherwise: ' +
   'Your to-do list is the mcp__helper-desk__plan tool (this app has no TodoWrite). The user watches it as a progress bar. ' +
   'For any task that needs 2 or more steps or tool calls, call it first, before other tools, with every step in order and the first one in_progress. ' +
   'Call it again with the full list each time a step finishes or a new one starts. Mark the last step completed before your final answer. ' +
-  'When you write a plan for the user to approve, save its steps with the tool too, all pending, so the plan shows in the bar and the Chat Inventory to-do list. ' +
+  'When you write a plan for the user to approve, save its steps with the tool too, all pending, so the plan shows in the bar and the Tasks pane. ' +
   'A step that launches subagents is one step. Skip it only for a one-line answer with no tool calls.'
 // Main-chat tool calls in a turn before the nudge to make a plan.
 const NUDGE_AFTER = 1
 // Tool calls since the last plan update before the nudge to tick it.
 const STALE_AFTER = 8
 const NUDGE_NEW =
-  'Helper Desk: you have no plan for this task yet. Call mcp__helper-desk__plan now with every step in order, so the user sees your progress.'
+  'Tasks and Agents: you have no plan for this task yet. Call mcp__helper-desk__plan now with every step in order, so the user sees your progress.'
 const NUDGE_CONT =
-  'Helper Desk: the plan has not changed this turn. If this is a new task, call mcp__helper-desk__plan with its steps. If it carries on the last one, send the updated list.'
+  'Tasks and Agents: the plan has not changed this turn. If this is a new task, call mcp__helper-desk__plan with its steps. If it carries on the last one, send the updated list.'
 const NUDGE_STALE =
-  'Helper Desk: the plan has not changed in a while. If a step finished, call mcp__helper-desk__plan with the full list now.'
+  'Tasks and Agents: the plan has not changed in a while. If a step finished, call mcp__helper-desk__plan with the full list now.'
 const STATUSES: readonly PlanStatus[] = ['pending', 'in_progress', 'completed']
 const SHIMMER_MS = 350
 // How long a finished plan stays at 100% before the band goes away.
@@ -624,7 +657,8 @@ async function drawPlan($: EngineInterface) {
 
 /** The shimmer clock runs only while a shown plan has a step in progress. */
 function syncShimmer($: EngineInterface) {
-  const need = !off && !hidden && planShown && !!plan?.steps.some(st => st.status === 'in_progress')
+  // Ramzi's patch: only the band above the prompt shimmers, so a hidden band needs no clock.
+  const need = !off && !hidden && bandOn && planShown && !!plan?.steps.some(st => st.status === 'in_progress')
   if (need) {
     shimmer ??= $.clock.every(SHIMMER_MS, () => {
       shimN += 1
@@ -856,12 +890,26 @@ const fitPx = (s: string, size: number, max: number) => {
   return `${out}…`
 }
 
+// Ramzi's patch: the desktop app puts these drawings inline in one page, where every id, class
+// and keyframe name is shared with the app and with the other drawings. Fixed names ("hdb-c",
+// ".s0", "@keyframes tw") let one drawing's clip or style land on another's sparkles, which then
+// float outside their track. Each drawing writes S where a name goes; scoped() swaps it for a
+// short hash of where it is drawn and what it draws, so no two drawings share a name.
+const S = '<#>'
+
+function scoped(where: string, svg: string): string {
+  let h = 0x811c9dc5
+  const key = `${where}|${svg}`
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193) >>> 0
+  return svg.split(S).join(`hd${h.toString(36)}-`)
+}
+
 /** Twinkle classes s0 to s3, out of phase; `slow` for a finished bar. */
 const twinkleCss = (slow: boolean) =>
-  `.s0,.s1,.s2,.s3{animation:tw ${slow ? 3.2 : 2.1}s ease-in-out infinite}` +
-  `.s1{animation-duration:${slow ? 3.8 : 2.7}s;animation-delay:-.7s}.s2{animation-duration:${slow ? 4.4 : 1.8}s;animation-delay:-1.3s}` +
-  `.s3{animation-duration:${slow ? 3.5 : 3.1}s;animation-delay:-.4s}` +
-  `@keyframes tw{0%,100%{opacity:.95}50%{opacity:${slow ? 0.55 : 0.15}}}`
+  `.${S}s0,.${S}s1,.${S}s2,.${S}s3{animation:${S}tw ${slow ? 3.2 : 2.1}s ease-in-out infinite}` +
+  `.${S}s1{animation-duration:${slow ? 3.8 : 2.7}s;animation-delay:-.7s}.${S}s2{animation-duration:${slow ? 4.4 : 1.8}s;animation-delay:-1.3s}` +
+  `.${S}s3{animation-duration:${slow ? 3.5 : 3.1}s;animation-delay:-.4s}` +
+  `@keyframes ${S}tw{0%,100%{opacity:.95}50%{opacity:${slow ? 0.55 : 0.15}}}`
 
 /** Dither squares over `w` by `h` pixels: sparse at the left, dense at the right. */
 function sparkles(w: number, h: number, size: number, base: number, rise: number, salt = 0): string {
@@ -872,7 +920,7 @@ function sparkles(w: number, h: number, size: number, base: number, rise: number
     const density = base + rise * Math.pow(c / Math.max(1, cols), 1.3)
     for (let r = 0; r < rows; r++) {
       if (noise(c + salt, r) < density) {
-        out.push(`<rect class="s${Math.floor(noise(r, c + salt) * 4)}" x="${c * CELL + 0.5}" y="${r * CELL + (h - rows * CELL) / 2 + 0.5}" width="${size}" height="${size}"/>`)
+        out.push(`<rect class="${S}s${Math.floor(noise(r, c + salt) * 4)}" x="${c * CELL + 0.5}" y="${r * CELL + (h - rows * CELL) / 2 + 0.5}" width="${size}" height="${size}"/>`)
       }
     }
   }
@@ -889,7 +937,7 @@ const BAND_H = 24
 const TRACK_H = 14
 
 /** The task bar above the prompt, one drawing: dot, title, purple gradient track, ticks, Tasks pill, percent. */
-function bandSvg(p: BandPlan, W: number): string {
+function bandSvg(p: BandPlan, W: number, where = 'band'): string {
   const n = p.steps.length
   const done = doneCount(p.steps)
   const ratio = n ? done / n : 0
@@ -911,37 +959,38 @@ function bandSvg(p: BandPlan, W: number): string {
   const pillW = Math.round(18 + label.length * 6.4)
   const pillX = Math.max(0, Math.min(barW - pillW, fillW - pillW))
   const finished = n > 0 && done === n
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${BAND_H}" viewBox="0 0 ${W} ${BAND_H}">
+  // Ramzi's patch: every name scoped (see scoped), and overflow hidden so nothing draws past the box.
+  return scoped(where, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${BAND_H}" viewBox="0 0 ${W} ${BAND_H}" overflow="hidden">
 <style>
-.tt{fill:#1f1f1f}.pc{fill:#6b6b6b}.k{fill:#ece9fb}.tk{fill:#c9c2f0}
-@media (prefers-color-scheme: dark){.tt{fill:#ececec}.pc{fill:#a3a3a3}.k{fill:#2a2640}.tk{fill:#4c4470}}
+.${S}tt{fill:#1f1f1f}.${S}pc{fill:#6b6b6b}.${S}k{fill:#ece9fb}.${S}tk{fill:#c9c2f0}
+@media (prefers-color-scheme: dark){.${S}tt{fill:#ececec}.${S}pc{fill:#a3a3a3}.${S}k{fill:#2a2640}.${S}tk{fill:#4c4470}}
 ${twinkleCss(finished)}
-.lv{animation:gl 1.6s ease-in-out infinite}@keyframes gl{0%,100%{opacity:.18}50%{opacity:.5}}
-.sh{animation:sw 2.6s linear infinite}@keyframes sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW + 70}px)}}
-@media (prefers-reduced-motion: reduce){.s0,.s1,.s2,.s3,.lv,.sh{animation:none}}
+.${S}lv{animation:${S}gl 1.6s ease-in-out infinite}@keyframes ${S}gl{0%,100%{opacity:.18}50%{opacity:.5}}
+.${S}sh{animation:${S}sw 2.6s linear infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}
+@media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}}
 </style>
 <defs>
-<linearGradient id="hdb-g" x1="0" x2="1"><stop offset="0" stop-color="${P_LIGHT}"/><stop offset=".55" stop-color="${P_MID}"/><stop offset="1" stop-color="${P_DEEP}"/></linearGradient>
-<linearGradient id="hdb-s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<clipPath id="hdb-c"><rect width="${barW}" height="${TRACK_H}" rx="${TRACK_H / 2}"/></clipPath>
-<clipPath id="hdb-f"><rect width="${fillW}" height="${TRACK_H}"/></clipPath>
+<linearGradient id="${S}g" x1="0" x2="1"><stop offset="0" stop-color="${P_LIGHT}"/><stop offset=".55" stop-color="${P_MID}"/><stop offset="1" stop-color="${P_DEEP}"/></linearGradient>
+<linearGradient id="${S}s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="${S}c"><rect width="${barW}" height="${TRACK_H}" rx="${TRACK_H / 2}"/></clipPath>
+<clipPath id="${S}f"><rect width="${fillW}" height="${TRACK_H}"/></clipPath>
 </defs>
 <circle cx="5" cy="${BAND_H / 2}" r="4" fill="${P_DEEP}"/>
-<text class="tt" x="14" y="${BAND_H / 2 + 4.5}" font-family="${FONT}" font-size="13" font-weight="600">${xml(title)}</text>
+<text class="${S}tt" x="14" y="${BAND_H / 2 + 4.5}" font-family="${FONT}" font-size="13" font-weight="600">${xml(title)}</text>
 <g transform="translate(${barX},${y0})">
-<rect class="k" width="${barW}" height="${TRACK_H}" rx="${TRACK_H / 2}"/>
-<g clip-path="url(#hdb-c)">
-${liveW > 0 ? `<rect class="lv" x="${fillW}" width="${liveW}" height="${TRACK_H}" fill="${P_MID}"/>` : ''}
-${fillW > 0 ? `<rect width="${fillW}" height="${TRACK_H}" fill="url(#hdb-g)"/>` : ''}
-<g fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>
-${fillW > 0 && !finished ? `<g clip-path="url(#hdb-f)"><rect class="sh" width="70" height="${TRACK_H}" fill="url(#hdb-s)"/></g>` : ''}
-<g class="tk">${ticks.join('')}</g>
+<rect class="${S}k" width="${barW}" height="${TRACK_H}" rx="${TRACK_H / 2}"/>
+<g clip-path="url(#${S}c)">
+${liveW > 0 ? `<rect class="${S}lv" x="${fillW}" width="${liveW}" height="${TRACK_H}" fill="${P_MID}"/>` : ''}
+${fillW > 0 ? `<rect width="${fillW}" height="${TRACK_H}" fill="url(#${S}g)"/>` : ''}
+<g clip-path="url(#${S}f)" fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>
+${fillW > 0 && !finished ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" width="70" height="${TRACK_H}" fill="url(#${S}s)"/></g>` : ''}
+<g class="${S}tk">${ticks.join('')}</g>
 </g>
 <rect x="${pillX}" width="${pillW}" height="${TRACK_H}" rx="${TRACK_H / 2}" fill="${P_DEEP}"/>
 <text x="${pillX + pillW / 2}" y="${TRACK_H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="600" fill="#ffffff">${xml(label)}</text>
 </g>
-<text class="pc" x="${W - 4}" y="${BAND_H / 2 + 4.5}" text-anchor="end" font-family="${FONT}" font-size="12.5" font-variant-numeric="tabular-nums">${percent}</text>
-</svg>`
+<text class="${S}pc" x="${W - 4}" y="${BAND_H / 2 + 4.5}" text-anchor="end" font-family="${FONT}" font-size="12.5" font-variant-numeric="tabular-nums">${percent}</text>
+</svg>`)
 }
 
 const CARD_BAR_H = 10
@@ -952,39 +1001,123 @@ const CARD_BAR_H = 10
  * depends only on the phase, so CSS moves it and redraws do not restart it.
  */
 function cardBarSvg(phase: HelperPhase, color: string, W: number, seat: number): string {
-  const id = `hdc${seat}`
+  // Ramzi's patch: names scoped per drawing (see scoped), not "hdc<seat>", and the box clips.
   const H = CARD_BAR_H
   const fill = phase === 'failed' ? BAD : color
   const piece = Math.max(30, Math.round(W * 0.35))
   const working = phase === 'working'
   const body = working
-    ? `<g class="mv"><rect width="${piece}" height="${H}" fill="url(#${id}-p)"/><g fill="#ffffff">${sparkles(piece, H, 1.6, 0.1, 0.35, seat * 11)}</g></g>`
-    : `<rect width="${W}" height="${H}" fill="url(#${id}-g)"/><g fill="#ffffff">${sparkles(W, H, 1.6, 0.18, 0.3, seat * 11)}</g>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    ? `<g class="${S}mv"><rect width="${piece}" height="${H}" fill="url(#${S}p)"/><g fill="#ffffff">${sparkles(piece, H, 1.6, 0.1, 0.35, seat * 11)}</g></g>`
+    : `<rect width="${W}" height="${H}" fill="url(#${S}g)"/><g fill="#ffffff">${sparkles(W, H, 1.6, 0.18, 0.3, seat * 11)}</g>`
+  return scoped(`card${seat}`, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" overflow="hidden">
 <style>
 ${twinkleCss(!working)}
-.mv{animation:mv${seat} 1.8s ease-in-out infinite;animation-delay:-${(seat * 0.37) % 1.8}s}
-@keyframes mv${seat}{from{transform:translateX(-${piece}px)}to{transform:translateX(${W}px)}}
-@media (prefers-reduced-motion: reduce){.s0,.s1,.s2,.s3,.mv{animation:none}}
+.${S}mv{animation:${S}mv 1.8s ease-in-out infinite;animation-delay:-${(seat * 0.37) % 1.8}s}
+@keyframes ${S}mv{from{transform:translateX(-${piece}px)}to{transform:translateX(${W}px)}}
+@media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}mv{animation:none}}
 </style>
 <defs>
-<linearGradient id="${id}-g" x1="0" x2="1"><stop offset="0" stop-color="${fill}" stop-opacity=".55"/><stop offset="1" stop-color="${fill}"/></linearGradient>
-<linearGradient id="${id}-p" x1="0" x2="1"><stop offset="0" stop-color="${fill}" stop-opacity="0"/><stop offset=".7" stop-color="${fill}"/><stop offset="1" stop-color="${fill}" stop-opacity=".9"/></linearGradient>
-<clipPath id="${id}-c"><rect width="${W}" height="${H}" rx="${H / 2}"/></clipPath>
+<linearGradient id="${S}g" x1="0" x2="1"><stop offset="0" stop-color="${fill}" stop-opacity=".55"/><stop offset="1" stop-color="${fill}"/></linearGradient>
+<linearGradient id="${S}p" x1="0" x2="1"><stop offset="0" stop-color="${fill}" stop-opacity="0"/><stop offset=".7" stop-color="${fill}"/><stop offset="1" stop-color="${fill}" stop-opacity=".9"/></linearGradient>
+<clipPath id="${S}c"><rect width="${W}" height="${H}" rx="${H / 2}"/></clipPath>
 </defs>
-<g clip-path="url(#${id}-c)">
+<g clip-path="url(#${S}c)">
 <rect width="${W}" height="${H}" fill="${fill}" opacity=".16"/>
 ${body}
 </g>
-</svg>`
+</svg>`)
 }
+
+// Ramzi's patch: the bar row is drawn by the band above the prompt and by the Tasks pane, so it is
+// one function. `extra` sits at the row's end (the band's ✕, the pane's button), `reserve` columns
+// kept for it beyond the band's own; `tick` moves the terminal shimmer (0 holds it still).
+type BarEls = Pick<Elements['terminal'], 'Box' | 'Text'> & { Svg: Elements['desktop']['Svg'] | null }
+
+function barRow(els: BarEls, p: BandPlan, cols: number, tick: number, extra: unknown, reserve: number, where: string) {
+  const { Box, Text, Svg } = els
+  const n = p.steps.length
+  const done = doneCount(p.steps)
+  const pct = `${Math.round((done / n) * 100)}%`
+  const label = `Tasks ${done}/${n}`
+  const now = p.steps.find(st => st.status === 'in_progress')
+  const nextUp = p.steps.find(st => st.status === 'pending')
+  const line = now ? `Now: ${now.text}` : done === n ? 'All steps done' : nextUp ? `Next: ${nextUp.text}` : ''
+  const w = cols || BAR_FALLBACK
+  if (Svg) {
+    // About 8 CSS pixels a column; the rest is the dismiss button and its gap.
+    const px = Math.max(180, Math.min(1600, (cols || 100) * 8 - 56 - reserve * 8))
+    const row = (
+      <Box key="plan-row" flexDirection="row" alignItems="center" gap={1}>
+        <Svg key="plan-svg" source={bandSvg(p, px, where)} alt={`${p.title}: ${label}, ${pct}`} width={px} height={BAND_H} />
+        {extra as never}
+      </Box>
+    )
+    return { row, w, line }
+  }
+  // The terminal: dot, title, a gradient of blocks, the step in progress shimmering, count, percent.
+  const titleW = Math.max(6, Math.min(28, p.title.length, Math.floor(w / 3)))
+  const barW = Math.max(6, w - titleW - label.length - pct.length - 10 - reserve)
+  const fillC = Math.round((barW * done) / n)
+  const liveC = now ? Math.max(0, Math.round((barW * Math.min(n, done + 1)) / n) - fillC) : 0
+  const cells = Array.from({ length: fillC }, (_, i) => mix(P_LIGHT, P_DEEP, fillC > 1 ? i / (fillC - 1) : 1))
+  const row = (
+    <Box key="plan-row" flexDirection="row" gap={1} width={w}>
+      <Text color={P_DEEP}>●</Text>
+      <Box width={titleW} flexShrink={0}>
+        <Text bold wrap="truncate-end">
+          {cut(p.title, titleW)}
+        </Text>
+      </Box>
+      <Text key="plan-bar">
+        {cells.map((c, i) => (
+          <Text key={`f-${i}`} color={c}>
+            █
+          </Text>
+        ))}
+        {liveC ? <Text color={tick % 2 ? P_MID : P_LIGHT}>{'▓'.repeat(liveC)}</Text> : null}
+        <Text dimColor>{'░'.repeat(Math.max(0, barW - fillC - liveC))}</Text>
+      </Text>
+      <Text bold color={P_MID}>{label}</Text>
+      <Text dimColor>{pct}</Text>
+      {extra as never}
+    </Box>
+  )
+  return { row, w, line }
+}
+
+/** Splits text into lines no wider than `width` columns, breaking at spaces (from chat-inventory's To-do). */
+function wrapLines(text: string, width: number): string[] {
+  const w = Math.max(8, width)
+  const lines: string[] = []
+  let cur = ''
+  for (const word of text.replace(/\s+/g, ' ').trim().split(' ')) {
+    let rest = word
+    while (rest.length > w) {
+      if (cur) lines.push(cur)
+      cur = ''
+      lines.push(rest.slice(0, w))
+      rest = rest.slice(w)
+    }
+    if (!rest) continue
+    if (!cur) cur = rest
+    else if (cur.length + 1 + rest.length <= w) cur += ` ${rest}`
+    else {
+      lines.push(cur)
+      cur = rest
+    }
+  }
+  if (cur || !lines.length) lines.push(cur)
+  return lines
+}
+
+const NO_PLAN = 'No task list yet.'
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     home = (await findPaths($)).home
     claudeDir = claudeDirOf($)
     sessionId = await $.session.id().catch(() => '')
-    await $.command.register({ name: 'helpers', description: 'Show the Helper Desk: the task progress bar and one live card per subagent', immediate: true })
+    await $.command.register({ name: 'helpers', description: 'Show Tasks and Agents: the task list, its progress bar and one live card per subagent', immediate: true })
     await $.tool.register({
       name: 'plan',
       description:
@@ -1032,19 +1165,27 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'helpers' }, async $ => {
-    if (off) return { text: `${TITLE} is off. Turn it on with /mods.` }
+    // Ramzi's patch: replies name Tasks and Agents.
+    if (off) return { text: `${SHOWN} is off. Turn it on with /mods.` }
     if (hidden) await setHidden($, false)
     await openPane($)
-    return { text: helpers.length ? `${TITLE} opened.` : `${TITLE} opened. Cards show up when Claude starts a subagent.` }
+    return { text: helpers.length ? `${SHOWN} opened.` : `${SHOWN} opened. Cards show up when Claude starts a subagent.` }
   })
 
   on('ui.press', { plugin: NAME, element: 'hide' }, async ($, e) => {
     await setHidden($, true)
     try {
-      $.ui.toast(`${TITLE} hidden. Type /helpers or open /mods to show it.`)
+      // Ramzi's patch: the toast names Tasks and Agents.
+      $.ui.toast(`${SHOWN} hidden. Type /helpers or open /mods to show it.`)
     } catch {
       // The toast is only a hint.
     }
+    return { element: e.element }
+  })
+
+  // Ramzi's patch: the pane's Hide above chat / Show above chat button.
+  on('ui.press', { plugin: NAME, element: 'band-toggle' }, async ($, e) => {
+    await setBand($, !bandOn)
     return { element: e.element }
   })
 
@@ -1088,7 +1229,8 @@ export const register: Register = on => {
     const args = e as unknown as Record<string, unknown>
     const id = e.agentId
     if (tool === PLAN_TOOL) {
-      if (off) return { result: `${TITLE} is off, so no plan was saved. Carry on without it.` } as never
+      // Ramzi's patch: names Tasks and Agents.
+      if (off) return { result: `${SHOWN} is off, so no plan was saved. Carry on without it.` } as never
       if (id) return { result: 'Only the main chat keeps a plan. Carry on with your task.' } as never
       let said = 'Plan not saved: something went wrong. Carry on.'
       try {
@@ -1177,6 +1319,9 @@ export const register: Register = on => {
     const { value: clk = { tick: 0, now: 0 } } = await $.state.get(CLOCK)
     const { value: view = { open: [], folded: [] } } = await $.state.get(VIEW)
     const { value: cost = { usd: null } } = await $.state.get(COST)
+    // Ramzi's patch: the task list sits at the top of the pane, read from the same state as the band.
+    const { value: p = null } = await $.state.get(PLAN)
+    const { value: bandShown = true } = await $.state.get(BAND)
     const width = Math.max(32, e.props.bodyColumns)
     // Inside a card: its border and padding take 4 columns, the pet PET_W more.
     const cw = width - 4 - PET_W
@@ -1358,8 +1503,57 @@ export const register: Register = on => {
       )
     }
 
+    // Ramzi's patch: the task list, as chat-inventory's To-do drew it: the bar, then one row per step,
+    // the mark in a fixed column and the text wrapped beside it. The button hides the band above the chat.
+    const bandLabel = bandShown ? 'Hide above chat' : 'Show above chat'
+    const bandButton = <Button key="band-toggle" label={bandLabel} dimColor onPress={() => undefined} />
+    const textCols = width - 2
+    const todoRow = (st: BandPlan['steps'][number], i: number) => {
+      const done = st.status === 'completed'
+      const now = st.status === 'in_progress'
+      return (
+        <Box key={`todo-${i}`} flexDirection="row" width={width} flexShrink={0}>
+          <Box width={2} flexShrink={0}>
+            {done ? <Text color={GOOD}>✓</Text> : now ? <Text color={ACCENT}>●</Text> : <Text dimColor>○</Text>}
+          </Box>
+          <Box flexDirection="column" width={textCols} flexShrink={0}>
+            {wrapLines(st.text, textCols).map((ln, j) => (
+              <Text key={`l${j}`} wrap="truncate-end" dimColor={done} strikethrough={done} bold={now}>
+                {ln}
+              </Text>
+            ))}
+          </Box>
+        </Box>
+      )
+    }
+    let tasks: unknown
+    if (p && p.steps.length) {
+      const { row, line } = barRow({ Box, Text, Svg }, p, width, 0, bandButton, bandLabel.length + 2, 'pane')
+      tasks = (
+        <Box key="tasks" flexDirection="column" width={width} marginBottom={1}>
+          {row as never}
+          {line ? (
+            <Text key="tasks-now" dimColor wrap="truncate-end">
+              {cut(line, width)}
+            </Text>
+          ) : null}
+          <Box key="tasks-steps" flexDirection="column" width={width} marginTop={1}>
+            {p.steps.map(todoRow)}
+          </Box>
+        </Box>
+      )
+    } else {
+      tasks = (
+        <Box key="tasks" flexDirection="row" justifyContent="space-between" gap={1} width={width} marginBottom={1}>
+          <Text dimColor>{NO_PLAN}</Text>
+          {bandButton}
+        </Box>
+      )
+    }
+
     return (
       <Box flexDirection="column" width={width}>
+        {tasks as never}
         <Box key="header" flexDirection="row" justifyContent="space-between" gap={1} width={width} marginBottom={1}>
           <Text bold color={running.length ? ACCENT : list.length ? GOOD : undefined}>
             {list.length ? `${list.length} subagent${list.length === 1 ? '' : 's'} in this chat` : 'No subagents yet'}
@@ -1393,68 +1587,21 @@ export const register: Register = on => {
     if (off || e.props.hasSurvey) return next(e)
     const { value: isOff = false } = await $.state.get(OFF)
     const { value: isHidden = false } = await $.state.get(HIDDEN)
+    // Ramzi's patch: hidden from the pane's Hide above chat, in every chat; the pane's copy still draws.
+    const { value: bandShown = true } = await $.state.get(BAND)
     const { value: p = null } = await $.state.get(PLAN)
-    if (isOff || isHidden || hidden || !p || !p.shown || !p.steps.length) return next(e)
+    if (isOff || isHidden || hidden || !bandShown || !bandOn || !p || !p.shown || !p.steps.length) return next(e)
     // The other mods' bands draw above this one. Claude Code's own placeholder is never nested.
     const drawn = await Promise.resolve(next(e)).catch(() => null)
     const rest = drawn && typeof drawn === 'object' && (drawn as { type?: string }).type !== 'engine' ? drawn : null
     const els = $.ui.resolve(e)
     const { Box, Text, Button } = els
     const cols = typeof e.props.bodyColumns === 'number' && e.props.bodyColumns > 0 ? Math.floor(e.props.bodyColumns) : 0
-    const n = p.steps.length
-    const done = doneCount(p.steps)
-    const pct = `${Math.round((done / n) * 100)}%`
-    const label = `Tasks ${done}/${n}`
-    const now = p.steps.find(st => st.status === 'in_progress')
-    const nextUp = p.steps.find(st => st.status === 'pending')
-    const line = now ? `Now: ${now.text}` : done === n ? 'All steps done' : nextUp ? `Next: ${nextUp.text}` : ''
     const dismiss = <Button key="plan-dismiss" label="✕" plain dimColor role="dismiss" onPress={() => undefined} />
-
-    let row: unknown
-    let w: number
-    if (e.surface !== 'terminal' && 'Svg' in els) {
-      const { Svg } = els
-      // About 8 CSS pixels a column; the rest is the dismiss button and its gap.
-      const px = Math.max(180, Math.min(1600, (cols || 100) * 8 - 56))
-      w = cols || BAR_FALLBACK
-      row = (
-        <Box key="plan-row" flexDirection="row" alignItems="center" gap={1}>
-          <Svg key="plan-svg" source={bandSvg(p, px)} alt={`${p.title}: ${label}, ${pct}`} width={px} height={BAND_H} />
-          {dismiss}
-        </Box>
-      )
-    } else {
-      // The terminal: dot, title, a gradient of blocks, the step in progress shimmering, count, percent.
-      const { value: tick = 0 } = await $.state.get(SHIM)
-      w = cols || BAR_FALLBACK
-      const titleW = Math.max(6, Math.min(28, p.title.length, Math.floor(w / 3)))
-      const barW = Math.max(6, w - titleW - label.length - pct.length - 10)
-      const fillC = Math.round((barW * done) / n)
-      const liveC = now ? Math.max(0, Math.round((barW * Math.min(n, done + 1)) / n) - fillC) : 0
-      const cells = Array.from({ length: fillC }, (_, i) => mix(P_LIGHT, P_DEEP, fillC > 1 ? i / (fillC - 1) : 1))
-      row = (
-        <Box key="plan-row" flexDirection="row" gap={1} width={w}>
-          <Text color={P_DEEP}>●</Text>
-          <Box width={titleW} flexShrink={0}>
-            <Text bold wrap="truncate-end">
-              {cut(p.title, titleW)}
-            </Text>
-          </Box>
-          <Text key="plan-bar">
-            {cells.map((c, i) => (
-              <Text key={`f-${i}`} color={c}>
-                █
-              </Text>
-            ))}
-            {liveC ? <Text color={tick % 2 ? P_MID : P_LIGHT}>{'▓'.repeat(liveC)}</Text> : null}
-            <Text dimColor>{'░'.repeat(Math.max(0, barW - fillC - liveC))}</Text>
-          </Text>
-          <Text bold color={P_MID}>{label}</Text>
-          <Text dimColor>{pct}</Text>
-          {dismiss}
-        </Box>
-      )
-    }
+    // Ramzi's patch: the row is barRow, which the Tasks pane draws too.
+    const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : null
+    const tick = Svg ? 0 : (await $.state.get(SHIM)).value ?? 0
+    const { row, w, line } = barRow({ Box, Text, Svg }, p, cols, tick, dismiss, 0, 'band')
     return (
       <Box flexDirection="column">
         {rest as never}

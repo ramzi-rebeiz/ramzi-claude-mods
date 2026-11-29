@@ -69,6 +69,8 @@ declare module 'claude-code' {
       plan: BandPlan | null
       /** Shimmer tick for the step in progress; it counts only while one is in progress. */
       shimmer: number
+      /** Ramzi's patch: false while "helper-desk:band": false in switches.json hides the bar above the prompt. */
+      band: boolean
     }
   }
 }

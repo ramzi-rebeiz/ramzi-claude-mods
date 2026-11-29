@@ -68,7 +68,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
     expect(await v.find({ text: /Off means off in every chat\. Hidden keeps it on but out of sight\. Changes apply within 3 seconds\./ }), 'footer').toBeDefined()
     expect(await v.find({ text: 'New mods appear here by themselves.' }), 'footer line on new mods').toBeDefined()
-    expect(await v.find({ text: 'Helper Desk' }), 'Helper Desk keeps its name').toBeDefined()
+    // Ramzi's patch: helper-desk is shown as Tasks and Agents.
+    expect(await v.find({ text: 'Tasks and Agents' }), 'helper-desk shows as Tasks and Agents').toBeDefined()
     expect(await v.find({ key: 'show-brain-dump' }), 'no Shown/Hidden on brain-dump').toBeUndefined()
     expect(await v.find({ text: '/cacheclock to show or hide' }), 'tip under Cache Clock').toBeDefined()
     expect(await v.find({ text: '/screen-share to hide private data' }), 'tip under Screen-Share').toBeDefined()
@@ -80,7 +81,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock off').toEqual({ 'cache-clock': false })
     expect(await v.find({ text: 'Cache Clock is off in every chat.' }), 'note after the press').toBeDefined()
 
-    // Helper Desk: Hide, then Show, which clears the flag and leaves the empty request file for this chat.
+    // Tasks and Agents (helper-desk): Hide, then Show, which clears the flag and leaves the empty request file for this chat.
     await hit(v as never, surface, 'show-helper-desk')
     expect(JSON.parse(files[sw] ?? '{}'), 'desk hidden').toEqual({ 'cache-clock': false, 'helper-desk:hidden': true })
     expect(find('/.claude/mods/.open-helper-desk-sid-123'), 'no request on Hide').toBeUndefined()
@@ -232,7 +233,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ key: 'toggle-mods' }), 'the switchboard skips itself').toBeUndefined()
 
     // Known ones keep their rows, names and extras.
-    expect(await v.find({ text: 'Helper Desk' }), 'helper-desk keeps its known name').toBeDefined()
+    // Ramzi's patch: its known name is Tasks and Agents.
+    expect(await v.find({ text: 'Tasks and Agents' }), 'helper-desk keeps its known name').toBeDefined()
     expect(await v.find({ text: 'long text' }), 'and its known description').toBeUndefined()
     expect(await v.find({ key: 'show-helper-desk' }), 'and its Shown/Hidden').toBeDefined()
     expect(await v.find({ text: 'Cache Clock' }), 'a known mod that is not installed gets no row').toBeUndefined()

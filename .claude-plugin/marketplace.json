@@ -21,8 +21,8 @@
     {
       "name": "helper-desk",
       "source": "./plugins/helper-desk",
-      "description": "Helper Desk: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane with one live card per subagent",
-      "version": "0.5.1",
+      "description": "Tasks and Agents: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane, Tasks, with the task list and one live card per subagent",
+      "version": "0.6.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
@@ -31,8 +31,8 @@
     {
       "name": "chat-inventory",
       "source": "./plugins/chat-inventory",
-      "description": "Context Inventory: a side pane, Context, that lists the to-do list, connectors, context files and skills this chat used",
-      "version": "0.3.2",
+      "description": "Context Inventory: a side pane, Context, that lists the connectors, context files and skills this chat used",
+      "version": "0.4.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
@@ -42,7 +42,7 @@
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every mod on this Mac by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.5.5",
+      "version": "0.5.6",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

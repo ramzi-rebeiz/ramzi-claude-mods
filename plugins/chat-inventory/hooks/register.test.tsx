@@ -305,113 +305,27 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
-const PLAN_FILE = '~/.claude/mods-state/plan-sid.json'
-
+// Ramzi's patch: the To-do section moved to helper-desk's Tasks pane; plan calls draw nothing here.
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`a TodoWrite call draws three to-do rows with the right marks (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`plan calls add no To-do section and no connector; context files count the files read (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const opened: string[] = []
     const clock = setup(on, {}, opened, [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
-    await call({
-      tool: 'TodoWrite',
-      tool_use_id: 'w1',
-      todos: [
-        { content: 'Read the brief', status: 'completed', activeForm: 'Reading the brief' },
-        { content: 'Write the code', status: 'in_progress', activeForm: 'Writing the code' },
-        { content: 'Run the checks', status: 'pending', activeForm: 'Running the checks' },
-      ],
-    })
+    await call({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', title: 'Make the deck', steps: [{ text: 'Read the brief', status: 'in_progress' }] })
+    await call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items: [{ content: 'Write the code', status: 'pending' }] })
+    await call({ tool: 'TodoWrite', tool_use_id: 'w1', todos: [{ content: 'Run the checks', status: 'pending', activeForm: 'Running the checks' }] })
     await clock.settle()
-    expect(opened, 'a plan opens the pane').toContain('chat-inventory')
-
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
-    expect(await ui.find({ text: /^To-do$/ }), 'heading').toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^1 of 3$/ }), 'count on the right').toBeDefined()
-    expect((await ui.findAll({ type: 'Text', text: /^✓$/ })).length, 'one done mark').toBe(1)
-    expect((await ui.findAll({ type: 'Text', text: /^●$/ })).length, 'one in-progress mark').toBe(1)
-    expect((await ui.findAll({ type: 'Text', text: /^○$/ })).length, 'one empty circle').toBe(1)
-    const done = await ui.find({ type: 'Text', text: /^Read the brief$/ })
-    expect(done?.props.strikethrough, 'done text struck through').toBe(true)
-    expect(done?.props.dimColor, 'done text dim').toBe(true)
-    const now = await ui.find({ type: 'Text', text: /^Writing the code$/ })
-    expect(now?.props.bold, 'in-progress uses activeForm, bold').toBe(true)
-    expect(await ui.find({ text: /^Run the checks$/ }), 'pending step').toBeDefined()
-    expect(await ui.find({ text: /No to-do list yet/ }), 'no empty line').toBeUndefined()
-  })
-
-  test(`a plan file on disk is drawn and long steps wrap (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const long = 'Pull every Stripe charge for the last thirty days and match each one to a Circle member by email'
-    const files: Record<string, string> = {
-      [PLAN_FILE]: JSON.stringify({
-        title: 'Churn check',
-        steps: [
-          { text: 'Find the members', status: 'completed', doneAt: '2026-10-16T09:00:00.000Z' },
-          { text: 'Score them', status: 'completed', doneAt: '2026-10-16T09:05:00.000Z' },
-          { text: long, status: 'in_progress' },
-          { text: 'Build the sheet', status: 'pending' },
-        ],
-        updatedAt: '2026-10-16T09:06:00.000Z',
-      }),
-    }
-    const clock = setup(on, files, [], [])
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
-    await clock.advance(3500)
-
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
-    expect(await ui.find({ type: 'Text', text: /^2 of 4$/ }), 'count').toBeDefined()
-    expect(await ui.find({ text: /Churn check/ }), 'title').toBeDefined()
-    expect(await ui.find({ text: /^Build the sheet$/ }), 'pending step').toBeDefined()
-    expect((await ui.findAll({ type: 'Text', text: /^✓$/ })).length, 'two done marks').toBe(2)
-    const lines = await ui.findAll({ type: 'Text', text: /Stripe|Circle|email/ })
-    expect(lines.length, 'the long step wraps onto more than one line').toBeGreaterThan(1)
-    for (const l of lines) expect(String(l.text ?? '').length, 'each line fits the pane').toBeLessThanOrEqual(42)
-  })
-
-  test(`no plan shows one dim line; context files count the files read (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const clock = setup(on, {}, [], [])
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
-    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    expect(opened, 'a plan alone does not open the pane').not.toContain('chat-inventory')
     await call({ tool: 'Read', tool_use_id: 'r1', file_path: '/Users/test/x/offer.md' })
     await clock.settle()
 
     const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
-    const empty = await ui.find({ type: 'Text', text: /^No to-do list yet\./ })
-    expect(empty, 'the empty line').toBeDefined()
-    expect(empty?.props.dimColor, 'dim').toBe(true)
-    expect(await ui.find({ text: /of \d+$/ }), 'no count without a plan').toBeUndefined()
+    expect(await ui.find({ key: 'sec-todo' }), 'no To-do section').toBeUndefined()
+    expect(await ui.find({ text: /To-do|No to-do list/ }), 'no To-do text').toBeUndefined()
+    expect(await ui.find({ text: /Read the brief|Write the code|Run the checks|Make the deck/ }), 'no plan steps').toBeUndefined()
+    expect(await ui.find({ text: /Helper Desk|helper-desk/i }), 'the plan tool is not a connector').toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /^Files read$/ }), 'Files read line').toBeDefined()
   })
 }
-
-// Ramzi's patch: the Claude desktop app's own task-list tools feed the To-do section.
-test('the desktop app task list fills the To-do section and moves it on', { timeoutMs: 30000 }, async ($, on) => {
-  const opened: string[] = []
-  const clock = setup(on, {}, opened, [])
-  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
-  await clock.settle()
-  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
-  await call({
-    tool: 'mcp__ccd_turn__update_plan',
-    tool_use_id: 'u1',
-    items: [
-      { content: 'Read the brief', status: 'in_progress' },
-      { content: 'Write the code', status: 'pending' },
-      { content: 'Run the checks', status: 'pending' },
-    ],
-  })
-  await call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u2', advance: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
-  expect(await ui.find({ type: 'Text', text: /^1 of 3$/ }), 'one done after advance').toBeDefined()
-  expect(await ui.find({ text: /No to-do list yet/ }), 'no empty line').toBeUndefined()
-  await ui.unmount()
-
-  await call({ tool: 'mcp__ccd_turn__wrap_up', tool_use_id: 'w1', recap: 'Done.' })
-  await clock.settle()
-  const after = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
-  expect(await after.find({ type: 'Text', text: /^3 of 3$/ }), 'wrap_up closes the list').toBeDefined()
-})

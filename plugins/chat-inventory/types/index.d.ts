@@ -50,35 +50,15 @@ export type Inventory = {
   skills: SkillRow[]
 }
 
-/** One step of this chat's to-do list. */
-export type PlanStep = {
-  text: string
-  status: 'pending' | 'in_progress' | 'completed'
-  /** TodoWrite's present-tense form, shown while the step is in progress. */
-  active?: string
-  /** TaskCreate's id, so TaskUpdate finds the step. */
-  id?: string
-}
-
-/** The to-do list: from the shared plan file, or from Claude's own plan tool calls. Newest wins. */
-export type Plan = {
-  title: string
-  steps: PlanStep[]
-  /** Milliseconds since the epoch of the last change; 0 for none. */
-  updatedAt: number
-}
-
 declare module 'claude-code' {
   interface PluginState {
     'chat-inventory': {
       inv: Inventory
-      /** The to-do list shown at the top of the pane. */
-      plan: Plan
       /** Key of the connector whose call list is open; '' for none. */
       open: string
       /** True when switches.json turns the mod off. */
       off: boolean
-      /** Sections the person closed with the header arrow: todo, connectors, files, skills. */
+      /** Sections the person closed with the header arrow: connectors, files, skills. Ramzi's patch: no To-do any more. */
       folded: string[]
       /** First context file row shown in the 10-row window. */
       fileTop: number

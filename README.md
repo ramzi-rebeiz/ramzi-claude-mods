@@ -9,9 +9,9 @@ each mod from it, so a machine with those settings installs all of them.
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `filetree` | `/filetree` | an IDE-style tree of the session's folder with git status, line counts and a shimmer on the files Claude touches | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; linked, pinned to a commit |
-| `helper-desk` | a band above the prompt; `/helpers` for its pane | a progress bar that fills as Claude ticks off its task list, and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.5.1) |
-| `chat-inventory` (shown as Context Inventory) | a side pane, *Context*; `/inventory` | the to-do list, connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.3.2) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.5) |
+| `helper-desk` (shown as Tasks and Agents) | a side pane, *Tasks*; `/helpers`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.6.0) |
+| `chat-inventory` (shown as Context Inventory) | a side pane, *Context*; `/inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.4.0) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.6) |
 
 ## Where each one comes from
 
@@ -23,7 +23,7 @@ each mod from it, so a machine with those settings installs all of them.
   repository and ships no licence; this repository is private for that reason. Take
   an update by copying the new bundle's folder over the old one, then applying these patches
   again; each is marked "Ramzi's patch" in its file:
-  - `mods` 0.5.5 draws a row for a mod it knows by name only when that mod is installed (Ben
+  - `mods` 0.5.6 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
     switched by `claude plugin enable|disable` from the next chat, so a new mod needs no
@@ -33,11 +33,15 @@ each mod from it, so a machine with those settings installs all of them.
     a side pane when it shows it. A mod with a panel of its own but no `switches.json`
     (filetree) gets an eye that runs its own command (`PANE_COMMAND`). The eye sits right
     beside the switch, and the text runs to them before the app cuts it.
-  - `chat-inventory` 0.3.2 is shown as Context Inventory, its tab Context.
-  - `helper-desk` 0.5.1 and `chat-inventory` (since 0.3.1) follow the Claude desktop app's own task
-    list (`mcp__ccd_turn__update_plan`, closed by `mcp__ccd_turn__wrap_up`), which their
-    0.5.0 and 0.3.0 never see, so the bar and the To-do section stayed empty there; once
-    helper-desk sees that list, it stops nudging Claude to keep a second one.
+  - `chat-inventory` 0.4.0 is shown as Context Inventory, its tab Context, and has no To-do
+    section: the task list lives in helper-desk's pane.
+  - `helper-desk` 0.6.0 is shown as Tasks and Agents, its tab Tasks. It follows the Claude
+    desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by
+    `mcp__ccd_turn__wrap_up`), which Ben AI's 0.5.0 never sees, and once it sees that list it
+    stops nudging Claude to keep a second one. Its pane shows the task list and the bar, with
+    a button that hides or shows the bar above the chat (`"helper-desk:band": false` in
+    `switches.json`). Every id, class and animation name in its SVGs is scoped to its drawing,
+    so several drawings on screen cannot borrow each other's clips (stray sparkles).
 
 ## Install
 
