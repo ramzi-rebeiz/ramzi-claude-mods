@@ -39,13 +39,15 @@ const PET_PX_W = 48
 const PET_PX_H = 36
 // Ramzi's patch: a compact card (the default) is three lines tall, so its pet is smaller.
 const PET_W_C = 6
-const PET_PX_W_C = 38
-const PET_PX_H_C = 19
-// Ramzi's patch: the pet's picture is wider than the crab, so a working one can walk across it.
+const PET_PX_W_C = 37
+const PET_PX_H_C = 27
+// Ramzi's patch: the pet's picture is wider than the crab, so a working one can walk across it,
+// and taller, so its hat fits above it: the grid runs from y -5 (hat tops) to 14 (feet).
 const LANE = 26
 const WALK = LANE - 18
-// One walk across the lane, in seconds; it walks back the same way.
-const WALK_S = 2.4
+const PET_VIEW = `0 -5 ${LANE} 19`
+// One walk across the lane and back, in seconds: one loop that ends where it starts.
+const WALK_S = 4.8
 // A running pet changes frame every second tick: about every 600 ms.
 const FRAME_TICKS = 2
 
@@ -101,7 +103,7 @@ const span = (y: number, from: number, to: number): Px[] => Array.from({ length:
  * One frame of the crab on a 16 by 12 grid. Frame 0 stands; 1 hops up a pixel with
  * its legs moved; 2 stands and blinks; 3 raises both claws.
  */
-function crab(frame: number): { body: Px[]; eyes: Px[] } {
+function crab(frame: number): { body: Px[]; eyes: Px[]; dy: number } {
   const dy = frame === 1 ? 0 : 1
   const clawsUp = frame === 3
   const body: Px[] = [
@@ -118,23 +120,51 @@ function crab(frame: number): { body: Px[]; eyes: Px[] } {
   for (const x of legs) body.push([x, 8], [x, 9])
   const eyes: Px[] = frame === 2 ? [[5, 4], [10, 4]] : [[5, 3], [5, 4], [10, 3], [10, 4]]
   const move = (p: Px): Px => [p[0], p[1] + dy]
-  return { body: body.map(move), eyes: eyes.map(move) }
+  return { body: body.map(move), eyes: eyes.map(move), dy }
 }
+
+// Ramzi's patch: every crab wears a hat, one per body colour, so a helper is told apart by its
+// hat as well as its colour. Pixels are on the crab's grid, above its head (row 1 is its top).
+type HatPx = [x: number, y: number, color: string]
+const row = (y: number, from: number, to: number, c: string): HatPx[] => span(y, from, to).map(([x]) => [x, y, c] as HatPx)
+const HATS: { name: string; px: HatPx[] }[] = [
+  // red: a yellow hard hat with a darker brim
+  { name: 'a hard hat', px: [...row(-2, 6, 9, '#facc15'), ...row(-1, 5, 10, '#facc15'), ...row(0, 3, 12, '#ca8a04')] },
+  // orange: a purple wizard hat with a yellow star
+  {
+    name: 'a wizard hat',
+    px: [...row(-4, 8, 8, '#7c3aed'), ...row(-3, 7, 8, '#7c3aed'), [6, -2, '#7c3aed'], [7, -2, '#fde047'], ...row(-2, 8, 9, '#7c3aed'), ...row(-1, 5, 10, '#7c3aed'), ...row(0, 3, 12, '#6d28d9')],
+  },
+  // yellow: headphones, a dark band over the head and red cups at the sides
+  { name: 'headphones', px: [...row(-1, 4, 11, '#9ca3af'), [3, 0, '#9ca3af'], [12, 0, '#9ca3af'], ...row(1, 1, 2, '#ef4444'), ...row(2, 1, 2, '#ef4444'), ...row(1, 13, 14, '#ef4444'), ...row(2, 13, 14, '#ef4444')] },
+  // green: a grey top hat with a red band; grey, not black, so it reads on the dark pane
+  { name: 'a top hat', px: [...row(-4, 5, 10, '#4b5563'), ...row(-3, 5, 10, '#4b5563'), ...row(-2, 5, 10, '#4b5563'), ...row(-1, 5, 10, '#dc2626'), ...row(0, 3, 12, '#6b7280')] },
+  // teal: a white chef's hat
+  { name: "a chef's hat", px: [...row(-4, 5, 6, '#f8fafc'), ...row(-4, 9, 10, '#f8fafc'), ...row(-3, 4, 11, '#f8fafc'), ...row(-2, 4, 11, '#f8fafc'), ...row(-1, 5, 10, '#e2e8f0'), ...row(0, 5, 10, '#f8fafc')] },
+  // blue: a striped party hat with a white pom-pom
+  { name: 'a party hat', px: [...row(-4, 7, 8, '#ffffff'), ...row(-3, 7, 8, '#ec4899'), ...row(-2, 6, 9, '#fde047'), ...row(-1, 6, 9, '#ec4899'), ...row(0, 5, 10, '#fde047')] },
+  // purple: a gold crown with red gems
+  { name: 'a crown', px: [[4, -2, '#f59e0b'], ...row(-2, 7, 8, '#f59e0b'), [11, -2, '#f59e0b'], ...row(-1, 4, 11, '#f59e0b'), ...row(0, 4, 11, '#f59e0b'), [6, 0, '#dc2626'], [9, 0, '#dc2626']] },
+  // pink: a blue beanie with a red and yellow propeller
+  { name: 'a propeller beanie', px: [...row(-3, 4, 6, '#ef4444'), ...row(-3, 7, 8, '#374151'), ...row(-3, 9, 11, '#facc15'), ...row(-2, 7, 8, '#374151'), ...row(-1, 5, 10, '#2563eb'), ...row(0, 4, 11, '#2563eb')] },
+]
+const hatOf = (hue: number) => HATS[((hue % HATS.length) + HATS.length) % HATS.length]!
 
 const petCache = new Map<string, string>()
 const partsCache = new Map<string, string>()
 
-/** One frame's rects: outline, body, eyes. */
+/** One frame's rects: outline, body, hat, eyes. The hat moves with the body when it hops. */
 function petParts(hue: number, frame: number) {
   const key = `${hue % HUES.length}:${frame}`
   const hit = partsCache.get(key)
   if (hit) return hit
-  const { body, eyes } = crab(frame)
+  const { body, eyes, dy } = crab(frame)
+  const hat = hatOf(hue).px.map(([x, y, c]) => [x, y + dy, c] as HatPx)
   const fill = hueOf(hue).color
-  const has = new Set(body.map(([x, y]) => `${x},${y}`))
-  // A one-pixel outline round the body, so every colour reads on light and dark.
+  const has = new Set([...body, ...hat].map(([x, y]) => `${x},${y}`))
+  // A one-pixel outline round the body and hat, so every colour reads on light and dark.
   const ring = new Set<string>()
-  for (const [x, y] of body) {
+  for (const [x, y] of [...body, ...hat]) {
     for (const [ax, ay] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as Px[]) {
       const k = `${ax},${ay}`
       if (!has.has(k)) ring.add(k)
@@ -147,6 +177,7 @@ function petParts(hue: number, frame: number) {
       return rect(x!, y!, OUTLINE)
     }),
     ...body.map(([x, y]) => rect(x, y, fill)),
+    ...hat.map(([x, y, c]) => rect(x, y, c)),
     ...eyes.map(([x, y]) => rect(x, y, EYE)),
   ]
   const out = parts.join('')
@@ -159,30 +190,41 @@ function petSvg(hue: number, frame: number, w = PET_PX_W, h = PET_PX_H) {
   const key = `${hue % HUES.length}:${frame}:${w}x${h}`
   const hit = petCache.get(key)
   if (hit) return hit
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${LANE} 13" width="${w}" height="${h}" shape-rendering="crispEdges"><g transform="translate(${WALK / 2} 0)">${petParts(hue, frame)}</g></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${PET_VIEW}" width="${w}" height="${h}" shape-rendering="crispEdges"><g transform="translate(${WALK / 2} 0)">${petParts(hue, frame)}</g></svg>`
   petCache.set(key, svg)
   return svg
 }
 
-// The time one pet frame shows in the desktop's CSS loop, as the terminal's two 300 ms ticks.
-const PET_FRAME_S = 0.6
+// Ramzi's patch: the poses of one working loop, 300 ms each: the legs shuffle (stand, step) as it
+// walks, then it blinks and waves its claws. The loop ends on a step and starts on a stand, the
+// same pair as every other beat, so its end flows into its start with no jump.
+const POSES = [0, 1, 0, 1, 0, 1, 2, 3]
+const POSE_S = 0.3
+const POSE_LOOP_S = POSE_S * POSES.length
 
 /**
  * Ramzi's patch: a running pet on the desktop holds all four frames and steps through them in CSS,
  * phase-locked to the clock (see phaseAt), instead of a state write every 300 ms per frame. It
- * also walks back and forth across its lane, as Ben AI's terminal pets scurry, so a working
- * helper reads as busy at a glance; each seat starts at its own point of the walk.
+ * also walks across its lane and back, as Ben AI's terminal pets scurry, so a working helper
+ * reads as busy at a glance; each seat starts at its own point of the walk. Both loops end
+ * exactly where they start (the walk's 0% and 100% are the same place), so nothing teleports
+ * when a loop comes round.
  */
 function petAnimSvg(hue: number, seat: number, w = PET_PX_W, h = PET_PX_H) {
-  const cycle = PET_FRAME_S * FRAMES
-  const css = Array.from({ length: FRAMES }, (_, f) => `.${S}f${f}{animation:${S}fr ${cycle}s step-end ${phaseAt(cycle, cycle - f * PET_FRAME_S)} infinite}`).join('')
+  const step = 100 / POSES.length
+  // One keyframe list per frame: shown on its own beats, hidden on the others; step-end holds each beat.
+  const poseKeys = (f: number) => POSES.map((p, i) => `${(i * step).toFixed(2)}%{opacity:${p === f ? 1 : 0}}`).join('') + `100%{opacity:${POSES[0] === f ? 1 : 0}}`
+  const css = Array.from(
+    { length: FRAMES },
+    (_, f) => `.${S}f${f}{animation:${S}k${f} ${POSE_LOOP_S}s step-end ${phaseAt(POSE_LOOP_S)} infinite}@keyframes ${S}k${f}{${poseKeys(f)}}`,
+  ).join('')
   const groups = Array.from({ length: FRAMES }, (_, f) => `<g class="${S}f${f}">${petParts(hue, f)}</g>`).join('')
   const hidden = Array.from({ length: FRAMES - 1 }, (_, f) => `.${S}f${f + 1}`).join(',')
   const all = Array.from({ length: FRAMES }, (_, f) => `.${S}f${f}`).join(',')
-  const walk = `.${S}wk{animation:${S}wk ${WALK_S}s ease-in-out ${phaseAt(WALK_S * 2, seat * 0.9)} infinite alternate}@keyframes ${S}wk{from{transform:translateX(0)}to{transform:translateX(${WALK}px)}}`
+  const walk = `.${S}wk{animation:${S}wk ${WALK_S}s ease-in-out ${phaseAt(WALK_S, seat * 0.9)} infinite}@keyframes ${S}wk{0%,100%{transform:translateX(0)}50%{transform:translateX(${WALK}px)}}`
   return scoped(
     `pet${seat}:${w}`,
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${LANE} 13" width="${w}" height="${h}" shape-rendering="crispEdges" overflow="hidden"><style>${hidden}{opacity:0}${css}${walk}@keyframes ${S}fr{0%{opacity:1}25%,100%{opacity:0}}@media (prefers-reduced-motion: reduce){${all},.${S}wk{animation:none}}</style><g class="${S}wk">${groups}</g></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${PET_VIEW}" width="${w}" height="${h}" shape-rendering="crispEdges" overflow="hidden"><style>${hidden}{opacity:0}${css}${walk}@media (prefers-reduced-motion: reduce){${all},.${S}wk{animation:none}}</style><g class="${S}wk">${groups}</g></svg>`,
   )
 }
 
@@ -1201,7 +1243,7 @@ function cardBarSvg(phase: HelperPhase, color: string, W: number, seat: number, 
     const pw = Math.max(18, Math.round(W * 0.14))
     return scoped(`card${seat}`, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" overflow="hidden">
 <style>
-.${S}go{animation:${S}go 1.8s ease-in-out ${phaseAt(3.6)} infinite alternate}@keyframes ${S}go{from{transform:translateX(0)}to{transform:translateX(${W - pw}px)}}
+.${S}go{animation:${S}go 3.6s ease-in-out ${phaseAt(3.6)} infinite}@keyframes ${S}go{0%,100%{transform:translateX(0)}50%{transform:translateX(${W - pw}px)}}
 .${S}pu{animation:${S}pu 1.8s ease-in-out ${phaseAt(1.8)} infinite}@keyframes ${S}pu{0%,100%{opacity:.45}50%{opacity:.95}}
 @media (prefers-reduced-motion: reduce){.${S}go,.${S}pu{animation:none}}
 </style>
@@ -1646,7 +1688,7 @@ export const register: Register = on => {
         const source = hp.phase === 'working' ? petAnimSvg(hp.hue, hp.seat, pw, ph) : petSvg(hp.hue, 0, pw, ph)
         return (
           <Box key={`pet-${hp.id}`} width={petW} flexShrink={0}>
-            <Svg source={source} alt={`Claude crab, ${hue.name}`} width={pw} height={ph} />
+            <Svg source={source} alt={`Claude crab, ${hue.name}, in ${hatOf(hp.hue).name}`} width={pw} height={ph} />
           </Box>
         )
       }

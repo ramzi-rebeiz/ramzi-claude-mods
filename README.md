@@ -9,7 +9,7 @@ each mod from it, so a machine with those settings installs all of them.
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.14.1) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.10.0) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.11.0) |
 | `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.0) |
 | `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.11) |
 
@@ -109,6 +109,10 @@ machine that installed the old ids must uninstall them and install the new ones.
     and Expand, which is the full card with its recent steps and step list. The header's Hide is
     gone; the tab's ✕ closes the pane. A working crab walks back and forth across its picture as
     well as stepping through its frames; a finished one stands still.
+    0.11.0: every crab wears a hat by its colour (hard hat, wizard hat, headphones, top hat,
+    chef's hat, party hat, crown, propeller beanie), named in its alt text. Both of a working
+    crab's loops end where they start: the walk goes across and back in one loop, and the legs
+    shuffle stand, step, stand, step before a blink and a wave, so neither jumps as it comes round.
 
 ## Install
 

@@ -201,17 +201,21 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(b.includes('#ea580c'), 'second helper is orange').toBe(true)
     expect(a.includes('#2b1d16') && b.includes('#2b1d16'), 'same eyes and outline').toBe(true)
     expect(a.length < 131072, 'under the Svg limit').toBe(true)
-    expect(String(pets[0]!.props.alt), 'alt names the colour').toBe('Claude crab, red')
+    expect(String(pets[0]!.props.alt), 'alt names the colour and hat').toBe('Claude crab, red, in a hard hat')
+    expect(String(pets[1]!.props.alt), 'each colour has its own hat').toBe('Claude crab, orange, in a wizard hat')
+    expect(a.includes('#facc15'), 'the red crab draws its hard hat').toBe(true)
     expect(Number(pets[0]!.props.width) >= 48, 'a bigger pet').toBe(true)
 
     // Ramzi's patch: a running pet on the desktop holds its four frames and steps through them in
     // CSS, phase-locked; no clock tick redraws it (it used to change source every 600 ms).
     expect(a, 'four frames in one drawing').toMatch(/class="hd[0-9a-z]+-f0"[\s\S]*class="hd[0-9a-z]+-f3"/)
-    expect(a, 'stepped in CSS').toMatch(/@keyframes hd[0-9a-z]+-fr\{/)
+    expect(a, 'stepped in CSS').toMatch(/@keyframes hd[0-9a-z]+-k0\{/)
+    // Ramzi's patch: the pose loop ends on the beat before its start, so it flows round with no jump.
+    expect(a, 'pose loop closes on its first pose').toMatch(/@keyframes hd[0-9a-z]+-k0\{0\.00%\{opacity:1\}[^}]*\}(?:[^}]*\})*?100%\{opacity:1\}\}/)
     expect(a, 'phase-locked start').toMatch(/step-end -[0-9]+\.[0-9]{2}s infinite/)
     // Ramzi's patch: a working pet also walks back and forth across its lane.
-    expect(a, 'walks across its lane').toMatch(/@keyframes hd[0-9a-z]+-wk\{from\{transform:translateX\(0\)\}to\{transform:translateX\(8px\)\}\}/)
-    expect(a, 'and back').toMatch(/infinite alternate/)
+    expect(a, 'walks across its lane and back, ending where it starts').toMatch(/@keyframes hd[0-9a-z]+-wk\{0%,100%\{transform:translateX\(0\)\}50%\{transform:translateX\(8px\)\}\}/)
+    expect(a, 'no reliance on alternate').not.toMatch(/alternate/)
 
     // Finished: it stands still.
     await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
@@ -236,7 +240,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const colours = async () =>
       surface === 'terminal'
         ? (await v.findAll({ type: 'Text', text: /^ (▟█▙|▜█▛)$/ })).map(t => String(t.props.color))
-        : (await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab')).map(p => String(p.props.alt).replace('Claude crab, ', ''))
+        : (await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab')).map(p => String(p.props.alt).replace('Claude crab, ', '').split(',')[0]!)
     const got = await colours()
     expect(new Set(got).size, 'two different colours').toBe(2)
 
