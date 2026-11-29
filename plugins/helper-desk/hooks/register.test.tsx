@@ -618,7 +618,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ type: 'Text', text: /^Run the checks$/ }), 'still listed after a dismiss').toBeDefined()
   })
 
-  test(`Hide above chat writes the switches key and the band draws nothing, the pane still does (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`Hide in chat writes the switches key and the band draws nothing, the pane still does (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const { clock } = rig(on, files)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -628,7 +628,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const band = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps(80) })
     const pane = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'Pane', requestId: 'helpers', props: props() })
     expect(await band.find({ key: 'plan-band' }), 'band drawn').toBeDefined()
-    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'button label').toContain('Hide above chat')
+    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'button label').toContain('Hide in chat')
 
     await pane.press({ key: 'band-toggle' })
     const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''
@@ -636,7 +636,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await band.find({ key: 'plan-band' }), 'band hidden').toBeUndefined()
     expect(await band.find({ text: /Tasks|Now:/ }), 'nothing of its own above the prompt').toBeUndefined()
     expect(await pane.find({ type: 'Text', text: /^Draft the outline$/ }), 'the pane still lists the steps').toBeDefined()
-    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'label flips').toContain('Show above chat')
+    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'label flips').toContain('Show in chat')
     // The switchboard's eye keeps its meaning: "hidden" is untouched, the pane stays open.
     expect(files[sw] ?? '', 'hidden untouched').not.toContain('helper-desk:hidden')
 
@@ -686,4 +686,19 @@ test('two drawings never share an SVG id, and every url(#…) points into its ow
   })
   const prefixes = new Set(sources.map(src => /id="(hd[0-9a-z]+-)/.exec(src)![1]))
   expect(prefixes.size, 'four different prefixes').toBe(4)
+})
+
+// Ramzi's patch: seeing the app's own list tool described is enough; no nudge before the first list.
+test('in the desktop app, where the engine describes its task-list tool, nothing nudges', { timeoutMs: 30000 }, async ($, on) => {
+  specs = []
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  // The engine's own answer: the description as given.
+  on('tool.describe', ($, e) => ({ description: (e as { description: string }).description }) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  await $.tool.describe({ tool: 'mcp__ccd_turn__update_plan', description: 'Keep the task list the app shows.' } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown; context?: string[] }>
+  const first = await callTool({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' })
+  expect(first.context ?? [], 'no nudge on a first command').toHaveLength(0)
 })

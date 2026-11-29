@@ -73,9 +73,9 @@ export function unlessAborted(err: unknown): null {
   return null
 }
 
-// Ramzi's patch: the tab says only "Files"; the folder is in the tree's own header, and a tab name that changes with every folder reads as noise.
+// Ramzi's patch: the tab says only "File Tree": the folder is in the tree's own header, a tab name that changes with every folder reads as noise, and Claude Code ships its own "Files" pane.
 export function paneArgs(_root: string, focus = false) {
-  return { id: PANE, ...settings.paneGround, title: 'Files', ...(focus ? { focus: true as const } : {}) }
+  return { id: PANE, ...settings.paneGround, title: 'File Tree', ...(focus ? { focus: true as const } : {}) }
 }
 
 export function openPane($: EngineInterface, root: string, focus = false) {

@@ -407,13 +407,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     await $.session.start({ source: 'startup', cwd: '/work', surface, isInteractive: true } as never)
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
-    expect(await v.find({ text: 'Filetree' }), 'listed').toBeDefined()
+    expect(await v.find({ text: 'File Tree' }), 'listed as File Tree').toBeDefined()
     expect(await v.find({ key: 'show-filetree' }), 'it has an eye').toBeDefined()
     expect(await v.find({ key: 'toggle-filetree' }), 'and its Claude Code switch').toBeDefined()
 
     await hit(v as never, surface, 'show-filetree')
     expect(ran, 'the eye runs /filetree').toEqual(['filetree'])
-    expect(await v.find({ text: "Filetree's panel toggled in this chat." }), 'note').toBeDefined()
+    expect(await v.find({ text: "File Tree's panel toggled in this chat." }), 'note').toBeDefined()
 
     // Turned off in Claude Code's settings, it keeps its switch but loses the eye.
     files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'filetree@market': false } })

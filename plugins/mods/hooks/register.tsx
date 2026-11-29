@@ -27,7 +27,7 @@ const GOOD = '#16a34a'
 
 // Ramzi's patch: on the desktop app each row draws an icon, an eye and a switch, as in Ben AI's
 // newer pane. The pictures are SVG in CSS pixels, the slots that hold them are cells: the
-// desktop app reports a cell as about 8 pixels (savvy-progress sizes its bar the same way),
+// desktop app reports a cell as about 8 pixels (helper-desk sizes its bar the same way),
 // so the 26-pixel eye gets 4 and the 36-pixel switch 5. Each picture sits at its slot's right
 // edge, with no gap between the slots, so the eye sits beside the switch and every row's
 // pictures line up; the cells left over go to the title.
@@ -68,6 +68,8 @@ const ICON_OF: Record<string, string> = {
   'output-tray': 'inbox',
 }
 const iconOf = (name: string) => ICON_OF[name] ?? 'box'
+// Display names for mods whose id reads badly title-cased (filetree would show as "Filetree").
+const TITLE_OF: Record<string, string> = { filetree: 'File Tree' }
 // These mods own a panel the switchboard cannot see ($.ui.panes() lists only this plugin's
 // panes), so the eye runs the mod's own command, which toggles its panel in this chat.
 const PANE_COMMAND: Record<string, string> = { filetree: 'filetree' }
@@ -371,7 +373,7 @@ async function inspect($: EngineInterface, dir: string, chatOnly: boolean): Prom
   const commands = commandsIn(source).map(c => `/${c}`)
   return {
     name,
-    title: known?.title ?? titleCase(name),
+    title: known?.title ?? (Object.hasOwn(TITLE_OF, name) ? TITLE_OF[name]! : titleCase(name)),
     what: known?.what ?? (typeof plugin.description === 'string' ? plugin.description : ''),
     tip: known?.tip ?? commands.join(', '),
     hide: known?.hide ?? false,

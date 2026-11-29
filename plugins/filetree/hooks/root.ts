@@ -48,13 +48,11 @@ export async function reset($: EngineInterface, root: string, focus = false, rea
   await refreshGit($)
 }
 
-export async function followCwd($: EngineInterface): Promise<boolean> {
-  if (!tree.follow) return false
-  const cwd = await cwdOf($)
-  const t = await get($)
-  if (t.root === cwd) return false
-  await reset($, cwd)
-  return true
+// Ramzi's patch: the tree never moves to the cwd during a session; the person moves it. tree.follow
+// now means only "not pinned": such a tree opens on each new session's folder (a start, a /clear),
+// and a pinned one keeps its folder.
+export async function followCwd(_$: EngineInterface): Promise<boolean> {
+  return false
 }
 
 export async function applyStart($: EngineInterface): Promise<void> {

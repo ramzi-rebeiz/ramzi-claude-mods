@@ -521,7 +521,7 @@ async function setHidden($: EngineInterface, value: boolean) {
   if (value) await $.ui.close({ id: PANE }).catch(() => undefined)
 }
 
-// Ramzi's patch: Hide above chat / Show above chat in the pane, written as setHidden writes its key.
+// Ramzi's patch: Hide in chat / Show in chat in the pane, written as setHidden writes its key.
 async function setBand($: EngineInterface, value: boolean) {
   try {
     const json = await readSwitches($)
@@ -1202,7 +1202,7 @@ export const register: Register = on => {
     return { element: e.element }
   })
 
-  // Ramzi's patch: the pane's Hide above chat / Show above chat button.
+  // Ramzi's patch: the pane's Hide in chat / Show in chat button.
   on('ui.press', { plugin: NAME, element: 'band-toggle' }, async ($, e) => {
     await setBand($, !bandOn)
     return { element: e.element }
@@ -1300,9 +1300,17 @@ export const register: Register = on => {
   })
 
   // A short system-prompt section, only while the mod is on.
+  // Ramzi's patch: the engine describes every tool before each request, so the desktop app's own
+  // list tool is seen before the first answer: the nudges never start, and the plan prompt, which
+  // would only repeat the app's own instructions, stays out.
+  on('tool.describe', async (_$, e, next) => {
+    if (e.tool === APP_PLAN) appPlanSeen = true
+    return next(e)
+  })
+
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
-    if (off || e.traits.includes('teammate') || e.traits.includes('bare')) return r
+    if (off || appPlanSeen || e.traits.includes('teammate') || e.traits.includes('bare')) return r
     return { sections: [...r.sections, { id: 'helper-desk:plan', text: PLAN_PROMPT, scope: 'session' as const }] }
   })
 
@@ -1525,7 +1533,7 @@ export const register: Register = on => {
 
     // Ramzi's patch: the task list, as chat-inventory's To-do drew it: the bar, then one row per step,
     // the mark in a fixed column and the text wrapped beside it. The button hides the band above the chat.
-    const bandLabel = bandShown ? 'Hide above chat' : 'Show above chat'
+    const bandLabel = bandShown ? 'Hide in chat' : 'Show in chat'
     const bandButton = <Button key="band-toggle" label={bandLabel} dimColor onPress={() => undefined} />
     const textCols = width - 2
     const todoRow = (st: BandPlan['steps'][number], i: number) => {
@@ -1608,7 +1616,7 @@ export const register: Register = on => {
     if (off || e.props.hasSurvey) return next(e)
     const { value: isOff = false } = await $.state.get(OFF)
     const { value: isHidden = false } = await $.state.get(HIDDEN)
-    // Ramzi's patch: hidden from the pane's Hide above chat, in every chat; the pane's copy still draws.
+    // Ramzi's patch: hidden from the pane's Hide in chat, in every chat; the pane's copy still draws.
     const { value: bandShown = true } = await $.state.get(BAND)
     const { value: p = null } = await $.state.get(PLAN)
     if (isOff || isHidden || hidden || !bandShown || !bandOn || !p || !p.shown || !p.steps.length) return next(e)

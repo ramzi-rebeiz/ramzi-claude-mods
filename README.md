@@ -8,10 +8,10 @@ each mod from it, so a machine with those settings installs all of them.
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
-| `filetree` | a side pane, *Files*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.11.0) |
-| `helper-desk` (shown as Tasks and Agents) | a side pane, *Tasks*; `/helpers`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.6.2) |
+| `filetree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.11.1) |
+| `helper-desk` (shown as Tasks and Agents) | a side pane, *Tasks*; `/helpers`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.6.3) |
 | `chat-inventory` (shown as Context Inventory) | a side pane, *Context*; `/inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.4.0) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.6) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.7) |
 
 ## Where each one comes from
 
@@ -20,7 +20,11 @@ each mod from it, so a machine with those settings installs all of them.
   an update by reading the new upstream code, copying it over `plugins/filetree`, and applying
   the patches again (upstream's own CI forbids code comments, so its `scripts/ci/greps.sh`
   fails on the patch markers; that check is upstream's, not this repository's):
-  - The tab is "Files", never "Files: <folder>".
+  - The tab is "File Tree", never "Files: <folder>": the folder is in the tree's header, and
+    Claude Code ships its own "Files" pane. The switchboard shows the mod as File Tree too.
+  - The tree never moves to the session's working folder during a session; the person moves
+    it. An unpinned tree opens on each new session's folder (a start, a `/clear`), and a
+    folder pinned with `/filetree <path>` or by navigating stays.
   - Claude's reads, writes and commits never open a folder. Every closed folder above a
     touched path shimmers in the action's colour instead (purple read, orange write, green
     git), and Follow Claude scrolls at most to the nearest visible folder.
@@ -34,7 +38,7 @@ each mod from it, so a machine with those settings installs all of them.
   repository and ships no licence; this repository is private for that reason. Take
   an update by copying the new bundle's folder over the old one, then applying these patches
   again; each is marked "Ramzi's patch" in its file:
-  - `mods` 0.5.6 draws a row for a mod it knows by name only when that mod is installed (Ben
+  - `mods` 0.5.7 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
     switched by `claude plugin enable|disable` from the next chat, so a new mod needs no
@@ -46,11 +50,12 @@ each mod from it, so a machine with those settings installs all of them.
     beside the switch, and the text runs to them before the app cuts it.
   - `chat-inventory` 0.4.0 is shown as Context Inventory, its tab Context, and has no To-do
     section: the task list lives in helper-desk's pane.
-  - `helper-desk` 0.6.2 is shown as Tasks and Agents, its tab Tasks. It follows the Claude
+  - `helper-desk` 0.6.3 is shown as Tasks and Agents, its tab Tasks. It follows the Claude
     desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by
-    `mcp__ccd_turn__wrap_up`), which Ben AI's 0.5.0 never sees, and once it sees that list it
-    stops nudging Claude to keep a second one. Its pane shows the task list and the bar, with
-    a button that hides or shows the bar above the chat (`"helper-desk:band": false` in
+    `mcp__ccd_turn__wrap_up`), which Ben AI's 0.5.0 never sees. Once the engine describes that
+    tool, before the first answer, it neither nudges Claude to keep a second list nor adds its
+    own plan prompt. Its pane shows the task list and the bar, with a Hide in chat / Show in
+    chat button for the bar above the chat (`"helper-desk:band": false` in
     `switches.json`). Every id, class and animation name in its SVGs is scoped to its drawing,
     so several drawings on screen cannot borrow each other's clips (stray sparkles).
     A working subagent's card bar breathes in place instead of sweeping, since each step's

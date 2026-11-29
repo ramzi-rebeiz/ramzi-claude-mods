@@ -47,7 +47,7 @@ export async function previewPane($: EngineInterface, v: Look): Promise<RenderEl
         <Box key="pv-head" flexDirection="row" alignItems="center">
           <Box key="pv-back" flexDirection="row" alignItems="center" flexShrink={0}>
             <Svg key="pv-back-icon" source={rowSvg(0, null, 'chevron-left', mutedInk, DESK.muted, 0)} alt="back to files" width={STEP_PX * 2} height={ROW_PX} />
-            <Button key="back" plain dimColor hover={{ dimColor: false }} hotkey="h" autoFocus label="Files" onPress={() => void closePreview($)} />
+            <Button key="back" plain dimColor hover={{ dimColor: false }} hotkey="h" autoFocus label="File Tree" onPress={() => void closePreview($)} />
           </Box>
           <Text {...mutedText}>{' / '}</Text>
           <Box flexShrink={1} flexGrow={1} overflow="hidden">

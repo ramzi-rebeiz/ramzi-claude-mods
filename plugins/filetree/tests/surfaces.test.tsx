@@ -235,7 +235,7 @@ function world(on: On, w: World, ran: Ran) {
   return clock
 }
 
-const paneProps = (bodyColumns: number) => ({ title: 'Files', isFocused: false, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }) satisfies RenderPropsOf['Pane']
+const paneProps = (bodyColumns: number) => ({ title: 'File Tree', isFocused: false, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }) satisfies RenderPropsOf['Pane']
 
 async function texts(ui: { drawn: (scope?: { in?: string }) => Promise<unknown> }): Promise<string> {
   const rows = await ui.drawn({ in: 'rows' }).then(r => JSON.stringify(r), () => '')
@@ -1254,7 +1254,7 @@ for (const [start, via] of [['off', 'clear'], ['on', 'clear'], ['off', 'reload']
       closedAt = opens.length
       return { value: undefined }
     })
-    on('ui.panes', () => ({ value: opens.length > first ? [{ id: 'filetree', title: 'Files', isFocused: false, isShown: shown(), isPlaced: shown() }] : [] }))
+    on('ui.panes', () => ({ value: opens.length > first ? [{ id: 'filetree', title: 'File Tree', isFocused: false, isShown: shown(), isPlaced: shown() }] : [] }))
     on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
     const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
     await $.session.start({ cwd: root, surface: null, isInteractive: false })
@@ -1286,7 +1286,7 @@ test('focus on open off: a bare /filetree toggles the tree and reopens it after 
     closedAt = opens.length
     return { value: undefined }
   })
-  on('ui.panes', () => ({ value: opens.length > start ? [{ id: 'filetree', title: 'Files', isFocused: false, isShown: shown(), isPlaced: shown() }] : [] }))
+  on('ui.panes', () => ({ value: opens.length > start ? [{ id: 'filetree', title: 'File Tree', isFocused: false, isShown: shown(), isPlaced: shown() }] : [] }))
   await $.session.start({ cwd: root, surface: null, isInteractive: false })
   await clock.settle()
   const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
@@ -1737,7 +1737,9 @@ test('a listing error keeps the cached rows and says so', { timeoutMs: 20_000 },
   await ui.unmount()
 })
 
-test('a cwd change moves the tree and drops the old selection before the next prompt', { timeoutMs: 20_000 }, async ($, on) => {
+// Ramzi's patch: the tree no longer follows the working folder; it stays where the person put it,
+// and the cwd button jumps there once.
+test('a cwd change leaves the tree where it is, and the cwd button jumps there once', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const a = '/home/k/repo-a'
   const b = '/home/k/repo-b'
@@ -1747,22 +1749,25 @@ test('a cwd change moves the tree and drops the old selection before the next pr
   await $.session.start({ cwd: a, surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
-  await ui.post({ press: `${a}/a.txt` }, { in: 'rows' })
   await clock.settle()
   w.cwd = b
-  const sent = await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } })
-  expect(JSON.stringify(sent)).not.toContain(`${a}/a.txt`)
+  await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } })
   await clock.settle()
-  expect(await texts(ui)).toContain('b.txt')
   w.cwd = c
   await $.tool.call({ tool: 'Bash', command: `cd ${c}` })
-  await clock.advance(500)
+  await clock.advance(2600)
   await clock.settle()
-  expect(await texts(ui)).toContain('c.txt')
+  const still = await texts(ui)
+  expect(still, 'the tree stays on repo-a').toContain('a.txt')
+  expect(still).not.toContain('b.txt')
+  expect(still).not.toContain('c.txt')
+  await ui.post({ press: true }, { in: 'button-cwd' })
+  await clock.settle()
+  expect(await texts(ui), 'the cwd button jumps to repo-c').toContain('c.txt')
   w.cwd = a
-  await clock.advance(2100)
+  await clock.advance(2600)
   await clock.settle()
-  expect(await texts(ui)).toContain('a.txt')
+  expect(await texts(ui), 'and stays there after').toContain('c.txt')
   await ui.unmount()
 })
 
@@ -1794,7 +1799,8 @@ test('open at start off: no pane at start, on a cwd change or a prompt, until /f
   await $.tool.call({ tool: 'Bash', command: `cd ${a}` })
   await clock.advance(500)
   await clock.settle()
-  expect(opens.length).toBeGreaterThan(shown)
+  // Ramzi's patch: a later cwd change neither moves nor reopens the tree.
+  expect(opens.length).toBe(shown)
 })
 
 test('a background git push stays running until its task notification arrives', { timeoutMs: 20_000 }, async ($, on) => {
@@ -2012,12 +2018,12 @@ test('transparent on with a Claude Code that cannot clear the pane keeps the pal
 
 test('every pane open carries the cleared ground, whatever Claude Code runs the test', () => {
   readOptions({ transparent: 'on' })
-  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'Files' })
+  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'File Tree' })
   clearPane()
-  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'Files' })
-  expect(paneArgs('/home/k/proj', true)).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'Files', focus: true })
+  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'File Tree' })
+  expect(paneArgs('/home/k/proj', true)).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'File Tree', focus: true })
   readOptions({})
-  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'Files' })
+  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'File Tree' })
 })
 
 test('transparent on in the Desktop app: the palette bg is still painted, since no terminal shows through there', { timeoutMs: 20_000, options: { transparent: 'on', palette: 'fg=#ebdbb2 bg=#1d2021' } }, async ($, on) => {
@@ -2668,7 +2674,7 @@ test('the ignore setting applies before the reveal cap on a commit and on a Grep
 test('a second /filetree closes the tree, and /filetree open keeps an open tree open', async ($, on) => {
   const closed: string[] = []
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('ui.panes', () => ({ value: [{ id: 'filetree', title: 'Files', isShown: true, isFocused: false, isPlaced: true }] }))
+  on('ui.panes', () => ({ value: [{ id: 'filetree', title: 'File Tree', isShown: true, isFocused: false, isPlaced: true }] }))
   on('ui.close', (_$, e) => {
     closed.push(e.id)
     return { value: undefined }
@@ -2686,7 +2692,7 @@ test('/filetree on a tree hidden behind another tab brings it forward instead of
   const root = '/home/k/proj'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '' }, ran)
   const closed: unknown[] = []
-  on('ui.panes', () => ({ value: [{ id: 'filetree', title: 'Files', isShown: false, isFocused: false, isPlaced: true }] }))
+  on('ui.panes', () => ({ value: [{ id: 'filetree', title: 'File Tree', isShown: false, isFocused: false, isPlaced: true }] }))
   on('ui.close', (_$, e) => {
     closed.push(e)
     return { value: undefined }
