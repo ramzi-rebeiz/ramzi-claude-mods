@@ -996,29 +996,27 @@ ${fillW > 0 && !finished ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" widt
 const CARD_BAR_H = 10
 
 /**
- * One thick sparkle bar per subagent card. While it works a bright piece sweeps the track
- * (its length is not known); once over the whole bar fills and glows slowly. The drawing
- * depends only on the phase, so CSS moves it and redraws do not restart it.
+ * One thick sparkle bar per subagent card. Ramzi's patch: while it works the whole bar breathes
+ * softly in its colour, instead of Ben AI's piece sweeping the track. A subagent's length is not
+ * known, and the card redraws on every step, which restarted the sweep several times a second,
+ * so it read as progress jumping back to zero; an opacity breath has nothing to jump. The step
+ * count on the card carries the progress. Once over the whole bar fills and glows slowly.
  */
 function cardBarSvg(phase: HelperPhase, color: string, W: number, seat: number): string {
   // Ramzi's patch: names scoped per drawing (see scoped), not "hdc<seat>", and the box clips.
   const H = CARD_BAR_H
   const fill = phase === 'failed' ? BAD : color
-  const piece = Math.max(30, Math.round(W * 0.35))
   const working = phase === 'working'
-  const body = working
-    ? `<g class="${S}mv"><rect width="${piece}" height="${H}" fill="url(#${S}p)"/><g fill="#ffffff">${sparkles(piece, H, 1.6, 0.1, 0.35, seat * 11)}</g></g>`
-    : `<rect width="${W}" height="${H}" fill="url(#${S}g)"/><g fill="#ffffff">${sparkles(W, H, 1.6, 0.18, 0.3, seat * 11)}</g>`
+  const body = `<rect${working ? ` class="${S}br"` : ''} width="${W}" height="${H}" fill="url(#${S}g)"/><g fill="#ffffff">${sparkles(W, H, 1.6, working ? 0.1 : 0.18, 0.3, seat * 11)}</g>`
   return scoped(`card${seat}`, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" overflow="hidden">
 <style>
 ${twinkleCss(!working)}
-.${S}mv{animation:${S}mv 1.8s ease-in-out infinite;animation-delay:-${(seat * 0.37) % 1.8}s}
-@keyframes ${S}mv{from{transform:translateX(-${piece}px)}to{transform:translateX(${W}px)}}
-@media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}mv{animation:none}}
+.${S}br{animation:${S}br 2.4s ease-in-out infinite}
+@keyframes ${S}br{0%,100%{opacity:.4}50%{opacity:.8}}
+@media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}br{animation:none}}
 </style>
 <defs>
 <linearGradient id="${S}g" x1="0" x2="1"><stop offset="0" stop-color="${fill}" stop-opacity=".55"/><stop offset="1" stop-color="${fill}"/></linearGradient>
-<linearGradient id="${S}p" x1="0" x2="1"><stop offset="0" stop-color="${fill}" stop-opacity="0"/><stop offset=".7" stop-color="${fill}"/><stop offset="1" stop-color="${fill}" stop-opacity=".9"/></linearGradient>
 <clipPath id="${S}c"><rect width="${W}" height="${H}" rx="${H / 2}"/></clipPath>
 </defs>
 <g clip-path="url(#${S}c)">

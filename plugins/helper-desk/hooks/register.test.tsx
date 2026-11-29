@@ -347,6 +347,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(bars[0]!.props.height, 'thick').toBe(10)
       // Ramzi's patch: keyframe names are scoped per drawing.
       expect(String(bars[0]!.props.source), 'sparkles twinkle').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
+      // Ramzi's patch: a working bar breathes in place; nothing slides, so a redraw cannot make it jump.
+      expect(String(bars[0]!.props.source), 'no sliding piece').not.toMatch(/translateX/)
+      expect(String(bars[0]!.props.source), 'it breathes').toMatch(/@keyframes hd[0-9a-z]+-br\{/)
     } else {
       expect(await v.find({ text: /^[█░]{20,}$/ }), 'one bar of thick blocks').toBeDefined()
     }
