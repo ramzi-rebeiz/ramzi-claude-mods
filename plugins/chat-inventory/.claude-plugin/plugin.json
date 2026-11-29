@@ -1,6 +1,6 @@
 {
   "name": "chat-inventory",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Context Inventory: a side pane, Context, that lists the connectors, context files and skills this chat used",
   "author": {
     "name": "Ben AI",

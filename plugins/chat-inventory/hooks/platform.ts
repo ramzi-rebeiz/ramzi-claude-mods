@@ -1,19 +1,17 @@
 import type { EngineInterface } from 'claude-code'
 
-// ---- One build for macOS, Windows and Linux (WSL too) ----
-// Every mod in the pack carries this same file. It answers four questions the first
-// build answered with Mac-only guesses:
+// ---- One build for Windows and Linux (WSL too) ----
+// Every mod in the pack carries this same file. Ramzi's patch: Ramzi works only on PCs, so
+// Ben AI's third system and its branches are gone. It answers four questions:
 //   where is the Claude config folder (CLAUDE_CONFIG_DIR, else <home>/.claude),
 //   how to make a folder, delete a file, open a file or link, and copy text,
 // on whichever system the chat runs on.
 
-type System = 'mac' | 'windows' | 'linux'
+type System = 'windows' | 'linux'
 let system: System | undefined
 export async function systemOf($: EngineInterface): Promise<System> {
   if (system) return system
-  if ((await $.env.get('OS').catch(() => undefined)) === 'Windows_NT') return (system = 'windows')
-  const r = await $.process.run(['uname', '-s'], { timeoutMs: 5_000 }).catch(() => undefined)
-  return (system = r?.stdout.trim() === 'Linux' ? 'linux' : 'mac')
+  return (system = (await $.env.get('OS').catch(() => undefined)) === 'Windows_NT' ? 'windows' : 'linux')
 }
 export async function isWin($: EngineInterface) {
   return (await systemOf($)) === 'windows'
@@ -66,7 +64,7 @@ export async function claudeDirNow($: EngineInterface) {
 }
 
 // ---- Windows helpers ----
-// Windows has no /bin/sh, mkdir -p, rm, open or pbcopy. The same jobs run as PowerShell:
+// Windows has no /bin/sh, mkdir -p, rm or a clipboard command. The same jobs run as PowerShell:
 // values go in through env (Windows argv quoting breaks on quotes), text as base64 on stdin.
 export function b64(text: string): string {
   const bytes = new TextEncoder().encode(text)
@@ -92,12 +90,11 @@ export async function removeFile($: EngineInterface, path: string) {
 }
 
 // ---- Open a file or a link with its default app ----
-// Mac: open. Windows: Start-Process (Explorer wants backslashes in a file path).
+// Windows: Start-Process (Explorer wants backslashes in a file path).
 // Linux: xdg-open, then wslview (WSL), then gio open. Resolves { exitCode, stderr }.
 const LINUX_OPEN = `for c in xdg-open wslview "gio open"; do set -- $c; command -v "$1" >/dev/null 2>&1 || continue; "$@" "$MODS_TARGET" >/dev/null 2>&1 && exit 0; done; echo "no xdg-open, wslview or gio found" >&2; exit 3`
 export async function openWith($: EngineInterface, target: string): Promise<{ exitCode: number; stderr: string }> {
   const sys = await systemOf($)
-  if (sys === 'mac') return $.process.run(['open', target], { timeoutMs: 10_000 })
   if (sys === 'linux') return $.process.run(['sh', '-c', LINUX_OPEN], { env: { MODS_TARGET: target }, timeoutMs: 10_000 })
   const isUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(target)
   return ps($, 'Start-Process -FilePath $env:MODS_PATH', { MODS_PATH: isUrl ? target : target.replace(/\//g, '\\') }, { timeoutMs: 10_000 })
@@ -108,11 +105,10 @@ export async function openWith($: EngineInterface, target: string): Promise<{ ex
 const LINUX_COPY = `t=$(cat); for c in wl-copy "xclip -selection clipboard" "xsel --clipboard --input" clip.exe; do set -- $c; command -v "$1" >/dev/null 2>&1 || continue; printf '%s' "$t" | "$@" >/dev/null 2>&1 && exit 0; done; echo "no wl-copy, xclip, xsel or clip.exe found" >&2; exit 3`
 export async function copyText($: EngineInterface, text: string): Promise<{ exitCode: number; stderr: string }> {
   const sys = await systemOf($)
-  if (sys === 'mac') return $.process.run(['pbcopy'], { stdin: text })
   if (sys === 'linux') return $.process.run(['sh', '-c', LINUX_COPY], { stdin: text, timeoutMs: 10_000 })
   return ps($, 'Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())))', {}, { stdin: b64(text) })
 }
 // The paste keys people know on this system.
-export async function pasteKeys($: EngineInterface) {
-  return (await systemOf($)) === 'mac' ? '⌘V' : 'Ctrl+V'
+export async function pasteKeys(_$: EngineInterface) {
+  return 'Ctrl+V'
 }

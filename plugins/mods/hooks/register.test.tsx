@@ -296,7 +296,7 @@ for (const s of setups) {
     await clock.settle()
     const v = await $.ui.mount({ plugin: 'mods', surface: 'terminal', component: 'Pane', requestId: 'mods', props })
     await hit(v as never, 'terminal', 'toggle-cache-clock')
-    // The test host is a Mac, where a D:/ path is read against the plugin folder; on Windows it is the D: drive.
+    // The test host is not Windows, where a D:/ path is read against the plugin folder; on Windows it is the D: drive.
     const at = Object.keys(files).find(k => k === s.want || k.endsWith(`/${s.want}`)) ?? ''
     expect(JSON.parse(files[at] ?? '{}'), `switches.json at ${s.want}; written: ${Object.keys(files).join(', ')}`).toEqual({ 'cache-clock': false })
     expect(await v.find({ text: 'Cache Clock is off in every chat.' }), 'no error note').toBeDefined()
