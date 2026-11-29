@@ -96,6 +96,29 @@ type Mod = { name: string; title: string; what: string; hide: boolean; ask: bool
 // plugin: its "<name>@<marketplace>" id when it is installed as a plugin.
 type Row = Mod & { switchable: boolean; chatOnly: boolean; via: 'file' | 'plugin' | 'none'; plugin?: string }
 
+// Ramzi's patch: whether a mod makes Claude spend tokens, from an audit of each mod's hooks on
+// 2026-11-29. None calls a model itself ($.model.*); a mod spends tokens only by adding text Claude
+// reads (a tool's definition, a note on the prompt, a line in a subagent's brief) or by asking it
+// to call a tool. A mod not listed shows no mark: nobody has audited it.
+const AI: Record<string, { uses: boolean; tip: string }> = {
+  'tasks-and-agents': {
+    uses: true,
+    tip: 'Uses AI tokens: its two tools ride in every request (~320 tokens, mostly cached), and subagents call its step tool (~500 a subagent). About 15-25K a session.',
+  },
+  'file-tree': {
+    uses: true,
+    tip: 'Uses a few AI tokens: a note naming the file you selected rides on each prompt (~40-100 tokens). About 1-3K a session.',
+  },
+  'context-inventory': { uses: false, tip: '100% deterministic: no model, and it adds nothing to what Claude reads.' },
+}
+// The Claude crab (solid) for a mod that spends tokens, a cog for one that is pure machinery.
+const CRAB_PATH = 'M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z'
+const COG = '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'
+const aiSvg = (uses: boolean) =>
+  uses
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="#d97757" fill-rule="evenodd" d="${CRAB_PATH}"/></svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${COG}</svg>`
+
 const MODS: readonly Mod[] = [
   { name: 'cache-clock', title: 'Cache Clock', what: 'Counts down until the cache goes cold', hide: true, ask: false, tip: '/cacheclock to show or hide' },
   { name: 'handoff', title: 'Handoff (Refresh)', what: 'Moves a long chat to a fresh one', hide: true, ask: true, tip: '/refresh to show it' },
@@ -590,11 +613,32 @@ export const register: Register = on => {
       // The desktop app draws proportional text, narrower than a cell per letter, so a cut by
       // letter count stops short; there the box's own truncate-end cuts at its real edge.
       const fit = (text: string) => (drawn ? text : cut(text, width))
+      const ai = AI[m.name]
+      // Ramzi's patch: after the name, a crab for a mod that spends AI tokens or a cog for one that is
+      // 100% deterministic, with what it costs on hover (the engine's hover reveal, theme colours).
+      const title =
+        drawn && ai ? (
+          <Box key={`title-${m.name}`} flexDirection="row" alignItems="center">
+            <Text bold dimColor={off} wrap="truncate-end">
+              {m.title}
+            </Text>
+            <Box key={`ai-${m.name}`} position="relative" flexShrink={0} marginLeft={1}>
+              <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} />
+              <Box position="absolute" top={1} left={0} width={Math.max(20, Math.min(width, 60))} display="none" hover={{ display: 'flex' }} backgroundColor="text" paddingX={1}>
+                <Text color="inverseText" wrap="wrap">
+                  {ai.tip}
+                </Text>
+              </Box>
+            </Box>
+          </Box>
+        ) : (
+          <Text bold dimColor={off} wrap="truncate-end">
+            {fit(ai ? `${m.title} ${ai.uses ? '✦ AI' : '⚙'}` : m.title)}
+          </Text>
+        )
       const about = (
         <Box flexDirection="column" width={width}>
-          <Text bold dimColor={off} wrap="truncate-end">
-            {fit(m.title)}
-          </Text>
+          {title}
           {m.what ? (
             <Text dimColor wrap="truncate-end">
               {fit(m.what)}

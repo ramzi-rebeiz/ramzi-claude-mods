@@ -459,6 +459,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.session.start({ source: 'startup', cwd: '/work', surface, isInteractive: true } as never)
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
     expect(await v.find({ text: 'File Tree' }), 'listed as File Tree').toBeDefined()
+    // Ramzi's patch: File Tree spends a few AI tokens (its selection note), so it carries the crab.
+    if (surface === 'desktop') {
+      expect(await v.find({ key: 'ai-file-tree' }), 'a token mark after the name').toBeDefined()
+      expect((await v.findAll({ type: 'Svg' })).some(x => String(x.props.alt) === 'uses AI tokens'), 'the crab').toBe(true)
+    } else expect(await v.find({ text: /File Tree ✦ AI/ }), 'the token mark in words').toBeDefined()
     expect(await v.find({ key: 'show-file-tree' }), 'it has an eye').toBeDefined()
     expect(await v.find({ key: 'toggle-file-tree' }), 'and its Claude Code switch').toBeDefined()
 
