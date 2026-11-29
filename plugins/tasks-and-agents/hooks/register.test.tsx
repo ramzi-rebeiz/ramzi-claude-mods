@@ -117,6 +117,11 @@ const steps4 = (done: number, live: boolean) =>
 const props = (bodyColumns = 60) =>
   ({ title: 'Helpers', isFocused: false, bodyColumns, placement: 'dock', scroll: {}, view: {} }) as never
 
+// The card's text column in an expanded card of a 60-column pane: the pane's width, less the
+// card's 4 columns and the pet's 10 (8 when compact); the desktop bar is 6.5 px a column.
+const CW = 60 - 4 - 10
+const BAR_PX = Math.max(60, Math.floor(CW * 6.5))
+
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`two helpers get live cards, then both are done (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { agents, statuses, opened, clock } = rig(on, {})
@@ -143,12 +148,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await v.press({ key: 'density' })
     expect(await v.find({ text: /Read the research notes/ }), 'first description').toBeDefined()
     expect(await v.find({ text: /Find invoice threads/ }), 'second description').toBeDefined()
-    expect(await v.find({ text: /Step 1 · Reading research\.md/ }), 'Read in words').toBeDefined()
+    expect(await v.find({ text: /^Reading research\.md$/ }), 'the live call leads the numbers line').toBeDefined()
     expect(await v.find({ text: /Gmail: search threads/ }), 'Gmail connector in words').toBeDefined()
-    expect(await v.find({ type: 'Text', text: /^Running · 2\s*$/ }), 'Running heading with its count').toBeDefined()
-    const runHead = await v.find({ key: 'head-running' })
-    expect(runHead?.props.backgroundColor, 'Running sits in a green box').toBe('#16a34a')
-    expect(await v.find({ text: /Explore · Haiku/ }), 'type and model').toBeDefined()
+    expect((await v.find({ key: 'group-running' }))?.text ?? '', 'Running heading with its count').toBe('▾ Running · 2')
+    expect((await v.find({ key: 'group-running' }))?.props.backgroundColor, 'a quiet button, not a filled bar').toBeUndefined()
+    expect(await v.find({ text: /Haiku.*Explore/ }), 'model, then the type when expanded').toBeDefined()
     expect(await v.find({ text: /^Time$/ }), 'time tile').toBeDefined()
     expect(await v.find({ type: 'Text', text: /^Total chat cost$/ }), 'Total chat cost label').toBeDefined()
     expect(await v.find({ text: /\$0\.42/ }), 'chat cost from the engine').toBeDefined()
@@ -158,17 +162,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const usage = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 30000, cache_creation_input_tokens: 2000, model: 'claude-opus-5-5' }
     await $.turn.complete({ answer: 'Found it.', agentId: 'agent-a1', reason: 'answer', durationMs: 4000, isAborted: false, turnId: 't1', usage } as never)
     await clock.settle()
-    expect(await v.find({ type: 'Text', text: /^Finished · 1\s*$/ }), 'Finished heading with its count').toBeDefined()
-    expect((await v.find({ key: 'head-finished' }))?.props.backgroundColor, 'Finished sits in a yellow box').toBe('#eab308')
+    expect((await v.find({ key: 'group-finished' }))?.text ?? '', 'Finished heading with its count').toBe('▾ Finished · 1')
     expect(await v.find({ text: /^Subagent tokens$/ }), 'subagent tokens tile from usage').toBeDefined()
-    expect(await v.find({ text: /34k tokens/ }), 'card tokens').toBeDefined()
+    expect(await v.find({ text: /ctx \d+% · 34k · ≈\$[\d.]+ · \d+:\d\d/ }), 'card numbers: context, tokens, cost, time').toBeDefined()
+    expect(await v.find({ text: /^Done · 1 step$/ }), 'a finished card says how it ended').toBeDefined()
     expect(statuses[statuses.length - 1], 'still no footer status').toBeUndefined()
 
     // The 2 s poll sees the second helper finish from $.agent.list().
     agents[1]!.status = 'completed'
     await clock.advance(2_100)
-    expect(await v.find({ type: 'Text', text: /^Finished · 2\s*$/ }), 'both finished from the poll').toBeDefined()
-    expect(await v.find({ key: 'head-running' }), 'running group gone').toBeUndefined()
+    expect((await v.find({ key: 'group-finished' }))?.text ?? '', 'both finished from the poll').toBe('▾ Finished · 2')
+    expect(await v.find({ key: 'group-running' }), 'running group gone').toBeUndefined()
     expect(statuses[statuses.length - 1], 'status cleared').toBeUndefined()
   })
 
@@ -197,13 +201,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const a = String(pets[0]!.props.source)
     const b = String(pets[1]!.props.source)
     expect(a.startsWith('<svg'), 'an svg document').toBe(true)
-    expect(a.includes('#dc2626'), 'first helper is red').toBe(true)
-    expect(b.includes('#ea580c'), 'second helper is orange').toBe(true)
+    expect(a.includes('#d97757') && b.includes('#d97757'), 'every crab body is Claude orange').toBe(true)
     expect(a.includes('#2b1d16') && b.includes('#2b1d16'), 'same eyes and outline').toBe(true)
     expect(a.length < 131072, 'under the Svg limit').toBe(true)
-    expect(String(pets[0]!.props.alt), 'alt names the colour and hat').toBe('Claude crab, red, in a hard hat')
-    expect(String(pets[1]!.props.alt), 'each colour has its own hat').toBe('Claude crab, orange, in a wizard hat')
-    expect(a.includes('#facc15'), 'the red crab draws its hard hat').toBe(true)
+    expect(String(pets[0]!.props.alt), 'alt names the costume and prop').toBe('Claude crab, the chef, holding a frying pan with an egg')
+    expect(String(pets[1]!.props.alt), 'each helper has its own costume').toBe('Claude crab, the wizard, holding a magic wand')
+    expect(a.includes('#4b5563'), 'the chef draws its frying pan').toBe(true)
+    expect(b.includes('#7c3aed'), 'the wizard draws its hat').toBe(true)
     expect(Number(pets[0]!.props.width) >= 48, 'a bigger pet').toBe(true)
 
     // Ramzi's patch: a running pet on the desktop holds its four frames and steps through them in
@@ -214,13 +218,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(a, 'pose loop closes on its first pose').toMatch(/@keyframes hd[0-9a-z]+-k0\{0\.00%\{opacity:1\}[^}]*\}(?:[^}]*\})*?100%\{opacity:1\}\}/)
     expect(a, 'phase-locked start').toMatch(/step-end -[0-9]+\.[0-9]{2}s infinite/)
     // Ramzi's patch: a working pet also walks back and forth across its lane.
-    expect(a, 'walks across its lane and back, ending where it starts').toMatch(/@keyframes hd[0-9a-z]+-wk\{0%,100%\{transform:translateX\(0\)\}50%\{transform:translateX\(8px\)\}\}/)
+    expect(a, 'walks across its lane and back, ending where it starts').toMatch(/@keyframes hd[0-9a-z]+-wk\{0%,100%\{transform:translateX\(0\)\}50%\{transform:translateX\(4px\)\}\}/)
     expect(a, 'no reliance on alternate').not.toMatch(/alternate/)
 
     // Finished: it stands still.
     await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
     await clock.settle()
-    const still = async () => String((await v.findAll({ type: 'Svg' })).find(p => String(p.props.alt).endsWith('red'))?.props.source)
+    const still = async () => String((await v.findAll({ type: 'Svg' })).find(p => String(p.props.alt).includes('the chef'))?.props.source)
     const first = await still()
     expect(first, 'a finished pet does not walk').not.toMatch(/translateX/)
     await clock.advance(600)
@@ -240,9 +244,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const colours = async () =>
       surface === 'terminal'
         ? (await v.findAll({ type: 'Text', text: /^ (▟█▙|▜█▛)$/ })).map(t => String(t.props.color))
-        : (await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab')).map(p => String(p.props.alt).replace('Claude crab, ', '').split(',')[0]!)
+        : (await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab')).map(p => /the ([^,]+),/.exec(String(p.props.alt))![1]!)
     const got = await colours()
     expect(new Set(got).size, 'two different colours').toBe(2)
+    if (surface === 'desktop') expect(got, 'first chef, second wizard').toEqual(['chef', 'wizard'])
 
     // One finishes, a third starts: it takes the next colour in order, never the running one's.
     await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
@@ -251,7 +256,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const all = await colours()
     expect(all, 'three pets').toHaveLength(3)
     expect(new Set(all).size, 'three different colours').toBe(3)
-    if (surface === 'desktop') expect(all, 'third is yellow').toContain('yellow')
+    if (surface === 'desktop') expect(all, 'third is the builder').toContain('builder')
   })
 
   test(`connector steps are named from the server or the tool names, never a raw id (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -313,9 +318,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props(70) })
     await v.press({ key: 'density' })
-    expect(await v.find({ text: /Step 6 · Writing research\.md/ }), 'live line').toBeDefined()
+    expect(await v.find({ text: /^Writing research\.md$/ }), 'live call on the lead line').toBeDefined()
     expect(await v.find({ text: /Opening docs\.example\.com/ }), 'last steps under the live line').toBeDefined()
-    expect(await v.find({ text: /pre-outline\.md/ }), 'collapsed hides older steps').toBeUndefined()
+    // Collapsed hides older steps; on the desktop only the hidden hover tooltip over the bar lists them.
+    const older = await v.findAll({ type: 'Text', text: /pre-outline\.md/ })
+    if (surface === 'desktop') expect(older.map(t => t.text), 'only the tooltip row names it').toEqual([expect.stringMatching(/^· pre-outline\.md/)])
+    else expect(older, 'collapsed hides older steps').toHaveLength(0)
     expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'toggle').toContain('All 6 steps')
 
     await v.press({ key: 'steps-agent-a1' })
@@ -331,6 +339,46 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     await v.press({ key: 'steps-agent-a1' })
     expect(await v.find({ text: /^File read$/ }), 'closed again').toBeUndefined()
+  })
+
+  // A subagent's model request, with the usage the engine reports for it: the bottom of the chain.
+  test(`a subagent's card shows cost and context once usage arrives; a Fable model is marked (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    const usage = { input_tokens: 2000, output_tokens: 1000, cache_read_input_tokens: 60000, cache_creation_input_tokens: 7000, model: 'claude-fable-5-1' }
+    on('turn.step', async function* () {
+      return { turnId: 't1', index: 0, answer: '', toolUses: [], usage } as never
+    })
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Review the engine', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /ctx|≈\$/ }), 'before any usage: the time alone').toBeUndefined()
+    expect(await v.find({ text: /^\d+:\d\d$/ }), 'just the time').toBeDefined()
+
+    const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-fable-5-1', effort: 'high', messageCount: 3, agentId: 'agent-a1' } as never)
+    for await (const chunk of stream) void chunk
+    await clock.settle()
+    const nums = await v.find({ type: 'Text', text: /ctx/ })
+    expect(nums?.text ?? '', 'context, tokens, estimated cost and time').toMatch(/^ctx \d+% · 70k · ≈\$\d+\.\d+ · \d+:\d\d$/)
+    expect(await v.find({ type: 'Text', text: /^✦ Fable/ }), 'a Fable model is drawn with its star').toBeDefined()
+  })
+
+  test(`the Subagent tokens tile shows the Fable share (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    const usage = { input_tokens: 2000, output_tokens: 1000, cache_read_input_tokens: 60000, cache_creation_input_tokens: 7000, model: 'claude-fable-5-1' }
+    on('turn.step', async function* () {
+      return { turnId: 't1', index: 0, answer: '', toolUses: [], usage } as never
+    })
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Review the engine', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /^Subagent tokens$/ }), 'no tile before usage').toBeUndefined()
+    const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-fable-5-1', messageCount: 3, agentId: 'agent-a1' } as never)
+    for await (const chunk of stream) void chunk
+    await clock.settle()
+    expect(await v.find({ text: /^Subagent tokens$/ }), 'the tile').toBeDefined()
+    expect(await v.find({ type: 'Text', text: /^✦ Fable 70k \/ 70k$/ }), 'Fable share of the total').toBeDefined()
   })
 
   test(`switches.json false: the pane draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -397,7 +445,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     if (surface === 'desktop') {
       const done = (await v.findAll({ type: 'Svg' })).find(b => b.props.alt === 'Done')
-      expect(String(done?.props.source), 'done is a full bar').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="312"/)
+      expect(String(done?.props.source), 'done is a full bar').toMatch(new RegExp(`clipPath id="hd[0-9a-z]+-f"><rect width="${BAR_PX}"`))
     } else {
       expect(await barText(v), 'done is a full bar').toMatch(/^█{20,}$/)
     }
@@ -422,19 +470,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     // Ramzi's patch: this measures the full card, so it expands the cards first.
     await v.press({ key: 'density' })
-    expect(await v.find({ text: /Step 2 of 4 · Draft the page/ }), 'step n of m and the step under way').toBeDefined()
+    expect(await v.find({ text: /^1\/4 · Draft the page$/ }), 'n/n and the step under way').toBeDefined()
     expect(planFile(files), 'the main chat has no plan from it').toBeUndefined()
-    // 312 px wide (48 columns): 1 of 4 fills 78 px, the step under way glows to 156.
+    // The bar is as wide as the card's text column: 1 of 4 fills a quarter, the step under way glows to a half.
     const bar = async () => (await v.findAll({ type: 'Svg' })).find(b => String(b.props.alt).startsWith('Working'))
     if (surface === 'desktop') {
       expect((await bar())?.props.alt, 'alt').toBe('Working: 1 of 4 steps done')
       const src = String((await bar())?.props.source)
-      expect(src, 'fills a quarter').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="78"/)
-      expect(src, 'the step under way glows').toMatch(/class="hd[0-9a-z]+-lv" x="78" width="78"/)
+      const q = Math.round(BAR_PX / 4)
+      expect(src, 'fills a quarter').toMatch(new RegExp(`clipPath id="hd[0-9a-z]+-f"><rect width="${q}"`))
+      expect(src, 'the step under way glows').toMatch(new RegExp(`class="hd[0-9a-z]+-lv" x="${q}" width="${Math.round(BAR_PX / 2) - q}"`))
     } else {
       const t = await barText(v)
-      expect(t.match(/█/g)?.length, 'a quarter of 48 cells').toBe(12)
-      expect(t.match(/▓/g)?.length, 'the step under way').toBe(12)
+      expect(t.match(/█/g)?.length, 'a quarter of the cells').toBe(Math.round(CW / 4))
+      expect(t.match(/▓/g)?.length, 'the step under way').toBe(Math.round(CW / 2) - Math.round(CW / 4))
     }
 
     const items = [
@@ -447,12 +496,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u2', advance: true, agentId: 'agent-a1' })
     await clock.settle()
-    expect(await v.find({ text: /Step 4 of 4 · Report back/ }), 'advance moves it on').toBeDefined()
+    expect(await v.find({ text: /^3\/4 · Report back$/ }), 'advance moves it on').toBeDefined()
     if (surface === 'desktop') {
       expect((await bar())?.props.alt, 'three of four').toBe('Working: 3 of 4 steps done')
-      expect(String((await bar())?.props.source), 'fills three quarters').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="234"/)
+      expect(String((await bar())?.props.source), 'fills three quarters').toMatch(new RegExp(`clipPath id="hd[0-9a-z]+-f"><rect width="${Math.round((BAR_PX * 3) / 4)}"`))
     } else {
-      expect((await barText(v)).match(/█/g)?.length, 'three quarters').toBe(36)
+      expect((await barText(v)).match(/█/g)?.length, 'three quarters').toBe(Math.round((CW * 3) / 4))
     }
     const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps() })
     expect(await band.find({ key: 'plan-band' }), 'no band from a subagent').toBeUndefined()
@@ -474,15 +523,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     // Ramzi's patch: this measures the full card, so it expands the cards first.
     await v.press({ key: 'density' })
-    expect(await v.find({ text: /Step 3 of 5 · Writing the hero/ }), 'step and note').toBeDefined()
+    expect(await v.find({ text: /^2\/5 · Writing the hero$/ }), 'n/n and the note').toBeDefined()
     expect(await v.find({ key: 'steps-agent-a1' }), 'a report is not a step in its list').toBeUndefined()
     if (surface === 'desktop') {
       const bar = (await v.findAll({ type: 'Svg' })).find(b => String(b.props.alt).startsWith('Working'))
       expect(bar?.props.alt, 'alt').toBe('Working: 2 of 5 steps done')
-      // 2 of 5 of 312 px.
-      expect(String(bar?.props.source), 'fills two fifths').toMatch(/clipPath id="hd[0-9a-z]+-f"><rect width="125"/)
+      // 2 of 5 of the bar.
+      expect(String(bar?.props.source), 'fills two fifths').toMatch(new RegExp(`clipPath id="hd[0-9a-z]+-f"><rect width="${Math.round((BAR_PX * 2) / 5)}"`))
     } else {
-      expect((await barText(v)).match(/█/g)?.length, 'two fifths of 48').toBe(19)
+      expect((await barText(v)).match(/█/g)?.length, 'two fifths of the cells').toBe(Math.round((CW * 2) / 5))
     }
     const main = await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st2', done: 1, total: 2 })
     expect(String(main.result), 'the main chat is told it is for subagents').toContain('Only subagents')
@@ -511,7 +560,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ key: 'hide' }), 'no Hide button').toBeUndefined()
     expect((await v.find({ key: 'density' }))?.text ?? '', 'compact by default').toContain('Expand')
     expect(await v.find({ text: /Build the landing page/ }), 'compact keeps what it does').toBeDefined()
-    expect(await v.find({ text: /Step 3 · Reading c\.md/ }), 'compact keeps the live line').toBeDefined()
+    expect(await v.find({ text: /^Reading c\.md$/ }), 'compact keeps the live call on the lead line').toBeDefined()
     expect(await v.find({ key: 'steps-agent-a1' }), 'compact has no step list toggle').toBeUndefined()
     expect(await v.find({ text: /Reading b\.md/ }), 'compact has no recent steps').toBeUndefined()
     expect(await v.find({ text: /general-purpose/ }), 'compact has no subagent type').toBeUndefined()
@@ -793,7 +842,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ type: 'Text', text: /^Run the checks$/ }), 'still listed after a dismiss').toBeDefined()
   })
 
-  test(`Hide in chat writes the switches key and the band draws nothing, the pane still does (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`the eye-and-chat button writes the switches key and the band draws nothing, the pane still does (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const { clock } = rig(on, files)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -803,15 +852,29 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps(80) })
     const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     expect(await band.find({ key: 'plan-band' }), 'band drawn').toBeDefined()
-    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'button label').toContain('Hide in chat')
+    // The desktop draws an eye picture and " chat" under a click layer; the terminal a button.
+    const eye = async () =>
+      surface === 'desktop'
+        ? String((await pane.findAll({ type: 'Svg' })).find(p => String(p.props.alt).endsWith('in chat') || String(p.props.alt).endsWith('from chat'))?.props.alt)
+        : ((await pane.find({ key: 'band-toggle' }))?.text ?? '')
+    const flip = async () => {
+      if (surface === 'desktop') await pane.post({ press: true }, { in: 'band-toggle' })
+      else await pane.press({ key: 'band-toggle' })
+    }
+    if (surface === 'desktop') {
+      expect((await pane.find({ key: 'band-toggle-box' }))?.props.position, 'a Box holds the eye and the word').toBe('relative')
+      expect(await pane.find({ type: 'Text', text: /^ chat$/ }), 'the word chat beside the eye').toBeDefined()
+      expect(await pane.find({ key: 'band-toggle' }), 'the click layer').toBeDefined()
+    }
+    expect(await eye(), 'shown: open eye / ◉ chat').toBe(surface === 'desktop' ? 'bar shown in chat' : '◉ chat')
 
-    await pane.press({ key: 'band-toggle' })
+    await flip()
     const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''
     expect(JSON.parse(files[sw] ?? '{}'), 'the key, beside the switchboard ones').toEqual({ 'tasks-and-agents:band': false })
     expect(await band.find({ key: 'plan-band' }), 'band hidden').toBeUndefined()
     expect(await band.find({ text: /Tasks|Now:/ }), 'nothing of its own above the prompt').toBeUndefined()
     expect(await pane.find({ type: 'Text', text: /^Draft the outline$/ }), 'the pane still lists the steps').toBeDefined()
-    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'label flips').toContain('Show in chat')
+    expect(await eye(), 'the eye flips: crossed out / ◌ chat').toBe(surface === 'desktop' ? 'bar hidden from chat' : '◌ chat')
     // The switchboard's eye is a different thing: no "hidden" is written.
     expect(files[sw] ?? '', 'hidden untouched').not.toContain('tasks-and-agents:hidden')
 
@@ -823,7 +886,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.advance(3_100)
     expect(await band.find({ key: 'plan-band' }), 'hidden again from the file').toBeUndefined()
 
-    await pane.press({ key: 'band-toggle' })
+    await flip()
     expect(JSON.parse(files[sw] ?? '{}'), 'Show deletes the key, keeps the others').toEqual({ 'cache-clock': false })
     expect(await band.find({ key: 'plan-band' }), 'band back').toBeDefined()
   })
@@ -964,4 +1027,33 @@ test('the band SVG holds no sparkle rects, the pane bar and a card bar do', { ti
   const svgs = (await pane.findAll({ type: 'Svg' })).map(s => ({ alt: String(s.props.alt), src: String(s.props.source) }))
   expect(svgs.find(s => s.alt.includes('Tasks 3/4'))?.src ?? '', 'the pane bar sparkles').toMatch(sparkle)
   expect(svgs.find(s => s.alt.startsWith('Working'))?.src ?? '', 'the card bar sparkles').toMatch(sparkle)
+})
+
+// Ramzi's patch: on the desktop the bar's Box holds a hidden tooltip, shown on hover, that lists the
+// subagent's own task list.
+test('on the desktop, hovering a card bar lists the subagent task list in a hidden tooltip', { timeoutMs: 30000 }, async ($, on) => {
+  const { clock } = rig(on, {})
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+  await clock.settle()
+  const todos = [
+    { content: 'Read the brief', status: 'completed', activeForm: 'Reading' },
+    { content: 'Draft the page', status: 'in_progress', activeForm: 'Drafting' },
+    { content: 'Check links', status: 'pending', activeForm: 'Checking' },
+  ]
+  await callTool({ tool: 'TodoWrite', tool_use_id: 't1', todos, agentId: 'agent-a1' })
+  await clock.settle()
+  const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props() })
+  const bar = await v.find({ key: 'bar-agent-a1' })
+  expect(bar, 'the keyed bar Box').toBeDefined()
+  expect(bar?.props.position, 'tooltip sits over the bar').toBe('relative')
+  const tips = (await v.findAll({ type: 'Box' })).filter(b => b.props.display === 'none')
+  expect(tips, 'one hidden tooltip').toHaveLength(1)
+  // The kit's found nodes do not carry a Box's `hover` prop, so the reveal itself is not asserted here.
+  const text = tips[0]!.text ?? ''
+  expect(text, 'headed with the count').toContain('Steps · 1/3')
+  expect(text, 'a done step').toContain('✓ Read the brief')
+  expect(text, 'the step under way').toContain('● Draft the page')
+  expect(text, 'a pending step').toContain('○ Check links')
 })

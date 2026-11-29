@@ -2,6 +2,7 @@ import type { Elements, EngineInterface, Register } from 'claude-code'
 import { claudeDirOf, endPane, findPaths, markPane, mkdirs, servePane, startPane } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
+import { type Usage, usageTotal, costOf, contextOf, ctxPercent, isFable, fmtTokens, fmtCost } from './usage'
 import { connectorName, splitTool } from './connectors'
 
 const NAME = 'tasks-and-agents'
@@ -33,19 +34,19 @@ const SWITCH_MS = 3000
 const HISTORY = 3
 const MAX_STEPS = 200
 const TAG_W = 11
-// Columns the pet takes beside a card; the Svg is 48 by 36 CSS pixels.
-const PET_W = 8
-const PET_PX_W = 48
-const PET_PX_H = 36
-// Ramzi's patch: a compact card (the default) is three lines tall, so its pet is smaller.
-const PET_W_C = 6
-const PET_PX_W_C = 37
+// Columns the pet takes beside a card, and its picture's size in CSS pixels.
+const PET_W = 10
+const PET_PX_W = 64
+const PET_PX_H = 34
+// Ramzi's patch: a compact card (the default) is four lines tall, so its pet is smaller.
+const PET_W_C = 8
+const PET_PX_W_C = 52
 const PET_PX_H_C = 27
 // Ramzi's patch: the pet's picture is wider than the crab, so a working one can walk across it,
-// and taller, so its hat fits above it: the grid runs from y -5 (hat tops) to 14 (feet).
-const LANE = 26
-const WALK = LANE - 18
-const PET_VIEW = `0 -5 ${LANE} 19`
+// and wider still for what it holds (a palette in its left claw, a fishing rod in its right),
+// and taller for its hat: the grid runs from x -4 to 32 and from y -5 (hat tops) to 14 (feet).
+const WALK = 4
+const PET_VIEW = '-4 -5 36 19'
 // One walk across the lane and back, in seconds: one loop that ends where it starts.
 const WALK_S = 4.8
 // A running pet changes frame every second tick: about every 600 ms.
@@ -54,8 +55,17 @@ const FRAME_TICKS = 2
 const ACCENT = '#d97757'
 const GOOD = '#16a34a'
 const BAD = '#dc2626'
-const WARN = '#eab308'
-const INK = '#1c1917'
+// Ramzi's patch: a Fable model's name, and its share of the tokens, in their own colour.
+const FABLE = '#a78bfa'
+// Ramzi's patch: tooltips in the theme's text colour with its inverse on top, so they read in light and dark mode.
+const TIP_BG = 'text'
+const TIP_INK = 'inverseText'
+// Ramzi's patch: the thin rule under each card, a translucent grey that reads on light and dark.
+const EYE_ON = '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
+const EYE_OFF = '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>'
+const eyeSvg = (open: boolean) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? EYE_ON : EYE_OFF}</svg>`
+const RULE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="9"><rect y="4" width="4000" height="1" fill="#80808040"/></svg>'
 // The task bar is a purple gradient, light at the start and deep at the head (after Johnny's Savvy Progress).
 const P_LIGHT = '#c4b5fd'
 const P_MID = '#8b5cf6'
@@ -75,22 +85,10 @@ const KIND_COLOR: Record<StepKind, string> = {
   Tool: '#78716c',
 }
 
-// ---------- Pets: a pixel Claude crab, one body colour per helper ----------
+// ---------- Pets: a pixel Claude crab in a costume, one costume per helper ----------
 
 type Px = [x: number, y: number]
 
-// Eight body colours that are easy to tell apart and read on light and dark.
-const HUES: { name: string; color: string }[] = [
-  { name: 'red', color: '#dc2626' },
-  { name: 'orange', color: '#ea580c' },
-  { name: 'yellow', color: '#eab308' },
-  { name: 'green', color: '#16a34a' },
-  { name: 'teal', color: '#0d9488' },
-  { name: 'blue', color: '#2563eb' },
-  { name: 'purple', color: '#9333ea' },
-  { name: 'pink', color: '#db2777' },
-]
-const hueOf = (hue: number) => HUES[((hue % HUES.length) + HUES.length) % HUES.length]!
 
 // Eyes and outline are the same on every pet.
 const EYE = '#2b1d16'
@@ -123,62 +121,158 @@ function crab(frame: number): { body: Px[]; eyes: Px[]; dy: number } {
   return { body: body.map(move), eyes: eyes.map(move), dy }
 }
 
-// Ramzi's patch: every crab wears a hat, one per body colour, so a helper is told apart by its
-// hat as well as its colour. Pixels are on the crab's grid, above its head (row 1 is its top).
-type HatPx = [x: number, y: number, color: string]
-const row = (y: number, from: number, to: number, c: string): HatPx[] => span(y, from, to).map(([x]) => [x, y, c] as HatPx)
-const HATS: { name: string; px: HatPx[] }[] = [
-  // red: a yellow hard hat with a darker brim
-  { name: 'a hard hat', px: [...row(-2, 6, 9, '#facc15'), ...row(-1, 5, 10, '#facc15'), ...row(0, 3, 12, '#ca8a04')] },
-  // orange: a purple wizard hat with a yellow star
+// Ramzi's patch: every crab is Claude's orange, in one of twelve costumes: a hat (or helmet,
+// headphones, crown) and something goofy in its claw. A helper is told apart by its costume, and
+// its card's bar and border take the costume's colour. Pixels are on the crab's grid: its body is
+// x 3 to 12 and y 1 to 7, its claws x 1 to 2 and 13 to 14 at y 4 and 5, so a hat sits at y 0 and
+// above and a prop starts at x 15. `loose` pixels (steam, notes, a string) get no outline.
+type CostumePx = [x: number, y: number, color: string]
+const row = (y: number, from: number, to: number, c: string): CostumePx[] => span(y, from, to).map(([x]) => [x, y, c] as CostumePx)
+const CLAY = '#d97757'
+type Costume = { name: string; prop: string; color: string; hat: CostumePx[]; item: CostumePx[]; loose?: CostumePx[] }
+const W_ = '#f8fafc'
+const PAN = '#4b5563'
+const WOOD = '#7c4a1e'
+const GOLD = '#fde047'
+const STEAM = '#cbd5e1'
+const K_ = '#1f2937'
+const COSTUMES: Costume[] = [
   {
-    name: 'a wizard hat',
-    px: [...row(-4, 8, 8, '#7c3aed'), ...row(-3, 7, 8, '#7c3aed'), [6, -2, '#7c3aed'], [7, -2, '#fde047'], ...row(-2, 8, 9, '#7c3aed'), ...row(-1, 5, 10, '#7c3aed'), ...row(0, 3, 12, '#6d28d9')],
+    name: 'chef',
+    prop: 'a frying pan with an egg',
+    color: '#f59e0b',
+    hat: [...row(-4, 5, 6, W_), ...row(-4, 9, 10, W_), ...row(-3, 4, 11, W_), ...row(-2, 4, 11, W_), ...row(-1, 5, 10, '#e2e8f0'), ...row(0, 5, 10, W_)],
+    item: [...row(2, 16, 19, PAN), [15, 3, PAN], [16, 3, '#ffffff'], [17, 3, '#fbbf24'], [18, 3, '#ffffff'], [19, 3, '#ffffff'], [20, 3, PAN], ...row(4, 15, 19, PAN)],
   },
-  // yellow: headphones, a dark band over the head and red cups at the sides
-  { name: 'headphones', px: [...row(-1, 4, 11, '#9ca3af'), [3, 0, '#9ca3af'], [12, 0, '#9ca3af'], ...row(1, 1, 2, '#ef4444'), ...row(2, 1, 2, '#ef4444'), ...row(1, 13, 14, '#ef4444'), ...row(2, 13, 14, '#ef4444')] },
-  // green: a grey top hat with a red band; grey, not black, so it reads on the dark pane
-  { name: 'a top hat', px: [...row(-4, 5, 10, '#4b5563'), ...row(-3, 5, 10, '#4b5563'), ...row(-2, 5, 10, '#4b5563'), ...row(-1, 5, 10, '#dc2626'), ...row(0, 3, 12, '#6b7280')] },
-  // teal: a white chef's hat
-  { name: "a chef's hat", px: [...row(-4, 5, 6, '#f8fafc'), ...row(-4, 9, 10, '#f8fafc'), ...row(-3, 4, 11, '#f8fafc'), ...row(-2, 4, 11, '#f8fafc'), ...row(-1, 5, 10, '#e2e8f0'), ...row(0, 5, 10, '#f8fafc')] },
-  // blue: a striped party hat with a white pom-pom
-  { name: 'a party hat', px: [...row(-4, 7, 8, '#ffffff'), ...row(-3, 7, 8, '#ec4899'), ...row(-2, 6, 9, '#fde047'), ...row(-1, 6, 9, '#ec4899'), ...row(0, 5, 10, '#fde047')] },
-  // purple: a gold crown with red gems
-  { name: 'a crown', px: [[4, -2, '#f59e0b'], ...row(-2, 7, 8, '#f59e0b'), [11, -2, '#f59e0b'], ...row(-1, 4, 11, '#f59e0b'), ...row(0, 4, 11, '#f59e0b'), [6, 0, '#dc2626'], [9, 0, '#dc2626']] },
-  // pink: a blue beanie with a red and yellow propeller
-  { name: 'a propeller beanie', px: [...row(-3, 4, 6, '#ef4444'), ...row(-3, 7, 8, '#374151'), ...row(-3, 9, 11, '#facc15'), ...row(-2, 7, 8, '#374151'), ...row(-1, 5, 10, '#2563eb'), ...row(0, 4, 11, '#2563eb')] },
+  {
+    name: 'wizard',
+    prop: 'a magic wand',
+    color: '#8b5cf6',
+    hat: [...row(-4, 8, 8, '#7c3aed'), ...row(-3, 7, 8, '#7c3aed'), [6, -2, '#7c3aed'], [7, -2, GOLD], ...row(-2, 8, 9, '#7c3aed'), ...row(-1, 5, 10, '#7c3aed'), ...row(0, 3, 12, '#6d28d9')],
+    item: [[15, 4, WOOD], [16, 3, WOOD], [17, 2, WOOD], [18, 0, GOLD], [17, 1, GOLD], [18, 1, '#ffffff'], [19, 1, GOLD], [18, 2, GOLD]],
+    loose: [[20, -1, GOLD], [16, -1, '#c4b5fd'], [21, 2, '#c4b5fd']],
+  },
+  {
+    name: 'builder',
+    prop: 'a mug of coffee',
+    color: '#eab308',
+    hat: [...row(-2, 6, 9, '#facc15'), ...row(-1, 5, 10, '#facc15'), ...row(0, 3, 12, '#ca8a04')],
+    item: [[15, 2, W_], [16, 2, '#92400e'], [17, 2, W_], ...row(3, 15, 17, W_), [18, 3, W_], ...row(4, 15, 17, W_)],
+    loose: [[16, 0, STEAM], [17, -1, STEAM], [16, -2, STEAM]],
+  },
+  {
+    name: 'pirate',
+    prop: 'a parrot',
+    color: '#22c55e',
+    // A tricorn with a skull, and a patch over the left eye.
+    hat: [[4, -2, K_], [5, -2, K_], [10, -2, K_], [11, -2, K_], ...row(-1, 4, 6, K_), ...row(-1, 7, 8, W_), ...row(-1, 9, 11, K_), ...row(0, 3, 12, K_), ...row(2, 3, 7, K_), [4, 3, K_], [6, 3, K_], [4, 4, K_], [6, 4, K_]],
+    item: [[16, 0, '#ef4444'], [17, 0, '#ef4444'], [16, 1, '#22c55e'], [17, 1, '#111827'], [18, 1, '#facc15'], ...row(2, 15, 17, '#22c55e'), [16, 3, '#16a34a'], [15, 3, '#3b82f6'], [15, 4, '#3b82f6']],
+  },
+  {
+    name: 'party animal',
+    prop: 'a balloon',
+    color: '#ec4899',
+    hat: [...row(-4, 7, 8, '#ffffff'), ...row(-3, 7, 8, '#ec4899'), ...row(-2, 6, 9, GOLD), ...row(-1, 6, 9, '#ec4899'), ...row(0, 5, 10, GOLD)],
+    item: [[17, -4, '#3b82f6'], [16, -3, '#93c5fd'], [17, -3, '#3b82f6'], [18, -3, '#3b82f6'], ...row(-2, 16, 18, '#3b82f6'), [17, -1, '#3b82f6']],
+    loose: [[17, 0, '#9ca3af'], [16, 1, '#9ca3af'], [16, 2, '#9ca3af'], [15, 3, '#9ca3af']],
+  },
+  {
+    name: 'royal',
+    prop: 'a sceptre',
+    color: '#d946ef',
+    hat: [[4, -2, GOLD], ...row(-2, 7, 8, GOLD), [11, -2, GOLD], ...row(-1, 4, 11, GOLD), ...row(0, 4, 11, '#eab308'), [6, 0, '#dc2626'], [9, 0, '#2563eb']],
+    item: [[15, 4, '#ca8a04'], [16, 3, '#ca8a04'], [17, 2, '#ca8a04'], ...row(1, 18, 19, '#d946ef'), ...row(0, 18, 19, '#d946ef'), [18, -1, GOLD]],
+  },
+  {
+    name: 'propeller kid',
+    prop: 'an ice cream cone',
+    color: '#3b82f6',
+    hat: [...row(-3, 4, 6, '#ef4444'), ...row(-3, 7, 8, '#374151'), ...row(-3, 9, 11, '#facc15'), ...row(-2, 7, 8, '#374151'), ...row(-1, 5, 10, '#2563eb'), ...row(0, 4, 11, '#2563eb')],
+    item: [[17, 0, '#dc2626'], ...row(1, 15, 17, '#f9a8d4'), ...row(2, 15, 17, '#f9a8d4'), [15, 3, '#d4a373'], [16, 3, '#b07d4f'], [17, 3, '#d4a373'], [16, 4, '#d4a373']],
+  },
+  {
+    name: 'gentleman',
+    prop: 'a cup of tea',
+    color: '#64748b',
+    // A top hat and a curly moustache under the eyes.
+    hat: [...row(-4, 5, 10, '#4b5563'), ...row(-3, 5, 10, '#4b5563'), ...row(-2, 5, 10, '#4b5563'), ...row(-1, 5, 10, '#dc2626'), ...row(0, 3, 12, '#6b7280'), ...row(6, 6, 9, '#3f2a1d'), [5, 5, '#3f2a1d'], [10, 5, '#3f2a1d']],
+    item: [[16, 3, W_], [17, 3, '#a16207'], [18, 3, W_], [19, 3, W_], ...row(4, 16, 18, W_), ...row(5, 15, 19, '#e5e7eb')],
+    loose: [[17, 1, STEAM], [18, 0, STEAM]],
+  },
+  {
+    name: 'DJ',
+    prop: 'a microphone',
+    color: '#84cc16',
+    hat: [...row(-1, 4, 11, '#9ca3af'), [3, 0, '#9ca3af'], [12, 0, '#9ca3af'], ...row(1, 1, 2, '#ef4444'), ...row(2, 1, 2, '#ef4444'), ...row(1, 13, 14, '#ef4444'), ...row(2, 13, 14, '#ef4444')],
+    item: [[15, 4, '#374151'], [16, 3, '#374151'], ...row(2, 17, 18, '#d1d5db'), ...row(1, 17, 18, '#d1d5db')],
+    loose: [[19, -1, '#a78bfa'], [20, -1, '#a78bfa'], [20, -2, '#a78bfa'], [20, -3, '#a78bfa'], [21, -3, '#a78bfa']],
+  },
+  {
+    name: 'viking',
+    prop: 'a rubber duck',
+    color: '#f97316',
+    hat: [...row(-2, 7, 8, '#9ca3af'), ...row(-1, 5, 10, '#9ca3af'), ...row(0, 4, 11, '#6b7280'), [3, -1, '#fef3c7'], [2, -2, '#fef3c7'], [2, -3, '#fef3c7'], [12, -1, '#fef3c7'], [13, -2, '#fef3c7'], [13, -3, '#fef3c7']],
+    item: [[16, 1, '#facc15'], [17, 1, '#111827'], [18, 1, '#f97316'], ...row(2, 15, 18, '#facc15'), ...row(3, 15, 18, '#facc15')],
+    loose: [[19, -1, '#bae6fd'], [20, -2, '#bae6fd']],
+  },
+  {
+    name: 'painter',
+    prop: 'a brush and palette',
+    color: '#e11d48',
+    hat: [[6, -2, '#e11d48'], ...row(-1, 4, 10, '#e11d48'), ...row(0, 4, 11, '#be123c')],
+    item: [
+      [15, 4, '#a16207'], [16, 3, '#a16207'], [17, 2, '#a16207'], [18, 1, '#e5e7eb'], [19, 0, '#3b82f6'],
+      // The palette in the left claw, with dabs of paint.
+      [-3, 3, '#ef4444'], ...row(3, -2, -1, '#d6b48a'), [0, 3, '#d6b48a'], [-3, 4, '#d6b48a'], [-2, 4, '#d6b48a'], [-1, 4, '#3b82f6'], [0, 4, '#d6b48a'],
+      [-3, 5, '#d6b48a'], [-2, 5, '#22c55e'], ...row(5, -1, 0, '#d6b48a'), ...row(6, -2, -1, '#d6b48a'),
+    ],
+  },
+  {
+    name: 'angler',
+    prop: 'a fishing rod with a catch',
+    color: '#14b8a6',
+    hat: [[6, -2, '#a3a36a'], ...row(-1, 5, 10, '#a3a36a'), [10, -1, '#ef4444'], ...row(0, 3, 12, '#84843f')],
+    item: [[15, 4, WOOD], [16, 3, WOOD], [17, 2, WOOD], [18, 1, WOOD], [19, 0, WOOD], [20, -1, WOOD], [20, 3, '#111827'], [21, 3, '#38bdf8'], [22, 3, '#38bdf8'], ...row(4, 20, 22, '#38bdf8'), [23, 3, '#0ea5e9'], [23, 4, '#0ea5e9'], [24, 2, '#0ea5e9'], [24, 5, '#0ea5e9']],
+    loose: [[21, 0, STEAM], [21, 1, STEAM], [21, 2, STEAM]],
+  },
 ]
-const hatOf = (hue: number) => HATS[((hue % HATS.length) + HATS.length) % HATS.length]!
+// The colour list the desk hands out, in costume order (a helper's `hue` picks its costume).
+const HUES = COSTUMES.map(c => ({ name: c.name, color: c.color }))
+const costumeOf = (hue: number) => COSTUMES[((hue % COSTUMES.length) + COSTUMES.length) % COSTUMES.length]!
+const hueOf = (hue: number) => HUES[((hue % HUES.length) + HUES.length) % HUES.length]!
 
 const petCache = new Map<string, string>()
 const partsCache = new Map<string, string>()
 
-/** One frame's rects: outline, body, hat, eyes. The hat moves with the body when it hops. */
+/** One frame's rects: outline, body, costume, eyes, then loose bits. The costume moves with the body when it hops. */
 function petParts(hue: number, frame: number) {
   const key = `${hue % HUES.length}:${frame}`
   const hit = partsCache.get(key)
   if (hit) return hit
   const { body, eyes, dy } = crab(frame)
-  const hat = hatOf(hue).px.map(([x, y, c]) => [x, y + dy, c] as HatPx)
-  const fill = hueOf(hue).color
-  const has = new Set([...body, ...hat].map(([x, y]) => `${x},${y}`))
-  // A one-pixel outline round the body and hat, so every colour reads on light and dark.
+  const c = costumeOf(hue)
+  const move = (p: CostumePx[]) => p.map(([x, y, col]) => [x, y + dy, col] as CostumePx)
+  const worn = move([...c.hat, ...c.item])
+  const loose = move(c.loose ?? [])
+  const has = new Set([...body, ...worn].map(([x, y]) => `${x},${y}`))
+  // A one-pixel outline round the body and costume, so every colour reads on light and dark.
   const ring = new Set<string>()
-  for (const [x, y] of [...body, ...hat]) {
+  for (const [x, y] of [...body, ...worn]) {
     for (const [ax, ay] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as Px[]) {
       const k = `${ax},${ay}`
       if (!has.has(k)) ring.add(k)
     }
   }
-  const rect = (x: number, y: number, c: string) => `<rect x="${x + 1}" y="${y + 1}" width="1" height="1" fill="${c}"/>`
+  const rect = (x: number, y: number, col: string) => `<rect x="${x + 1}" y="${y + 1}" width="1" height="1" fill="${col}"/>`
   const parts = [
     ...[...ring].map(k => {
       const [x, y] = k.split(',').map(Number)
       return rect(x!, y!, OUTLINE)
     }),
-    ...body.map(([x, y]) => rect(x, y, fill)),
-    ...hat.map(([x, y, c]) => rect(x, y, c)),
+    ...body.map(([x, y]) => rect(x, y, CLAY)),
+    ...worn.map(([x, y, col]) => rect(x, y, col)),
     ...eyes.map(([x, y]) => rect(x, y, EYE)),
+    ...loose.map(([x, y, col]) => rect(x, y, col)),
   ]
   const out = parts.join('')
   partsCache.set(key, out)
@@ -372,8 +466,6 @@ function shortModel(model: string) {
   return hit[2] ? `${fam} ${hit[2]}${hit[3] ? `.${hit[3]}` : ''}` : fam
 }
 
-type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
-const usageTotal = (u: Usage) => u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens
 
 const working = () => helpers.filter(hp => hp.phase === 'working').length
 
@@ -523,6 +615,12 @@ async function addHelper($: EngineInterface, id: string, description: string, ty
     tokens: 0,
     turnTokens: 0,
     hasUsage: false,
+    cost: 0,
+    turnCost: 0,
+    ctx: 0,
+    rawModel: model,
+    fable: 0,
+    turnFable: 0,
     seat: seats,
     hue: pickHue(),
     todo: [],
@@ -564,10 +662,19 @@ async function noteStep($: EngineInterface, id: string, model: string, effort: s
   if (!helpers.some(x => x.id === id)) await adopt($, id)
   const hp = helpers.find(x => x.id === id)
   if (!hp) return
-  if (model) hp.model = shortModel(model)
+  if (model) {
+    hp.model = shortModel(model)
+    hp.rawModel = model
+  }
   if (effort) hp.effort = effort
   if (usage) {
-    hp.turnTokens += usageTotal(usage)
+    // Ramzi's patch: each request also adds its estimated cost and Fable tokens, and sets the context size.
+    const m = usage.model || hp.rawModel
+    const n = usageTotal(usage)
+    hp.turnTokens += n
+    hp.turnCost += costOf(m, usage)
+    if (isFable(m)) hp.turnFable += n
+    hp.ctx = contextOf(usage)
     hp.hasUsage = true
   }
   await publish($)
@@ -576,9 +683,15 @@ async function noteStep($: EngineInterface, id: string, model: string, effort: s
 async function finish($: EngineInterface, id: string, phase: HelperPhase, usage: Usage | null) {
   const hp = helpers.find(x => x.id === id)
   if (!hp) return
-  // The turn's own sum wins over the steps counted so far.
+  // The turn's own sum wins over the steps counted so far; its cost is the steps' when they were
+  // priced one by one (Haiku's long-prompt rate is per request), else the turn's sum priced at once.
+  const m = usage?.model || hp.rawModel
   hp.tokens += usage ? usageTotal(usage) : hp.turnTokens
+  hp.fable += usage ? (isFable(m) ? usageTotal(usage) : 0) : hp.turnFable
+  hp.cost += hp.turnCost > 0 || !usage ? hp.turnCost : costOf(m, usage)
   hp.turnTokens = 0
+  hp.turnCost = 0
+  hp.turnFable = 0
   if (usage) hp.hasUsage = true
   hp.phase = phase
   hp.endedAt = await $.clock.now()
@@ -697,7 +810,7 @@ async function closePane($: EngineInterface) {
   await markPane($, NAME, false).catch(err => log($, `pane mark: ${String(err)}`))
 }
 
-// Ramzi's patch: Hide in chat / Show in chat in the pane; read, change, write the whole file, so
+// Ramzi's patch: the pane's eye-and-chat button; read, change, write the whole file, so
 // every chat sees the choice within 3 s.
 async function setBand($: EngineInterface, value: boolean) {
   try {
@@ -1439,6 +1552,13 @@ export const register: Register = on => {
             hue: typeof hp.hue === 'number' ? hp.hue : hp.seat % HUES.length,
             todo: Array.isArray(hp.todo) ? hp.todo : [],
             progress: hp.progress && typeof hp.progress === 'object' ? hp.progress : null,
+            // Ramzi's patch: a copy from before 0.12.0 has no cost, context or Fable count.
+            cost: hp.cost ?? 0,
+            turnCost: hp.turnCost ?? 0,
+            ctx: hp.ctx ?? 0,
+            rawModel: hp.rawModel ?? hp.model,
+            fable: hp.fable ?? 0,
+            turnFable: hp.turnFable ?? 0,
           }),
         )
         seats = Math.max(...helpers.map(hp => hp.seat)) + 1
@@ -1474,10 +1594,17 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Ramzi's patch: the pane's Hide in chat / Show in chat button.
+  // Ramzi's patch: the pane's eye-and-chat button shows or hides the bar above the chat.
   on('ui.press', { plugin: NAME, element: 'band-toggle' }, async ($, e) => {
     await setBand($, !bandOn)
     return { element: e.element }
+  })
+  // Ramzi's patch: the desktop's eye posts its press from the click layer over it (hit.tsx).
+  on('ui.message', async ($, e, next) => {
+    const data = e.data as { press?: unknown } | null
+    if (e.requestId !== PANE || e.element !== 'band-toggle' || !data || typeof data !== 'object' || data.press !== true) return next(e)
+    await setBand($, !bandOn)
+    return {}
   })
 
   // ✕ on the task bar hides it until the plan changes again.
@@ -1666,9 +1793,14 @@ export const register: Register = on => {
     const stopped = list.filter(hp => hp.phase === 'failed')
 
     // Header tiles: only numbers the engine gave.
-    const tiles: { label: string; value: string }[] = []
+    const tiles: { label: string; value: string; sub?: string }[] = []
     if (cost.usd !== null) tiles.push({ label: 'Total chat cost', value: `$${cost.usd.toFixed(2)}` })
-    if (list.some(hp => hp.hasUsage)) tiles.push({ label: 'Subagent tokens', value: tokenText(list.reduce((n, hp) => n + hp.tokens + hp.turnTokens, 0)) })
+    if (list.some(hp => hp.hasUsage)) {
+      // Ramzi's patch: how many of the subagents' tokens a Fable model handled, under the total.
+      const all = list.reduce((n, hp) => n + hp.tokens + hp.turnTokens, 0)
+      const fab = list.reduce((n, hp) => n + hp.fable + hp.turnFable, 0)
+      tiles.push({ label: 'Subagent tokens', value: tokenText(all), sub: `✦ Fable ${fmtTokens(fab)} / ${fmtTokens(all)}` })
+    }
     if (list.length) {
       const start = Math.min(...list.map(hp => hp.startedAt))
       const end = running.length ? Math.max(clk.now, ...running.map(hp => hp.startedAt)) : Math.max(...list.map(hp => hp.endedAt))
@@ -1688,7 +1820,7 @@ export const register: Register = on => {
         const source = hp.phase === 'working' ? petAnimSvg(hp.hue, hp.seat, pw, ph) : petSvg(hp.hue, 0, pw, ph)
         return (
           <Box key={`pet-${hp.id}`} width={petW} flexShrink={0}>
-            <Svg source={source} alt={`Claude crab, ${hue.name}, in ${hatOf(hp.hue).name}`} width={pw} height={ph} />
+            <Svg source={source} alt={`Claude crab, the ${costumeOf(hp.hue).name}, holding ${costumeOf(hp.hue).prop}`} width={pw} height={ph} />
           </Box>
         )
       }
@@ -1700,15 +1832,13 @@ export const register: Register = on => {
       )
     }
 
-    const card = (hp: Helper) => {
+    const card = (hp: Helper, last: boolean) => {
       const hue = hueOf(hp.hue)
       const live = hp.phase === 'working'
       const isOpen = view.open.includes(hp.id)
       const mark = live ? '●' : hp.phase === 'done' ? '✓' : '✗'
-      const markColor = hp.phase === 'failed' ? BAD : GOOD
+      const markColor = live ? hue.color : hp.phase === 'failed' ? BAD : GOOD
       const time = clockTime((live ? Math.max(clk.now, hp.startedAt) : hp.endedAt) - hp.startedAt)
-      const meta = [hp.hasUsage ? `${tokenText(hp.tokens + hp.turnTokens)} tokens` : '', time].filter(Boolean).join(' · ')
-      const who = [hp.type, hp.model, hp.effort].filter(Boolean).join(' · ')
       const current = hp.steps[hp.steps.length - 1]
       // Ramzi's patch: the spinner and pulse move only on the terminal's tick; the desktop's
       // bar and pet animate in CSS, so it draws neither (frozen, they read as stuck).
@@ -1716,39 +1846,71 @@ export const register: Register = on => {
       const spin = SPIN[clk.tick % SPIN.length]!
       const pulse = PULSE[clk.tick % PULSE.length]!
       const pr = hp.progress
-      // Ramzi's patch: "Step n of m" from its own list or reports; the note, else the live call, after it.
-      const known = live && pr ? `Step ${pr.done < pr.total ? pr.done + 1 : pr.total} of ${pr.total}` : ''
-      const lead = live
-        ? known
-          ? `${known} · ${pr!.note || current?.live || 'Getting started'}`
-          : `Step ${hp.count} · ${current?.live ?? 'Getting started'}`
-        : hp.phase === 'done'
-          ? `Done · ${hp.count} step${hp.count === 1 ? '' : 's'}`
-          : `Stopped before it finished · ${hp.count} step${hp.count === 1 ? '' : 's'}`
-      // Room for the spinner and pulse on a live line.
-      const leadW = Math.max(6, cw - (ticking ? 2 + pulse.length + 1 : 0))
+      // Ramzi's patch: the card's numbers. Tokens are every request's four counts summed; ctx is the
+      // last request's context over the model's window; the cost is an estimate at list prices.
+      const tokens = hp.tokens + hp.turnTokens
+      const usd = hp.cost + hp.turnCost
+      const stats = [hp.hasUsage ? `ctx ${ctxPercent(hp.ctx, hp.rawModel)}%` : '', hp.hasUsage ? fmtTokens(tokens) : '', hp.hasUsage ? `≈${fmtCost(usd)}` : '', time].filter(Boolean).join(' · ')
+      // Left of the numbers: n/n and its note while it reports steps, else its live call or how it ended.
+      const lead = pr
+        ? `${Math.min(pr.done, pr.total)}/${pr.total}${live && (pr.note || current?.live) ? ` · ${pr.note || current?.live}` : ''}`
+        : live
+          ? (current?.live ?? 'Getting started')
+          : hp.phase === 'done'
+            ? `Done · ${hp.count} step${hp.count === 1 ? '' : 's'}`
+            : 'Stopped before it finished'
+      const leadW = Math.max(4, cw - stats.length - 2 - (ticking ? 2 + pulse.length + 1 : 0))
       const history = (live ? hp.steps.slice(0, -1) : hp.steps).slice(-HISTORY)
       const [b0, b1, b2, b3] = barParts(hp.phase, cw, clk.tick, hp.seat, pr)
       const barColor = hp.phase === 'failed' ? BAD : hue.color
       const barAlt = live ? (pr ? `Working: ${pr.done} of ${pr.total} steps done` : 'Working, no progress reported yet') : hp.phase === 'done' ? 'Done' : 'Stopped'
       const rowW = cw - TAG_W
-      // About 6.5 CSS pixels a column, as the pet's 48 pixels fill its 8.
+      // About 6.5 CSS pixels a column.
       const barPx = Math.max(60, Math.floor(cw * 6.5))
+      const fable = isFable(hp.rawModel || hp.model)
 
-      const leadRow = (
-        <Box key={`lead-${hp.id}`} flexDirection="row" width={cw} marginTop={expanded ? 1 : 0}>
-          {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
-          <Box width={leadW}>
-            <Text bold={live} color={live ? ACCENT : hp.phase === 'done' ? GOOD : BAD} wrap="truncate-end">
-              {cut(lead, leadW)}
-            </Text>
-          </Box>
-          {ticking ? <Text color={ACCENT}>{` ${pulse}`}</Text> : null}
+      // Ramzi's patch: model and effort on their own line; a Fable model stands out in its own colour.
+      const modelRow = (
+        <Box key={`model-${hp.id}`} flexDirection="row" width={cw}>
+          <Text wrap="truncate-end">
+            {fable ? <Text bold color={FABLE}>{`✦ ${hp.model || 'Fable'}`}</Text> : <Text dimColor>{hp.model || 'model not known yet'}</Text>}
+            {hp.effort ? <Text dimColor>{` · ${hp.effort}`}</Text> : null}
+            {expanded && hp.type ? <Text dimColor>{` · ${hp.type}`}</Text> : null}
+          </Text>
         </Box>
       )
+      const leadRow = (
+        <Box key={`lead-${hp.id}`} flexDirection="row" width={cw} justifyContent="space-between">
+          <Box flexDirection="row" flexShrink={1}>
+            {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
+            <Text bold={live} color={live ? undefined : hp.phase === 'done' ? GOOD : BAD} wrap="truncate-end">
+              {cut(lead, leadW)}
+            </Text>
+            {ticking ? <Text color={ACCENT}>{` ${pulse}`}</Text> : null}
+          </Box>
+          <Text dimColor>{stats}</Text>
+        </Box>
+      )
+      // Ramzi's patch: hovering the bar lists the subagent's steps: its own task list when it keeps
+      // one, else its last calls. The engine's hover reveal: no hook runs, nothing redraws.
+      const stepList = hp.todo.length
+        ? hp.todo.map(st => `${st.status === 'completed' ? '✓' : st.status === 'in_progress' ? '●' : '○'} ${st.text}`)
+        : hp.steps.slice(-8).map(st => `· ${st.label}${st.dim ? `  ${st.dim}` : ''}`)
+      const tipRows = stepList.slice(0, 12)
       const bar = Svg ? (
-        <Box key={`bar-${hp.id}`} width={cw} marginTop={expanded ? 1 : 0}>
+        <Box key={`bar-${hp.id}`} position="relative" width={cw} marginTop={expanded ? 1 : 0}>
           <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
+          {tipRows.length ? (
+            <Box position="absolute" top={1} left={0} width={cw} flexDirection="column" display="none" hover={{ display: 'flex' }} backgroundColor={TIP_BG} paddingX={1}>
+              <Text key={`tip-head-${hp.id}`} bold color={TIP_INK}>{hp.todo.length ? `Steps · ${hp.todo.filter(st => st.status === 'completed').length}/${hp.todo.length}` : 'Last steps'}</Text>
+              {tipRows.map((ln, i) => (
+                <Text key={`tip-${hp.id}-${i}`} color={TIP_INK} wrap="truncate-end">
+                  {cut(ln, cw - 2)}
+                </Text>
+              ))}
+              {stepList.length > tipRows.length ? <Text key={`tip-more-${hp.id}`} color={TIP_INK}>{`… ${stepList.length - tipRows.length} more`}</Text> : null}
+            </Box>
+          ) : null}
         </Box>
       ) : (
         <Text key={`bar-${hp.id}`} wrap="truncate-end">
@@ -1759,138 +1921,100 @@ export const register: Register = on => {
         </Text>
       )
 
-      // Ramzi's patch: a compact card is three lines: what it does with its tokens, time and mark;
-      // the live line; the bar. No subagent type, no recent steps, no step list.
-      if (!expanded) {
-        const tail = `${meta ? `${meta} ` : ''}`
-        const titleW = Math.max(4, cw - tail.length - 2)
-        return (
-          <Box
-            key={`card-${hp.id}`}
-            flexDirection="row"
-            width={width}
-            borderStyle="round"
-            borderColor={live ? hue.color : undefined}
-            borderDimColor={!live}
-            paddingX={1}
-            gap={0}
-          >
+      // Ramzi's patch: a card is a row, not a box: the crab, then four lines (what it does and its
+      // mark; model and effort; n/n with its numbers; the bar), and a thin rule under it. Expanded
+      // adds its recent calls and the full list behind a toggle.
+      return (
+        <Box key={`card-${hp.id}`} flexDirection="column" width={width}>
+          <Box flexDirection="row" width={width} gap={0} paddingY={expanded ? 1 : 0}>
             {pet(hp)}
             <Box flexDirection="column" width={cw}>
               <Box flexDirection="row" justifyContent="space-between" width={cw}>
-                <Box width={titleW}>
+                <Box width={cw - 2}>
                   <Text bold wrap="truncate-end">
-                    {cut(hp.description, titleW)}
+                    {cut(hp.description, cw - 2)}
                   </Text>
                 </Box>
-                <Text>
-                  <Text dimColor>{tail}</Text>
-                  <Text bold color={markColor}>{mark}</Text>
-                </Text>
+                <Text bold color={markColor}>{mark}</Text>
               </Box>
+              {modelRow}
               {leadRow}
+              {expanded && !isOpen
+                ? history.map((st, i) => (
+                    <Text key={`h-${hp.id}-${i}`} dimColor wrap="truncate-end">
+                      {cut(`  ${st.live}`, cw)}
+                    </Text>
+                  ))
+                : null}
               {bar}
+              {expanded && hp.steps.length ? (
+                <Button key={`steps-${hp.id}`} plain dimColor onPress={() => undefined}>
+                  {isOpen ? '▾ Hide steps' : `▸ All ${hp.count} step${hp.count === 1 ? '' : 's'}`}
+                </Button>
+              ) : null}
+              {expanded && isOpen ? (
+                <Box key={`list-${hp.id}`} flexDirection="column" width={cw}>
+                  {hp.count > hp.steps.length ? <Text dimColor>{`${hp.count - hp.steps.length} older steps not kept`}</Text> : null}
+                  {hp.steps.map((st, i) => {
+                    const [label, dim] = fitRow(st.label, st.dim, rowW)
+                    return (
+                      <Box key={`s-${hp.id}-${i}`} flexDirection="row" width={cw}>
+                        <Box width={TAG_W}>
+                          <Text color={KIND_COLOR[st.kind]}>{st.kind}</Text>
+                        </Box>
+                        <Box width={rowW}>
+                          <Text wrap="truncate-end">
+                            {label}
+                            {dim ? <Text dimColor>{`  ${dim}`}</Text> : null}
+                          </Text>
+                        </Box>
+                      </Box>
+                    )
+                  })}
+                </Box>
+              ) : null}
             </Box>
           </Box>
-        )
-      }
-
-      return (
-        <Box
-          key={`card-${hp.id}`}
-          flexDirection="row"
-          width={width}
-          marginBottom={1}
-          borderStyle="round"
-          borderColor={live ? hue.color : undefined}
-          borderDimColor={!live}
-          paddingX={1}
-          paddingY={1}
-          gap={0}
-        >
-          {pet(hp)}
-          <Box flexDirection="column" width={cw}>
-            <Box flexDirection="row" justifyContent="space-between" width={cw}>
-              <Box width={cw - 2}>
-                <Text bold wrap="truncate-end">
-                  {cut(hp.description, cw - 2)}
-                </Text>
-              </Box>
-              <Text bold color={markColor}>{mark}</Text>
-            </Box>
-            <Box flexDirection="row" justifyContent="space-between" width={cw}>
-              <Text dimColor wrap="truncate-end">
-                {cut(who, Math.max(4, cw - meta.length - 1))}
-              </Text>
-              <Text dimColor>{meta}</Text>
-            </Box>
-            {leadRow}
-            {!isOpen &&
-              history.map((st, i) => (
-                <Text key={`h-${hp.id}-${i}`} dimColor wrap="truncate-end">
-                  {cut(`  ${st.live}`, cw)}
-                </Text>
-              ))}
-            {bar}
-            {hp.steps.length ? (
-              <Button key={`steps-${hp.id}`} plain dimColor onPress={() => undefined}>
-                {isOpen ? '▾ Hide steps' : `▸ All ${hp.count} step${hp.count === 1 ? '' : 's'}`}
-              </Button>
-            ) : null}
-            {isOpen ? (
-              <Box key={`list-${hp.id}`} flexDirection="column" width={cw}>
-                {hp.count > hp.steps.length ? <Text dimColor>{`${hp.count - hp.steps.length} older steps not kept`}</Text> : null}
-                {hp.steps.map((st, i) => {
-                  const [label, dim] = fitRow(st.label, st.dim, rowW)
-                  return (
-                    <Box key={`s-${hp.id}-${i}`} flexDirection="row" width={cw}>
-                      <Box width={TAG_W}>
-                        <Text color={KIND_COLOR[st.kind]}>{st.kind}</Text>
-                      </Box>
-                      <Box width={rowW}>
-                        <Text wrap="truncate-end">
-                          {label}
-                          {dim ? <Text dimColor>{`  ${dim}`}</Text> : null}
-                        </Text>
-                      </Box>
-                    </Box>
-                  )
-                })}
-              </Box>
-            ) : null}
-          </Box>
+          {last ? null : Svg ? (
+            <Svg key={`rule-${hp.id}`} source={RULE_SVG} alt="" width={4000} height={9} />
+          ) : (
+            <Text key={`rule-${hp.id}`}> </Text>
+          )}
         </Box>
       )
     }
 
-    // A heading per group: a filled bar the full width, its title and count in bold, and an
-    // arrow that folds the group.
-    const group = (id: string, title: string, members: Helper[], fill: string, ink: string) => {
+    // Ramzi's patch: a group's heading is quiet text, "Running · 1" or "▾ Finished · 3", that folds
+    // it; the bright full-width bars read as alerts.
+    const group = (id: string, title: string, members: Helper[]) => {
       if (!members.length) return null
       const folded = view.folded.includes(id)
-      const label = `${title} · ${members.length}`
-      const room = Math.max(label.length, width - 6)
       return (
         <Box key={`grp-${id}`} flexDirection="column" width={width} marginTop={1}>
-          <Box key={`head-${id}`} flexDirection="row" width={width} backgroundColor={fill} paddingX={1} marginBottom={1}>
-            <Button key={`group-${id}`} plain onPress={() => undefined}>
-              <Text bold color={ink} backgroundColor={fill}>
-                {folded ? '▸ ' : '▾ '}
-              </Text>
-            </Button>
-            <Text bold color={ink} backgroundColor={fill} wrap="truncate-end">
-              {label.padEnd(room)}
-            </Text>
-          </Box>
-          {folded ? null : members.map(card)}
+          <Button key={`group-${id}`} plain dimColor label={`${folded ? '▸' : '▾'} ${title} · ${members.length}`} onPress={() => undefined} />
+          {folded ? null : members.map((hp, i) => card(hp, i === members.length - 1))}
         </Box>
       )
     }
 
     // Ramzi's patch: the task list, as context-inventory's To-do drew it: the bar, then one row per step,
     // the mark in a fixed column and the text wrapped beside it. The button hides the band above the chat.
-    const bandLabel = bandShown ? 'Hide in chat' : 'Show in chat'
-    const bandButton = <Button key="band-toggle" label={bandLabel} dimColor onPress={() => undefined} />
+    // Ramzi's patch: an eye and the word "chat": the eye open while the bar shows above the chat,
+    // crossed out while it is hidden. On the desktop the eye is a picture under a click layer.
+    const Client = 'Client' in els ? els.Client : null
+    const bandCols = 7
+    const bandButton =
+      Svg && Client ? (
+        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
+          <Svg key={`band-eye-${bandShown ? 'open' : 'shut'}`} source={eyeSvg(bandShown)} alt={bandShown ? 'bar shown in chat' : 'bar hidden from chat'} width={16} height={16} />
+          <Text dimColor>{' chat'}</Text>
+          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+            <Client key="band-toggle" module="./hit.tsx" props={{ id: 'band-toggle' }} width="100%" height="100%" />
+          </Box>
+        </Box>
+      ) : (
+        <Button key="band-toggle" label={`${bandShown ? '◉' : '◌'} chat`} dimColor onPress={() => undefined} />
+      )
     const textCols = width - 2
     const todoRow = (st: BandPlan['steps'][number], i: number) => {
       const done = st.status === 'completed'
@@ -1912,7 +2036,7 @@ export const register: Register = on => {
     }
     let tasks: unknown
     if (p && p.steps.length) {
-      const { row, line } = barRow({ Box, Text, Svg }, p, width, 0, bandButton, bandLabel.length + 2, 'pane')
+      const { row, line } = barRow({ Box, Text, Svg }, p, width, 0, bandButton, bandCols, 'pane')
       tasks = (
         <Box key="tasks" flexDirection="column" width={width} marginBottom={1}>
           {row as never}
@@ -1955,14 +2079,19 @@ export const register: Register = on => {
                 <Text bold color={ACCENT} wrap="truncate-end">
                   {t.value}
                 </Text>
+                {t.sub ? (
+                  <Text color={FABLE} wrap="truncate-end">
+                    {t.sub}
+                  </Text>
+                ) : null}
               </Box>
             ))}
           </Box>
         ) : null}
         {list.length ? null : <Text dimColor>Cards show up here when Claude starts a subagent.</Text>}
-        {group('running', 'Running', running, GOOD, '#ffffff')}
-        {group('finished', 'Finished', finished, WARN, INK)}
-        {group('stopped', 'Stopped', stopped, BAD, '#ffffff')}
+        {group('running', 'Running', running)}
+        {group('finished', 'Finished', finished)}
+        {group('stopped', 'Stopped', stopped)}
       </Box>
     )
   })
@@ -1972,7 +2101,7 @@ export const register: Register = on => {
     wallMs = await $.clock.now()
     if (off || e.props.hasSurvey) return next(e)
     const { value: isOff = false } = await $.state.get(OFF)
-    // Ramzi's patch: hidden from the pane's Hide in chat, in every chat; the pane's copy still draws.
+    // Ramzi's patch: hidden from the pane's eye-and-chat button, in every chat; the pane's copy still draws.
     const { value: bandShown = true } = await $.state.get(BAND)
     const { value: p = null } = await $.state.get(PLAN)
     if (isOff || !bandShown || !bandOn || !p || !p.shown || !p.steps.length) return next(e)

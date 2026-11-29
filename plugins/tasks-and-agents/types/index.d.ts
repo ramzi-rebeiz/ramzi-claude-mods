@@ -35,9 +35,19 @@ export type Helper = {
   turnTokens: number
   /** True once the engine reported any usage for it. */
   hasUsage: boolean
+  /** Ramzi's patch: estimated USD from list prices (hooks/usage.ts), finished turns plus the live turn's steps. */
+  cost: number
+  turnCost: number
+  /** Ramzi's patch: the last request's context size in tokens, for its ctx %. */
+  ctx: number
+  /** Ramzi's patch: the model id the engine reports ("claude-fable-5-1"), for prices and the window. */
+  rawModel: string
+  /** Ramzi's patch: how many of its tokens a Fable model handled, finished turns plus the live turn. */
+  fable: number
+  turnFable: number
   /** Position in the desk, in start order. */
   seat: number
-  /** Which of the 8 body colours its pet wears; running helpers never share one while there are 8 or fewer. */
+  /** Which costume its pet wears (12; the card takes its colour); running helpers never share one while there are 12 or fewer. */
   hue: number
   /** Ramzi's patch: its own task list (TodoWrite, the Task tools, update_plan, the plan tool); empty when it keeps none. */
   todo: { text: string; status: PlanStatus; id?: string }[]
