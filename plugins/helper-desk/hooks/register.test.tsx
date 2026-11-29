@@ -113,7 +113,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await spawn('Read the research notes', 'Explore', 'haiku', 1)
     await spawn('Find invoice threads', 'general-purpose', 'opus', 2)
     await clock.settle()
-    expect(opened, 'pane opened by itself').toContain('helpers')
+    // Ramzi's patch: the pane no longer opens by itself when helpers start.
+    expect(opened, 'pane stays closed until asked').not.toContain('helpers')
 
     await callTool({ tool: 'Read', tool_use_id: 'c1', file_path: '/Users/test/vault/research.md', agentId: 'agent-a1' } as never)
     await callTool({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'c2', query: 'invoice', agentId: 'agent-a2' } as never)
@@ -363,7 +364,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
     await clock.settle()
-    expect(opened, 'opened by itself').toContain('helpers')
+    // Ramzi's patch: it does not open by itself; the person opens it with /helpers.
+    expect(opened, 'not opened by itself').not.toContain('helpers')
+    await $.command.run({ command: 'helpers', args: '' } as never)
+    expect(opened, 'opened by /helpers').toContain('helpers')
     const v = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'Pane', requestId: 'helpers', props: props() })
     await v.press({ key: 'hide' })
     const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''

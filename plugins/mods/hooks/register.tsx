@@ -470,6 +470,9 @@ export const register: Register = on => {
       cache = null
       await $.command.register({ name: 'mods', description: 'Open the Mods pane: turn each mod on or off, or show or hide it, in every chat', immediate: true })
       lastRaw = await readRaw($)
+      // Ramzi's patch: the switchboard is the one pane that opens at a session's start; every other
+      // mod's pane opens from here (its eye) or its own command.
+      void $.ui.open({ id: PANE, title: TITLE }).catch(err => log($, 'open at start', err))
       $.clock.every(POLL_MS, () => {
         void poll($).catch(err => log($, 'poll', err))
       })

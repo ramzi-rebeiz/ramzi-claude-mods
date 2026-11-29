@@ -59,6 +59,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     mock.env(on, {})
 
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    // Ramzi's patch: the switchboard opens by itself at a session's start.
+    expect(opened, 'opens at session start').toContain('mods')
     await $.command.run({ command: 'mods', args: '' } as never)
     await clock.settle()
     expect(opened, '/mods opens the pane').toContain('mods')

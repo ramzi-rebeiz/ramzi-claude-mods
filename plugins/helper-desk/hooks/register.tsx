@@ -381,7 +381,6 @@ async function addHelper($: EngineInterface, id: string, description: string, ty
     await publish($)
     return
   }
-  const wasIdle = working() === 0
   const now = await $.clock.now()
   helpers.push({
     id,
@@ -402,8 +401,8 @@ async function addHelper($: EngineInterface, id: string, description: string, ty
   })
   seats += 1
   await publish($)
-  // The pane opens by itself when a new round of helpers starts.
-  if (wasIdle && !hidden) void $.ui.open({ id: PANE, title: TITLE }).catch(err => log($, `open: ${String(err)}`))
+  // Ramzi's patch: the pane no longer opens by itself when helpers start; the person opens it
+  // from /mods or /helpers, since only the switchboard opens on its own.
 }
 
 /** A loop whose spawn this mod missed (a reload, a race): take it from $.agent.list(). */

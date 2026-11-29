@@ -64,7 +64,8 @@ const NOT_ARGS = new Set(['tool', 'tool_use_id', 'agentId', 'hook_event_name', '
 let home = ''
 let claudeDir = ''
 let seq = 0
-let autoOpened = false
+// Ramzi's patch: the pane never opens by itself (Ben AI's opened it the first time the chat used
+// something); it opens from /mods or /inventory, since only the switchboard opens on its own.
 let off = false
 // "chat-inventory:hidden": true in switches.json closes the pane and stops it opening by itself.
 let hidden = false
@@ -261,14 +262,6 @@ async function record($: EngineInterface, id: string, hits: Hit[]) {
     return { hit, at: seq, time }
   })
   await update($, inv, list => apply(list, stamped))
-  autoOpen($)
-}
-
-/** Opens the pane the first time the chat uses something, unless it is hidden. */
-function autoOpen($: EngineInterface) {
-  if (autoOpened || hidden) return
-  autoOpened = true
-  void openPane($).catch(err => logError($, 'open', err))
 }
 
 async function loadSkillNames($: EngineInterface) {
@@ -372,8 +365,6 @@ async function seed($: EngineInterface) {
       }
     }
   }
-  // A reload of a chat that already used things does not pop the pane open again.
-  if (hits.length) autoOpened = true
   if (hits.length) await update($, inv, list => apply(list, hits))
 }
 

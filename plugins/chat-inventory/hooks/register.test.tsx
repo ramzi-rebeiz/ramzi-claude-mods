@@ -85,7 +85,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'Skill', tool_use_id: 't5', skill: 'video-prep' })
     await clock.settle()
 
-    expect(opened, 'the pane opened by itself').toContain('chat-inventory')
+    // Ramzi's patch: the pane no longer opens by itself; /inventory or /mods opens it.
+    expect(opened, 'the pane stays closed until asked').not.toContain('chat-inventory')
 
     const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
     for (const text of ['Gmail', 'Fireflies', 'offer.md', 'video-prep', 'CLAUDE.md', 'auto', 'browser-harness', 'always loaded']) {
