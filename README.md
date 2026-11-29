@@ -12,16 +12,19 @@ each mod from it, so a machine with those settings installs all of them.
 | `savvy-progress` | `/agents-info` | a progress bar above the prompt and a panel of running, finished and planned subagents | [JohnnyVizz/claude-kit, `plugins/savvy-progress`](https://github.com/JohnnyVizz/claude-kit/tree/main/plugins/savvy-progress), by johnnyvizz, MIT; linked, pinned to a commit |
 | `chat-inventory` | a side pane, *In this chat* | the to-do list, connectors, context files and skills this chat used | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/` |
 | `reflect` | by itself, after a correction | offers to save a correction as a rule in `~/.claude/CLAUDE.md` or a rules folder | Ben AI; copied in `plugins/` |
-| `mods` | `/mods` | a pane that lists every installed mod and turns each on or off | Ben AI; copied in `plugins/` |
+| `mods` | `/mods` | a pane that lists every installed mod and turns each on or off | Ben AI; copied in `plugins/`, patched (0.4.1) to list only installed mods |
 
 ## Where each one comes from
 
 - **Linked mods** install from their authors' repositories at the commit in
   `.claude-plugin/marketplace.json`. Take an update by reading the new commit's code, then
   replacing that `sha`.
-- **Copied mods** are Ben AI's, unchanged from the `benai-mods` bundle of 2026-11-13, which has
+- **Copied mods** are Ben AI's, from the `benai-mods` bundle of 2026-11-13, which has
   no public repository and ships no licence; this repository is private for that reason. Take
-  an update by copying the new bundle's folder over the old one. On Linux, `reflect` opens files
+  an update by copying the new bundle's folder over the old one, then applying the one patch
+  again: `mods` 0.4.1 draws a row for a mod it knows by name only when that mod is installed
+  (Ben AI's 0.4.0 draws all seven of his, installed or not), marked "Ramzi's patch" in
+  `plugins/mods/hooks/register.tsx`. On Linux, `reflect` opens files
   through `xdg-open`, `wslview` or `gio`.
 
 ## Install

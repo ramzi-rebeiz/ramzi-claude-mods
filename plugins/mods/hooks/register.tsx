@@ -302,10 +302,13 @@ async function scan($: EngineInterface): Promise<Row[]> {
     const row = await inspect($, dir, chatOnly)
     if (row && !found.has(row.name)) found.set(row.name, row)
   }
-  const rows: Row[] = MODS.map(m => {
+  // Ramzi's patch: a known mod gets a row only when it is installed, so the pane lists what
+  // this machine runs, not the whole bundle.
+  const rows: Row[] = MODS.flatMap(m => {
     const hit = found.get(m.name)
+    if (!hit) return []
     found.delete(m.name)
-    return { ...m, switchable: hit ? hit.switchable : true, chatOnly: hit ? hit.chatOnly : false }
+    return [{ ...m, switchable: hit.switchable, chatOnly: hit.chatOnly }]
   })
   const rest = [...found.values()].sort((a, b) => a.title.localeCompare(b.title))
   return [...rows, ...rest.filter(r => !r.chatOnly), ...rest.filter(r => r.chatOnly)]
@@ -441,7 +444,7 @@ export const register: Register = on => {
       list = await getRows($)
     } catch (err) {
       await log($, 'scan', err)
-      list = MODS.map(m => ({ ...m, switchable: true, chatOnly: false }))
+      list = []
     }
 
     const rows = list.map(m => {

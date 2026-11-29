@@ -2,6 +2,24 @@ import { expect, mock, test } from 'claude-code/testing'
 
 const props = { title: 'Mods', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as never
 
+// The seven mods the pane knows by name, installed in a mods folder and each reading
+// switches.json: the pane draws a known mod's row only when it finds that mod installed.
+const KNOWN = ['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'reflect', 'helper-desk', 'chat-inventory']
+function knownFile(path: string): string | undefined {
+  const m = /\/mods\/([^/]+)\/(\.claude-plugin\/plugin\.json|hooks\/hooks\.json|hooks\/register\.tsx)$/.exec(path)
+  if (!m || !KNOWN.includes(m[1] ?? '')) return undefined
+  if (m[2] === '.claude-plugin/plugin.json') return JSON.stringify({ name: m[1] })
+  if (m[2] === 'hooks/hooks.json') return JSON.stringify({ modules: ['./register.tsx'] })
+  return "readSwitch('switches.json')"
+}
+function knownList(path: string) {
+  const p = path.replace(/\/+$/, '')
+  if (p.endsWith('/mods')) return KNOWN.map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false }))
+  const m = /\/mods\/([^/]+)\/hooks$/.exec(p)
+  if (m && KNOWN.includes(m[1] ?? '')) return [{ name: 'register.tsx', kind: 'file', size: 30, mtimeMs: 0, isLink: false }]
+  return []
+}
+
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`switches a mod off, and Show opens a side pane (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
     const files: Record<string, string> = {}
@@ -17,18 +35,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
       return { value: { isPlaced: true } } as never
     })
     on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
-    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files }) as never)
+    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files || knownFile((e as { path: string }).path) !== undefined }) as never)
     on('fs.read', async ($, e) => {
       const path = (e as { path: string }).path
-      if (!(path in files)) throw new Error(`ENOENT ${path}`)
-      return { value: files[path] } as never
+      const text = path in files ? files[path] : knownFile(path)
+      if (text === undefined) throw new Error(`ENOENT ${path}`)
+      return { value: text } as never
     })
     on('fs.write', async ($, e) => {
       const { path, text } = e as { path: string; text: string }
       files[path] = text
       return { value: undefined } as never
     })
-    on('fs.list', async () => ({ value: [] }) as never)
+    on('fs.list', async ($, e) => ({ value: knownList((e as { path?: string }).path ?? '') }) as never)
     mock.env(on, {})
 
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -82,18 +101,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
     on('command.register', async () => ({ value: undefined }) as never)
     mock.clock(on, { now: new Date(2026, 9, 15, 21, 0).getTime() })
     on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
-    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files }) as never)
+    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files || knownFile((e as { path: string }).path) !== undefined }) as never)
     on('fs.read', async ($, e) => {
       const path = (e as { path: string }).path
-      if (!(path in files)) throw new Error(`ENOENT ${path}`)
-      return { value: files[path] } as never
+      const text = path in files ? files[path] : knownFile(path)
+      if (text === undefined) throw new Error(`ENOENT ${path}`)
+      return { value: text } as never
     })
     on('fs.write', async ($, e) => {
       const { path, text } = e as { path: string; text: string }
       files[path] = text
       return { value: undefined } as never
     })
-    on('fs.list', async () => ({ value: [] }) as never)
+    on('fs.list', async ($, e) => ({ value: knownList((e as { path?: string }).path ?? '') }) as never)
     mock.env(on, {})
 
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -120,18 +140,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
     on('command.register', async () => ({ value: undefined }) as never)
     mock.clock(on, { now: new Date(2026, 9, 15, 21, 0).getTime() })
     on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
-    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files }) as never)
+    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files || knownFile((e as { path: string }).path) !== undefined }) as never)
     on('fs.read', async ($, e) => {
       const path = (e as { path: string }).path
-      if (!(path in files)) throw new Error(`ENOENT ${path}`)
-      return { value: files[path] } as never
+      const text = path in files ? files[path] : knownFile(path)
+      if (text === undefined) throw new Error(`ENOENT ${path}`)
+      return { value: text } as never
     })
     on('fs.write', async ($, e) => {
       const { path, text } = e as { path: string; text: string }
       files[path] = text
       return { value: undefined } as never
     })
-    on('fs.list', async () => ({ value: [] }) as never)
+    on('fs.list', async ($, e) => ({ value: knownList((e as { path?: string }).path ?? '') }) as never)
     mock.env(on, {})
 
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -254,14 +275,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: 'Helper Desk' }), 'helper-desk keeps its known name').toBeDefined()
     expect(await v.find({ text: 'long text' }), 'and its known description').toBeUndefined()
     expect(await v.find({ key: 'open-helper-desk' }), 'and its Open button').toBeDefined()
-    expect(await v.find({ key: 'show-cache-clock' }), 'Cache Clock keeps Shown/Hidden').toBeDefined()
-    expect(await v.find({ key: 'toggle-brain-dump' }), 'Brain-Dump keeps On/Off').toBeDefined()
+    expect(await v.find({ text: 'Cache Clock' }), 'a known mod that is not installed gets no row').toBeUndefined()
+    expect(await v.find({ key: 'toggle-brain-dump' }), 'nor does Brain-Dump').toBeUndefined()
     expect(await v.find({ key: 'show-zeta-notes' }), 'a new mod has no Shown/Hidden').toBeUndefined()
 
     // Order: the old table, then new ones A to Z, then this chat's own.
     const order = (await v.findAll({ type: 'Box' })).map(b => b.key ?? '').filter(k => k.startsWith('row-')).map(k => k.slice(4))
-    expect(order.slice(0, 7), 'old table first').toEqual(['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'reflect', 'helper-desk', 'chat-inventory'])
-    expect(order.slice(7), 'then A to Z, then this chat only').toEqual(['alpha-env', 'plain-tool', 'replay-theater', 'zeta-notes', 'brand-new'])
+    expect(order[0], 'the one installed known mod first').toBe('helper-desk')
+    expect(order.slice(1), 'then A to Z, then this chat only').toEqual(['alpha-env', 'plain-tool', 'replay-theater', 'zeta-notes', 'brand-new'])
 
     // A found mod switches like a known one.
     await v.press({ key: 'toggle-zeta-notes' })
@@ -290,18 +311,19 @@ for (const s of setups) {
       ran.push(argv)
       return { value: { exitCode: 0, stdout: argv[0] === 'uname' ? s.uname : '', stderr: '' } } as never
     })
-    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files }) as never)
+    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files || knownFile((e as { path: string }).path) !== undefined }) as never)
     on('fs.read', async ($, e) => {
       const path = (e as { path: string }).path
-      if (!(path in files)) throw new Error(`ENOENT ${path}`)
-      return { value: files[path] } as never
+      const text = path in files ? files[path] : knownFile(path)
+      if (text === undefined) throw new Error(`ENOENT ${path}`)
+      return { value: text } as never
     })
     on('fs.write', async ($, e) => {
       const { path, text } = e as { path: string; text: string }
       files[path] = text
       return { value: undefined } as never
     })
-    on('fs.list', async () => ({ value: [] }) as never)
+    on('fs.list', async ($, e) => ({ value: knownList((e as { path?: string }).path ?? '') }) as never)
     mock.env(on, { ...s.env })
 
     await $.session.start({ source: 'startup', cwd: '/work', surface: 'terminal', isInteractive: true } as never)
