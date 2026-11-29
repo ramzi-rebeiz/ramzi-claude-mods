@@ -20,7 +20,10 @@ const OFF_LINE = 'Turned off. Open /mods to turn it on.'
 const NO_PLAN = 'No to-do list yet. Claude makes one for jobs with 3 or more steps.'
 // The plan tool helper-desk registers, and Claude's built-in list tools, all feed the To-do section.
 const PLAN_TOOL = 'mcp__helper-desk__plan'
-const PLAN_TOOLS = new Set([PLAN_TOOL, 'TodoWrite', 'TaskCreate', 'TaskUpdate'])
+// Ramzi's patch: the Claude desktop app keeps Claude's task list in its own tools.
+const APP_PLAN = 'mcp__ccd_turn__update_plan'
+const APP_WRAP = 'mcp__ccd_turn__wrap_up'
+const PLAN_TOOLS = new Set([PLAN_TOOL, 'TodoWrite', 'TaskCreate', 'TaskUpdate', APP_PLAN, APP_WRAP])
 
 const ACCENT = '#d97757'
 const INFO = '#2563eb'
@@ -270,6 +273,29 @@ function stepsOf(raw: unknown, textKeys: string[]): PlanStep[] {
 /** The plan after one main-chat call to a plan tool, or null when the call changes nothing. */
 function planAfter(cur: Plan, tool: string, input: Record<string, unknown>, result: unknown, time: number): Plan | null {
   if (tool === 'TodoWrite') return { title: cur.title, steps: stepsOf(input.todos, ['content']), updatedAt: time }
+  if (tool === APP_WRAP) return cur.steps.length ? { ...cur, steps: cur.steps.map(st => ({ ...st, status: 'completed' as const })), updatedAt: time } : null
+  if (tool === APP_PLAN) {
+    // update_plan sends the whole list (items), or moves it on (advance, done, start, numbered from 1).
+    if (Array.isArray(input.items)) return { title: cur.title, steps: stepsOf(input.items, ['content']), updatedAt: time }
+    if (!cur.steps.length) return null
+    const steps = cur.steps.map(st => ({ ...st }))
+    for (const n of Array.isArray(input.done) ? (input.done as unknown[]) : []) {
+      const st = typeof n === 'number' ? steps[n - 1] : undefined
+      if (st) st.status = 'completed'
+    }
+    if (input.advance === true) {
+      const i = steps.findIndex(st => st.status === 'in_progress')
+      if (i >= 0) steps[i]!.status = 'completed'
+      const j = steps.findIndex((st, k) => k > i && st.status === 'pending')
+      if (j >= 0) steps[j]!.status = 'in_progress'
+    }
+    const start = typeof input.start === 'number' ? steps[input.start - 1] : undefined
+    if (start) {
+      for (const st of steps) if (st.status === 'in_progress') st.status = 'pending'
+      start.status = 'in_progress'
+    }
+    return { ...cur, steps, updatedAt: time }
+  }
   if (tool === PLAN_TOOL) {
     const title = typeof input.title === 'string' ? input.title.trim() : cur.title
     return { title, steps: stepsOf(input.steps, ['text']), updatedAt: time }

@@ -386,3 +386,32 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ type: 'Text', text: /^Files read$/ }), 'Files read line').toBeDefined()
   })
 }
+
+// Ramzi's patch: the Claude desktop app's own task-list tools feed the To-do section.
+test('the desktop app task list fills the To-do section and moves it on', { timeoutMs: 30000 }, async ($, on) => {
+  const opened: string[] = []
+  const clock = setup(on, {}, opened, [])
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({
+    tool: 'mcp__ccd_turn__update_plan',
+    tool_use_id: 'u1',
+    items: [
+      { content: 'Read the brief', status: 'in_progress' },
+      { content: 'Write the code', status: 'pending' },
+      { content: 'Run the checks', status: 'pending' },
+    ],
+  })
+  await call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u2', advance: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  expect(await ui.find({ type: 'Text', text: /^1 of 3$/ }), 'one done after advance').toBeDefined()
+  expect(await ui.find({ text: /No to-do list yet/ }), 'no empty line').toBeUndefined()
+  await ui.unmount()
+
+  await call({ tool: 'mcp__ccd_turn__wrap_up', tool_use_id: 'w1', recap: 'Done.' })
+  await clock.settle()
+  const after = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  expect(await after.find({ type: 'Text', text: /^3 of 3$/ }), 'wrap_up closes the list').toBeDefined()
+})

@@ -38,10 +38,20 @@
       "license": "MIT"
     },
     {
+      "name": "helper-desk",
+      "source": "./plugins/helper-desk",
+      "description": "Helper Desk: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane with one live card per subagent",
+      "version": "0.5.1",
+      "author": {
+        "name": "Ben AI",
+        "url": "https://www.benai.co"
+      }
+    },
+    {
       "name": "chat-inventory",
       "source": "./plugins/chat-inventory",
       "description": "A side pane, In this chat, that lists the to-do list, connectors, context files and skills this chat used",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
