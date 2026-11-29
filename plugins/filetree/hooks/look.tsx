@@ -20,7 +20,8 @@ const SHIMMER = Object.fromEntries(Object.entries(TONES).map(([k, v]) => [k, { b
 const LIGHT_SHIMMER = Object.fromEntries(Object.entries(LIGHT_TONES).map(([k, v]) => [k, { bright: v.bright, dim: v.dim }]))
 export const DESK_ICON_COLS = 3
 const TOGGLES = ['cwd', 'hidden', 'size', 'split', 'autocollapse', 'shimmer']
-export const WORDS: Record<string, string> = { up: 'up', cwd: 'cwd', refresh: 'sync', hidden: 'dots', size: 'size', collapse: 'fold', autocollapse: 'auto', split: 'split', unselect: 'clear' }
+// Ramzi's patch: edits is the button that clears the dots on Claude's changes; its desktop icon carries their count, as the outside badge does.
+export const WORDS: Record<string, string> = { up: 'up', cwd: 'cwd', refresh: 'sync', hidden: 'dots', size: 'size', collapse: 'fold', autocollapse: 'auto', split: 'split', unselect: 'clear', edits: 'changed' }
 
 export async function lookOf($: EngineInterface, e: PaneEvent) {
   const unicode = settings.glyphSetting === 'plain' || settings.glyphSetting === 'text' || (settings.glyphSetting === 'auto' && (machine.noNerd || e.surface === 'desktop'))
@@ -117,10 +118,11 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const deskCur = e.props.isFocused ? deskSel : deskHover
   const deskCursor = settings.palette.theme.accent ? `${accentInk}1f` : DESK.cursor
   const jumpSel = settings.palette.jump ? `${settings.palette.jump}1f` : DESK.jumpSel
-  const button = (b: ButtonProps & { icon?: IconName; hint?: string }) => desk && Svg && b.icon ? (
+  const button = (b: ButtonProps & { icon?: IconName; hint?: string; count?: number }) => desk && Svg && b.icon ? (
     <Box key={`tool-${b.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
       <Svg key={`tool-icon-${b.id}${b.id === 'refresh' ? `-${ui.reloading ? 'spin' : ui.reloadSpin}` : ''}`} source={toolSvg(b.icon, glow(b.id === 'outside' ? ink(warnColor, DESK_GIT.M ?? DESK.accent) : b.dim && !(b.id === 'refresh' && ui.reloading) ? mutedInk : accentInk, b.id), b.id === 'refresh' && ui.reloading ? SPIN_MS : 0)} alt={`${WORDS[b.id] ?? b.id} button`} width={24} height={24} />
       {b.id === 'outside' ? <Text key="outside-count" color={glow(ink(warnColor, DESK_GIT.M ?? DESK.accent), b.id)} tabular>{`${guarding.outside.length} `}</Text> : null}
+      {b.id === 'edits' && b.count ? <Text key="edits-count" color={glow(accentInk, b.id)} tabular>{`${b.count} `}</Text> : null}
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: '', dim: b.dim } satisfies ButtonProps} width="100%" height="100%" />
       </Box>

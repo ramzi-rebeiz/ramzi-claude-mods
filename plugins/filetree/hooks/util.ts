@@ -73,8 +73,9 @@ export function unlessAborted(err: unknown): null {
   return null
 }
 
-export function paneArgs(root: string, focus = false) {
-  return { id: PANE, ...settings.paneGround, title: `Files: ${root.split('/').pop() || root}`, ...(focus ? { focus: true as const } : {}) }
+// Ramzi's patch: the tab says only "Files"; the folder is in the tree's own header, and a tab name that changes with every folder reads as noise.
+export function paneArgs(_root: string, focus = false) {
+  return { id: PANE, ...settings.paneGround, title: 'Files', ...(focus ? { focus: true as const } : {}) }
 }
 
 export function openPane($: EngineInterface, root: string, focus = false) {

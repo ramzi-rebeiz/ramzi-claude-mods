@@ -128,6 +128,8 @@ export const register: Register = (on, options) => {
     const before = actions.some(a => a.verb === 'commit') ? await get($) : null
     const head = before?.top ? await headOf($, before.root) : ''
     const pending: Pending | null = actions.length ? { actions, ids: await startGit($, actions), command, head } : null
+    // Ramzi's patch: a Write to a path that is not there yet creates the file, which its dot shows apart from a modification.
+    const made = !shell && 'file_path' in e && typeof e.file_path === 'string' && !(await exists($, posix(e.file_path)))
     let result: Awaited<ReturnType<typeof next>>
     try {
       result = await next(e)
@@ -164,7 +166,7 @@ export const register: Register = (on, options) => {
           : 'notebook_path' in e && typeof e.notebook_path === 'string'
             ? e.notebook_path
             : ''
-      if (file) void touched($, [file], 'orange', settings.showWrites)
+      if (file) void touched($, [file], 'orange', settings.showWrites, made ? 'A' : 'M')
       if (file) void noteWork($, [file], true)
       if (file) void noteOutside($, file)
     }
@@ -230,6 +232,8 @@ export const register: Register = (on, options) => {
   on('ui.message', onMessage)
 
   on('session.end', async ($, e, next) => {
+    // Ramzi's patch: the dots on Claude's changes last as long as the session, so the next one starts clean.
+    if (tree.cached && Object.keys(tree.cached.edits ?? {}).length) await $.state.set(TREE, { ...tree.cached, edits: {} }).catch(() => undefined)
     tree.cached = null
     guarding.guards = {}
     guarding.guardsLoaded = null

@@ -1,4 +1,4 @@
-import type { Branch, FileNode, FileTree, Theme } from '../types'
+import type { Branch, Edit, FileNode, FileTree, Theme } from '../types'
 import { stronger } from './icons'
 import { compileRegex, compileSpans } from './regex'
 
@@ -51,6 +51,7 @@ export function emptyTree(root: string): FileTree {
     preview: '',
     previewTop: 0,
     split: false,
+    edits: {},
   }
 }
 
@@ -270,6 +271,22 @@ export function ancestorsOf(id: string, root: string): string[] {
   const out: string[] = []
   if (!root) return out
   for (let dir = dirname(id), prev = id; dir !== prev && dir !== root && inside(root, dir); prev = dir, dir = dirname(dir)) out.push(dir)
+  return out
+}
+
+// Ramzi's patch: a deletion outranks a creation, which outranks a modification, so a folder's dot shows the boldest change below it.
+const EDIT_RANK: Record<Edit, number> = { M: 1, A: 2, D: 3 }
+
+// Ramzi's patch: every folder above a changed path, however deep, carries the boldest change below it and how many changed paths it holds.
+export function editsUnder(edits: Record<string, Edit>, root: string): Map<string, { kind: Edit; n: number }> {
+  const out = new Map<string, { kind: Edit; n: number }>()
+  for (const [id, kind] of Object.entries(edits)) {
+    if (!inside(root, id) || id === root) continue
+    for (const dir of ancestorsOf(id, root)) {
+      const had = out.get(dir)
+      out.set(dir, { kind: had && EDIT_RANK[had.kind] >= EDIT_RANK[kind] ? had.kind : kind, n: (had?.n ?? 0) + 1 })
+    }
+  }
   return out
 }
 

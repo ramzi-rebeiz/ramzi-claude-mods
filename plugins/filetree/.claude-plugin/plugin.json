@@ -1,6 +1,6 @@
 {
   "name": "filetree",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "An IDE-style file tree for Claude Code that shows what Claude is doing and where in files",
   "types": "./types/index.d.ts",
   "author": {
@@ -17,7 +17,7 @@
     "activity": {
       "type": "string",
       "title": "Claude activity",
-      "description": "Which of Claude's file activity shimmers in the tree: files read with the Read tool or Bash readers (rg, grep, find, cat) in purple, writes in orange and git actions in green",
+      "description": "Which of Claude's file activity shimmers in the tree: files read with the Read tool or Bash readers (rg, grep, find, cat) in purple, writes in orange and git actions in green. With writes on, every file Claude modifies, creates or deletes keeps a dot after its name (amber, green, red) until the session ends or you clear them with the changed-files button or e, and each folder above it a smaller dot with a count",
       "default": "reads and writes",
       "options": [
         "reads and writes",
@@ -29,7 +29,7 @@
     "shimmer": {
       "type": "string",
       "title": "Activity shimmer",
-      "description": "on: the files Claude reads, writes and commits shimmer in the tree. off: they draw as plain rows, and folders still open to show them. The Clawd button in the Desktop app header flips it, and every session, terminal or Desktop, follows it.",
+      "description": "on: the files Claude reads, writes and commits shimmer in the tree. off: they draw as plain rows. Either way the tree never opens a folder for Claude: a collapsed folder above a touched file shimmers in its tone instead. The Clawd button in the Desktop app header flips it, and every session, terminal or Desktop, follows it.",
       "default": "on",
       "options": [
         "on",
@@ -61,7 +61,7 @@
     "follow": {
       "type": "string",
       "title": "Follow Claude",
-      "description": "on: the tree scrolls to what Claude reads, writes or commits. off: the view stays where you put it and only your own scrolling moves it; highlights still show.",
+      "description": "on: the tree scrolls to what Claude reads, writes or commits, or, when that sits in a folder you left collapsed, to the nearest folder you can see, opening nothing. off: the view stays where you put it and only your own scrolling moves it; highlights still show.",
       "default": "on",
       "options": [
         "on",
@@ -181,7 +181,7 @@
     "collapse": {
       "type": "string",
       "title": "Auto-collapse",
-      "description": "on: folders the tree opened to show Claude's reads and writes close again 10 seconds after Claude last touched them, unless you opened or moved into them; turning it on also closes the ones opened while it was off. off: they stay open. The toolbar toggle and the a key flip it.",
+      "description": "Kept so saved settings still load: the tree no longer opens folders for Claude's reads and writes, so on has nothing to close and folders you open stay open either way. The toolbar toggle and the a key still flip it.",
       "default": "off",
       "options": [
         "on",

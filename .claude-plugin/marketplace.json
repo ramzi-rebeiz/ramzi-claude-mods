@@ -9,14 +9,14 @@
   "plugins": [
     {
       "name": "filetree",
-      "description": "File tree of the session cwd with git status, lines changed, shimmer on files Claude touches and its git activity",
+      "description": "File tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on the closed folders above it, and marks on what it changed",
       "source": "./plugins/filetree",
       "author": {
         "name": "Kurt Buhler"
       },
       "homepage": "https://github.com/data-goblin/claude-code-filetree",
       "license": "MIT",
-      "version": "0.10.0"
+      "version": "0.11.0"
     },
     {
       "name": "helper-desk",

@@ -11,7 +11,7 @@ import { reset } from './root'
 import { openFile, openTerminal, quickLook } from './editor'
 import { jumpKey, jumpOpen } from './jump'
 import { grepOn, grepNav, grepAct } from './grep'
-import { claimMarks } from './activity'
+import { claimMarks, clearEdits } from './activity'
 import { picks, anchorAt, addMarks, clearMarks, markRow, copyPaths } from './select'
 import { scopeSearch, searchFlag, search } from './search'
 import { focusPane, osName, cwdOf } from './util'
@@ -126,6 +126,8 @@ async function steer($: EngineInterface, key: string, shift = false, surface?: R
   else if (key === 'r') await searchFlag($, 'searchRegex')
   else if (key === 'q') await searchFlag($, 'searchContent')
   else if (key === 'w') await showOutside($)
+  // Ramzi's patch: e wipes the dots on Claude's changes, as the toolbar's dots button does.
+  else if (key === 'e') await clearEdits($)
   else if (cur && key === 'x') await toggleGuard($, cur.id)
   else if (cur && key === 'd') await diffFile($, cur.id)
   else if (key === 'V' || (key === 'v' && shift)) clearMarks($)
@@ -191,6 +193,8 @@ export async function pressHeader($: EngineInterface, id: string): Promise<void>
   else if (id === 'split') await toggleSplit($)
   else if (id === 'shimmer') await pressButton($, 'shimmer')
   else if (id === 'outside') await showOutside($)
+  // Ramzi's patch: the dots button wipes the dots on Claude's changes.
+  else if (id === 'edits') await clearEdits($)
   else if (id === 'autocollapse') await pressButton($, 'collapse')
   else if (previewing.previewActs.has(id) && id !== 'external') previewing.previewActs.get(id)?.()
   else if (id === 'scope') await scopeSearch($, '')

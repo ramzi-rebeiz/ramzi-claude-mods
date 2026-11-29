@@ -9,6 +9,7 @@ import { ROOT_PRESS } from './consts'
 import type { HitProps } from './hit'
 import { selectRoot } from './nav'
 import { focusPane } from './util'
+import { inside } from './tree'
 
 export function toolbarOf(c: Look & Layout) {
   const { e, t, unicode, desk, theme, gitColors, addColor, accentText, picked } = c
@@ -22,7 +23,10 @@ export function toolbarOf(c: Look & Layout) {
     return out
   }
   const rootCounts = t.top ? countSegs(t.counts[t.root]) : []
+  // Ramzi's patch: the dots on Claude's changes get one clear button, shown only while some are there, with their count beside it.
+  const edited = Object.keys(t.edits ?? {}).filter(id => id !== t.root && inside(t.root, id)).length
   const plainButtons = [
+    ...(edited ? [{ id: 'edits', label: `${unicode ? '●' : '\u{ea71}'} ${edited}`, dim: false, hint: `clear the dots on ${edited} file${edited === 1 ? '' : 's'} Claude changed`, icon: 'circle-dot' as const, count: edited }] : []),
     ...(guarding.outside.length ? [{ id: 'outside', label: `${unicode ? '⚠' : '\u{ea6c}'} ${guarding.outside.length}`, dim: false, hint: `${guarding.outside.length} file${guarding.outside.length === 1 ? '' : 's'} written outside the repo`, icon: 'warning' as const }] : []),
     ...(picked.ids.length ? [{ id: 'unselect', label: unicode ? '⊘' : '\u{eabd}', dim: false, hint: 'clear selection', icon: 'ban' as const }] : []),
     { id: 'up', label: unicode ? '↑' : '\u{f19f3}', dim: true, hint: 'parent folder', icon: 'folder-up-line' as const },
@@ -35,7 +39,7 @@ export function toolbarOf(c: Look & Layout) {
     ...(desk ? [{ id: 'shimmer', label: '', dim: !settings.shimmerOn, hint: settings.shimmerOn ? 'disable agent activity shimmer effect' : 'enable agent activity shimmer effect', icon: 'clawd' as const }] : []),
     { id: 'refresh', label: unicode ? '↻' : '\u{eb37}', dim: !ui.reloading, hint: 'reload tree and git', icon: 'refresh' as const },
   ]
-  const wordButtons = plainButtons.map(b => ({ ...b, label: b.id === 'outside' ? `outside ${guarding.outside.length}` : (WORDS[b.id] ?? b.label) }))
+  const wordButtons = plainButtons.map(b => ({ ...b, label: b.id === 'outside' ? `outside ${guarding.outside.length}` : b.id === 'edits' ? `changed ${edited}` : (WORDS[b.id] ?? b.label) }))
   const wordWidth = wordButtons.reduce((w, b) => w + b.label.length + 1, 1)
   const buttons = settings.glyphSetting === 'text' && e.props.bodyColumns - wordWidth >= 8 ? wordButtons : plainButtons
   const rootGlyph = unicode ? '■' : t.top === t.root ? '\u{f02a2}' : '\u{e5fe}'

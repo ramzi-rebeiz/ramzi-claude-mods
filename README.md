@@ -8,16 +8,27 @@ each mod from it, so a machine with those settings installs all of them.
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
-| `filetree` | `/filetree` | an IDE-style tree of the session's folder with git status, line counts and a shimmer on the files Claude touches | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; linked, pinned to a commit |
+| `filetree` | a side pane, *Files*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.11.0) |
 | `helper-desk` (shown as Tasks and Agents) | a side pane, *Tasks*; `/helpers`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.6.2) |
 | `chat-inventory` (shown as Context Inventory) | a side pane, *Context*; `/inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.4.0) |
 | `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.6) |
 
 ## Where each one comes from
 
-- **Linked mods** (filetree) install from their author's repository at the commit in
-  `.claude-plugin/marketplace.json`. Take an update by reading the new commit's code, then
-  replacing that `sha`.
+- **filetree** is copied from its author's repository at `3dadea6` (upstream 0.9.1), without
+  its docs, media and CI, and patched; each change is marked "Ramzi's patch" in its file. Take
+  an update by reading the new upstream code, copying it over `plugins/filetree`, and applying
+  the patches again (upstream's own CI forbids code comments, so its `scripts/ci/greps.sh`
+  fails on the patch markers; that check is upstream's, not this repository's):
+  - The tab is "Files", never "Files: <folder>".
+  - Claude's reads, writes and commits never open a folder. Every closed folder above a
+    touched path shimmers in the action's colour instead (purple read, orange write, green
+    git), and Follow Claude scrolls at most to the nearest visible folder.
+  - Files Claude modified, created or deleted this session keep a dot after the name (amber,
+    green, red, from the theme's `modified`, `added` and `urgent`), and every folder above
+    them a smaller dot in the strongest colour below, with a count when two or more changed.
+    A toolbar button, shown while there are marks, or the `e` key clears them; they end with
+    the session. Git's letters and line counts are unchanged.
 - **Copied mods** are Ben AI's, from the `benai-mods` bundle of 2026-11-13 (the free
   [Claude Code Mods Pack](https://benai.kit.com/claude-code-mods-pack)), which has no public
   repository and ships no licence; this repository is private for that reason. Take

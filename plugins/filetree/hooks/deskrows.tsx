@@ -3,7 +3,7 @@ import { type Layout, DESK_ROWS } from './layout'
 import type { Grid } from './cells'
 import type { Columns } from './columns'
 import { type Specs, ROWS_BUDGET } from './specs'
-import { nodeIcon, ink, DESK, barSvg, ROW_PX, rowSvg, STEP_PX, GAP_PX, iconSvg } from './svg'
+import { nodeIcon, ink, DESK, DESK_GIT, barSvg, ROW_PX, rowSvg, STEP_PX, GAP_PX, iconSvg, dotSvg, DOT_PX } from './svg'
 import { clean, weigh, shortPath } from './util'
 import type { RowsProps } from './rows'
 import type { HitProps } from './hit'
@@ -11,6 +11,9 @@ import { zjump, grep, ui, settings } from './state'
 import { type GrepHit, grepId } from './grep'
 import { dirname } from './tree'
 import type { RenderElement } from 'claude-code'
+import type { Edit } from '../types'
+
+const EDIT_WORDS: Record<Edit, string> = { M: 'modified', A: 'created', D: 'deleted' }
 
 const DESK_PAGE_CHARS = 200_000
 const DESK_ROW_PAGE = 1_000
@@ -21,6 +24,7 @@ const DESK_ROW_CHARS = 40
 
 export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
   const { e, t, Box, Text, Client, Svg, desk, theme, tones, rowColors, accentInk, accentText, mutedInk, deskCur, deskCursor, deskHover, tint, at, from, grepping, drawn, deskFrom, rowParts, tailCols, grepNote } = c
+  const editInk = (k: Edit) => (k === 'D' ? ink(theme.urgent, DESK.urgent) : ink(settings.palette.git[k], DESK_GIT[k] ?? DESK.accent))
   const deskRow = (p: ReturnType<typeof rowParts>, deskShimmer: boolean) => {
     const r = p.r
     const n = p.n
@@ -33,13 +37,23 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
       : p.lit
       ? <Text color={tone?.solid ?? accentText} bold={p.isBright || undefined} strikethrough={strike || undefined} wrap="truncate-end">{n.name}</Text>
       : <Text {...tint(p.nameColor)} strikethrough={strike || undefined} wrap="truncate-end">{p.parts.some(x => x.hit) ? p.parts.map((x, i) => (x.hit ? <Text key={`hl-${i}`} color={accentText} weight="semibold">{x.t}</Text> : x.t)) : n.name}</Text>
+    // Ramzi's patch: the change dot sits right after the name, the folder's count beside its dot, so the eye reads name and mark together as on the terminal.
+    const kind = p.edit ?? p.held?.kind
+    const mark = kind ? (
+      <Box key={`edit:${n.id}`} flexShrink={0} flexDirection="row" alignItems="center">
+        {Svg ? <Svg key={`edit-dot:${n.id}`} source={dotSvg(editInk(kind), Boolean(p.edit))} alt={p.edit ? `${EDIT_WORDS[kind]} by Claude` : `${p.held?.n ?? 0} changed by Claude below, the boldest ${EDIT_WORDS[kind]}`} width={DOT_PX} height={ROW_PX} /> : <Text color={editInk(kind)}>{p.edit ? ' ●' : ' •'}</Text>}
+        {!p.edit && (p.held?.n ?? 0) > 1 ? <Text key={`edit-n:${n.id}`} dimColor tabular size="footnote">{String(p.held?.n)}</Text> : null}
+      </Box>
+    ) : null
+    const tight = p.isLink || Boolean(mark)
     return (
       <Box key={`row:${n.id}`} position="relative" flexDirection="row" alignItems="center" backgroundColor={n.id === t.cursor && !p.isPicked ? deskCursor : p.isPicked ? deskCur : undefined} hover={{ backgroundColor: n.id === t.cursor && !p.isPicked ? deskCursor : p.isPicked ? deskCur : deskHover }}>
         {n.id === t.cursor && (e.props.isFocused || !p.isPicked) && Svg ? <Box key={`bar:${n.id}`} position="absolute" top={0} left={0} bottom={0}><Svg key={`bar-svg:${n.id}`} source={barSvg(accentInk)} alt="cursor" width={2} height={ROW_PX} /></Box> : null}
         {Svg ? <Svg key={`icon:${n.id}`} source={rowSvg(r.depth, n.kind === 'dir' ? (r.open ? 'open' : 'closed') : null, icon, iconInk)} alt={`${p.isGuard ? 'guarded ' : ''}${n.kind === 'dir' ? 'folder' : n.kind === 'link' ? 'link' : 'file'} ${n.name}`} width={r.depth * STEP_PX + STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : null}
-        <Box flexGrow={p.isLink ? 0 : 1} flexShrink={1} overflow="hidden">{name}</Box>
+        <Box flexGrow={tight ? 0 : 1} flexShrink={1} overflow="hidden">{name}</Box>
         {p.isLink ? <Text key={`link:${n.id}`} {...tint(p.linkColor)}>{` → `}</Text> : null}
-        {p.isLink ? <Box flexGrow={1} /> : null}
+        {mark}
+        {tight ? <Box flexGrow={1} /> : null}
         {tailCols(p.cells, `tail:${n.id}`)}
         <Box width={2} flexShrink={0} flexDirection="row" justifyContent="flex-end" alignItems="center">
           {p.status ? <Text {...tint(p.gitColor)} bold>{p.status}</Text> : p.isIgnored && Svg ? <Svg key={`ignored:${n.id}`} source={iconSvg('ban', mutedInk, 12)} alt="ignored by git" width={12} height={12} /> : null}

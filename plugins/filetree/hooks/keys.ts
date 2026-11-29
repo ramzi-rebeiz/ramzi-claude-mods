@@ -40,6 +40,8 @@ const GROUPS: readonly ShortcutGroup[] = [
       { key: 't', label: 'shell in a tmux or herdr pane' },
       { key: 'x', label: "guard from Claude's edits" },
       { key: 'w', label: 'files written outside the repo' },
+      // Ramzi's patch: the key that clears the dots on Claude's changes.
+      { key: 'e', label: "clear the dots on Claude's changes" },
     ],
   },
   {

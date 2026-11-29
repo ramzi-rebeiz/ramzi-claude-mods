@@ -2,11 +2,11 @@ import type { EngineInterface } from 'claude-code'
 import type { Look } from './look'
 import type { Layout } from './layout'
 import type { Toolbar } from './toolbar'
-import type { FileNode } from '../types'
+import type { Edit, FileNode } from '../types'
 import { settings, metrics, linking } from './state'
 import type { Seg, RowSpec } from './rows'
 import { formatLoc, counted } from './loc'
-import { humanSize, age, stamp, underAny, dirname, relative, matchSpans, highlight } from './tree'
+import { humanSize, age, stamp, underAny, dirname, relative, matchSpans, highlight, editsUnder } from './tree'
 import { classifyLink } from './links'
 import { CHEVRON_OPEN, CHEVRON_CLOSED, GUARD, isMemory, BRAIN, fileIcon } from './icons'
 import { clean } from './util'
@@ -18,6 +18,9 @@ export type Col = (typeof COLS)[number]
 
 export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
   const { t, unicode, desk, theme, rows, gitColors, addColor, delColor, warnColor, guarded, now, bright, dimmed, ignored, untracked, width, inSet, grepping, pinned, shown, drawn, totals } = c
+  // Ramzi's patch: "Claude touched this" dots, apart from git's letters: amber modified, green created, red deleted, in the palette's modified, added and urgent colours.
+  const below = editsUnder(t.edits ?? {}, t.root)
+  const editColor = (k: Edit) => (k === 'D' ? theme.urgent : k === 'A' ? (gitColors.A ?? addColor) : warnColor)
   const sizePad = desk ? '\u2007' : ' '
   const isLong = (n: FileNode): boolean => settings.longFile > 0 && t.column === 'loc' && n.kind === 'file' && (metrics.locCache.get(n.id) ?? 0) > settings.longFile
   const cellsOf = (n: FileNode): Partial<Record<Col, Seg>> => {
@@ -103,7 +106,11 @@ export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
     const link = isLink ? linking.linkStates.get(n.id) : undefined
     if (isLink && !linking.linkStates.has(n.id)) void classifyLink($, n.id)
     const linkColor = link?.kind === 'broken' || link?.kind === 'circular' ? theme.urgent : link?.kind === 'outside' ? warnColor : theme.muted
-    const cols = Math.max(4, width - r.depth * 2 - 6 - tailCells - badge.length - (isLink ? 2 : 0))
+    // Ramzi's patch: a file Claude changed carries a dot after its name; each folder above it a smaller dot in the boldest change below, with a dim count once there are two or more.
+    const edit = t.edits?.[n.id]
+    const held = n.kind === 'dir' ? below.get(n.id) : undefined
+    const mark: Seg[] = edit ? [{ t: ' ●', c: editColor(edit) }] : held ? [{ t: ' •', c: editColor(held.kind) }, ...(held.n > 1 ? [{ t: String(held.n), c: theme.muted }] : [])] : []
+    const cols = Math.max(4, width - r.depth * 2 - 6 - tailCells - badge.length - (isLink ? 2 : 0) - mark.reduce((w, x) => w + x.t.length, 0))
     const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
     const isCur = n.id === t.cursor
     const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : isCur ? '▎ ' : '  '
@@ -116,6 +123,7 @@ export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
       lit ? { t: glyph + ' ', sh: tone, dim: isDim, one: true } : { t: glyph + ' ', c: iconColor },
       ...(lit ? [{ t: name, sh: tone, dim: isDim, b: isBright }] : hl(name).map(x => ({ t: x.t, c: x.hit ? theme.accent : nameColor, b: x.hit || n.id === t.selected || isCur, s: status === 'D' && n.kind !== 'dir' }))),
       ...(isLink ? [{ t: ' →', c: linkColor }] : []),
+      ...mark,
     ]
     const right: Seg[] = COLS.filter(c => widths[c]).map(c => {
       const cell = cells[c]
@@ -123,7 +131,7 @@ export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
       return cell ? { t: pad, c: cell.c } : { t: pad }
     })
     right.push({ t: badge, c: status && !hasCounts ? gitColor : theme.muted, b: true })
-    return { spec: { id: n.id, left: clean(left), right: clean(right), ...(isPicked ? { on: true as const } : {}) }, n, r, cells, status: hasCounts ? '' : (status ?? ''), gitColor, isIgnored: isIgnored && !hasCounts && !status, iconColor, nameColor, lit, tone, isDim, isBright, isRepo, isGuard, isPicked, isLink, link, linkColor, parts: hl(n.name) }
+    return { spec: { id: n.id, left: clean(left), right: clean(right), ...(isPicked ? { on: true as const } : {}) }, n, r, cells, status: hasCounts ? '' : (status ?? ''), gitColor, isIgnored: isIgnored && !hasCounts && !status, iconColor, nameColor, lit, tone, isDim, isBright, isRepo, isGuard, isPicked, isLink, link, linkColor, parts: hl(n.name), edit, held }
   }
   const rowSpec = (r: (typeof rows)[number]): RowSpec => rowParts(r).spec
   return { cellsOf, branchCells, widths, rowParts, rowSpec }

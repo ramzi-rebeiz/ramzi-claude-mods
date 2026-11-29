@@ -9,7 +9,7 @@ import { paneArgs } from '../hooks/util'
 import { CLEAN, POLICY, POSTER } from '../hooks/peek'
 import { compileRegex, compileSpans, toEre } from '../hooks/regex'
 import { fileRefs, markdownSplit } from '../hooks/refs'
-import { DESK, ICONS } from '../hooks/svg'
+import { DESK, DESK_GIT, ICONS } from '../hooks/svg'
 import { badPattern, stamp } from '../hooks/tree'
 
 type World = {
@@ -453,8 +453,11 @@ test('Windows: backslash paths shimmer, open hands the path to PowerShell as dat
   expect(await texts(ui)).toContain('README.md')
   await $.tool.call({ tool: 'Edit', file_path: 'C:\\Users\\k\\proj\\src\\a.ts', old_string: 'a', new_string: 'b' })
   await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('src', 'orange'))
+  await ui.post({ press: `${root}/src` }, { in: 'rows' })
+  await clock.settle()
   const shown = await texts(ui)
-  expect(shown).toContain('a.ts')
+  expect(shown).toContain(shimmer('a.ts', 'orange'))
   expect(shown).toContain('+1')
   await $.tool.call({ tool: 'Bash', command: 'echo x >> src/a.ts' })
   await clock.settle()
@@ -550,6 +553,9 @@ test('NotebookEdit refreshes git and lists the notebook folder', { timeoutMs: 20
   await $.tool.call({ tool: 'NotebookEdit', notebook_path: `${root}/nb/a.ipynb`, new_source: 'x' })
   await clock.settle()
   expect(ran.filter(a => a[0] === 'git' && a.includes('status')).length).toBeGreaterThan(before)
+  expect(await texts(ui)).not.toContain('a.ipynb')
+  await ui.post({ press: `${root}/nb` }, { in: 'rows' })
+  await clock.settle()
   const shown = await texts(ui)
   expect(shown).toContain('a.ipynb')
   expect(shown).toContain('+4')
@@ -2006,12 +2012,12 @@ test('transparent on with a Claude Code that cannot clear the pane keeps the pal
 
 test('every pane open carries the cleared ground, whatever Claude Code runs the test', () => {
   readOptions({ transparent: 'on' })
-  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'Files: proj' })
+  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'Files' })
   clearPane()
-  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'Files: proj' })
-  expect(paneArgs('/home/k/proj', true)).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'Files: proj', focus: true })
+  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'Files' })
+  expect(paneArgs('/home/k/proj', true)).toEqual({ id: 'filetree', backgroundColor: 'transparent', title: 'Files', focus: true })
   readOptions({})
-  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'Files: proj' })
+  expect(paneArgs('/home/k/proj')).toEqual({ id: 'filetree', title: 'Files' })
 })
 
 test('transparent on in the Desktop app: the palette bg is still painted, since no terminal shows through there', { timeoutMs: 20_000, options: { transparent: 'on', palette: 'fg=#ebdbb2 bg=#1d2021' } }, async ($, on) => {
@@ -2580,6 +2586,10 @@ test('files a Grep or Glob search returns shimmer as reads, relative names resol
   await clock.settle()
   await $.tool.call(hostTool({ tool: 'Grep', pattern: 'x' }))
   await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('sub', 'purple'))
+  expect(await texts(ui)).not.toContain('b.ts')
+  await ui.post({ press: `${root}/sub` }, { in: 'rows' })
+  await clock.settle()
   expect(await texts(ui)).toContain(shimmer('b.ts', 'purple'))
   await $.tool.call(hostTool({ tool: 'Glob', pattern: '*.ts' }))
   await clock.settle()
@@ -2602,6 +2612,9 @@ test('the ignore setting leaves a name out of the listing, the change scan and t
   await clock.settle()
   expect(ran.find(a => a[0] === 'find')).toContain('.spool')
   await $.tool.call(hostTool({ tool: 'Grep', pattern: 'x' }))
+  await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('sub', 'purple'))
+  await ui.post({ press: `${root}/sub` }, { in: 'rows' })
   await clock.settle()
   const shown = await texts(ui)
   expect(shown).toContain(shimmer('a.ts', 'orange'))
@@ -2639,8 +2652,14 @@ test('the ignore setting applies before the reveal cap on a commit and on a Grep
   await clock.settle()
   await $.tool.call({ tool: 'Bash', command: 'git commit -m real' })
   await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('src', 'green'))
+  await ui.post({ press: `${root}/src` }, { in: 'rows' })
+  await clock.settle()
   expect(await texts(ui)).toContain(shimmer('k.ts', 'green'))
   await $.tool.call(hostTool({ tool: 'Grep', pattern: 'x' }))
+  await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('gen', 'purple'))
+  await ui.post({ press: `${root}/gen` }, { in: 'rows' })
   await clock.settle()
   expect(await texts(ui)).toContain(shimmer('g.ts', 'purple'))
   await ui.unmount()
@@ -3273,7 +3292,7 @@ test('terminal: i scopes search to the folder under the cursor, × drops it, and
   await ui.unmount()
 })
 
-test('terminal: the least used toolbar icons drop first when narrow, and auto-collapse closes folders opened for Claude once its activity fades', { timeoutMs: 20_000, options: { glyphs: 'plain', collapse: 'on' } }, async ($, on) => {
+test('terminal: the least used toolbar icons drop first when narrow, and auto-collapse finds nothing to close: a read never opens its folder, and a folder the person opens stays open', { timeoutMs: 20_000, options: { glyphs: 'plain', collapse: 'on' } }, async ($, on) => {
   const root = '/Users/k/proj'
   const clock = world(on, ICON_WORLD(root), [])
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
@@ -3285,19 +3304,13 @@ test('terminal: the least used toolbar icons drop first when narrow, and auto-co
   const ids = async () => treeRows(await ui.drawn()).rows.map(r => r.id.slice(root.length + 1))
   await $.tool.call({ tool: 'Read', file_path: `${root}/src/b.ts` })
   await clock.settle()
-  expect(await ids()).toContain('src/b.ts')
-  await clock.advance(11_000)
-  await clock.settle()
   expect(await ids()).not.toContain('src/b.ts')
-  await $.tool.call({ tool: 'Read', file_path: `${root}/src/b.ts` })
+  expect(await texts(ui)).toContain(shimmer('src', 'purple'))
+  await ui.post({ press: `${root}/src` }, { in: 'rows' })
   await clock.settle()
-  await clock.advance(6_000)
+  expect(await ids()).toContain('src/b.ts')
   await $.tool.call({ tool: 'Read', file_path: `${root}/src/a.ts` })
   await clock.settle()
-  await clock.advance(6_000)
-  await clock.settle()
-  expect(await ids()).toContain('src/b.ts')
-  await ui.post({ press: `${root}/src/a.ts` }, { in: 'rows' })
   await clock.advance(11_000)
   await clock.settle()
   expect(await ids()).toContain('src/b.ts')
@@ -4552,7 +4565,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 
-  test(`with auto-collapse on, a shift+click range ending in a folder Claude opened keeps that folder open, on the ${surface}`, { timeoutMs: 20_000, options: { collapse: 'on' } }, async ($, on) => {
+  test(`with auto-collapse on, a shift+click range ending in a folder the person opened after Claude read in it keeps that folder open, on the ${surface}`, { timeoutMs: 20_000, options: { collapse: 'on' } }, async ($, on) => {
     const root = '/home/k/proj'
     const clock = world(on, RANGE_WORLD(root), [])
     await $.session.start({ cwd: root, surface, isInteractive: true })
@@ -4563,12 +4576,14 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     await clock.advance(3_000)
     await clock.settle()
+    await click(`${root}/src`)
+    await clock.settle()
     await click(`${root}/src/e.ts`, { shift: true })
     await clock.settle()
-    expect(await marked()).toEqual(['e.ts'])
+    expect(await marked()).toEqual(['src', 'e.ts'])
     await clock.advance(11_000)
     await clock.settle()
-    expect(await marked()).toEqual(['e.ts'])
+    expect(await marked()).toEqual(['src', 'e.ts'])
     await ui.unmount()
   })
 }
@@ -5621,7 +5636,7 @@ for (const depth of [12]) {
     }
     dirs[dir] = Array.from({ length: 30 }, (_, i): [string, 'file'] => [`Leaf${i}.java`, 'file'])
     const { clock, ui } = await deskPane($, on, root, dirs)
-    await $.tool.call({ tool: 'Read', file_path: `${dir}/Leaf0.java` })
+    await $.prompt.submit({ text: `look at @${dir.slice(root.length + 1)}/Leaf0.java`, wait: false, origin: { kind: 'composer' } })
     await clock.settle()
     const tree = await ui.drawn()
     withinPage(tree)
@@ -5925,7 +5940,7 @@ for (const [set, surface] of [['plain', 'terminal'], ['auto', 'desktop']] as con
     await clock.settle()
     const ui = await $.ui.mount({ plugin: 'filetree', surface, component: 'Pane', requestId: 'filetree', props: paneProps(60) })
     await clock.settle()
-    await $.tool.call({ tool: 'Read', file_path: `${root}/.claude/rules/x.md` })
+    await $.prompt.submit({ text: 'see @.claude/rules/x.md', wait: false, origin: { kind: 'composer' } })
     await clock.settle()
     const tree = await ui.drawn()
     const icon = (path: string) => (surface === 'terminal'
@@ -6116,3 +6131,150 @@ for (const [theme, folder] of [['dark', 'ansi256(12)'], ['light', 'ansi256(4)']]
     await ui.unmount()
   })
 }
+
+test('a write deep in collapsed folders opens none of them: the top collapsed folder shimmers orange, each folder below shimmers as the person drills in, and the file shimmers once its folder is open', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+  const root = '/home/k/proj'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a', 'dir'], ['top.ts', 'file']], [`${root}/a`]: [['b', 'dir']], [`${root}/a/b`]: [['c.ts', 'file']] }, status: '', numstat: '' }, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const ids = async () => treeRows(await ui.drawn()).rows.map(r => r.id.slice(root.length + 1))
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/a/b/c.ts`, old_string: 'a', new_string: 'b' })
+  await clock.settle()
+  expect(await ids()).toEqual(['a', 'top.ts'])
+  expect(await texts(ui)).toContain(shimmer('a', 'orange'))
+  await ui.post({ press: `${root}/a` }, { in: 'rows' })
+  await clock.settle()
+  expect(await ids()).toEqual(['a', 'a/b', 'top.ts'])
+  expect(await texts(ui)).toContain(shimmer('b', 'orange'))
+  await ui.post({ press: `${root}/a/b` }, { in: 'rows' })
+  await clock.settle()
+  expect(await ids()).toEqual(['a', 'a/b', 'a/b/c.ts', 'top.ts'])
+  expect(await texts(ui)).toContain(shimmer('c.ts', 'orange'))
+  await ui.unmount()
+})
+
+test('follow Claude: a write in a collapsed folder below the view scrolls to that folder and opens nothing', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+  const root = '/home/k/many'
+  const dirs: World['dirs'] = { [root]: Array.from({ length: 40 }, (_, i): [string, 'dir'] => [`d${String(i).padStart(2, '0')}`, 'dir']) }
+  for (const [name] of dirs[root] ?? []) dirs[`${root}/${name}`] = [['x.ts', 'file']]
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs, status: '', numstat: '' }, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } } })
+  await clock.settle()
+  expect(treeRows(await ui.drawn()).rows[0]?.id).toBe(`${root}/d00`)
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/d35/x.ts`, old_string: 'a', new_string: 'b' })
+  await clock.settle()
+  const ids = treeRows(await ui.drawn()).rows.map(r => r.id)
+  expect(ids).toContain(`${root}/d35`)
+  expect(ids).not.toContain(`${root}/d35/x.ts`)
+  expect(ids[0]).not.toBe(`${root}/d00`)
+  expect(await texts(ui)).toContain(shimmer('d35', 'orange'))
+  await ui.unmount()
+})
+
+const DESK_GIT_A = DESK_GIT.A ?? ''
+const DESK_GIT_M = DESK_GIT.M ?? ''
+
+const DOT_WORLD = (root: string): World => ({ os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir'], ['README.md', 'file']], [`${root}/src`]: [['a.ts', 'file'], ['old.ts', 'file']] }, status: '## main\0', numstat: '' })
+
+async function dotWork($: Engine, w: World, clock: { settle: () => Promise<void> }, root: string, bash: boolean) {
+  w.status = '## main\0 M src/a.ts\0'
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/src/a.ts`, old_string: 'a', new_string: 'b' })
+  await clock.settle()
+  await $.tool.call({ tool: 'Write', file_path: `${root}/src/new.ts`, content: 'x' })
+  w.dirs[`${root}/src`] = [['a.ts', 'file'], ['new.ts', 'file'], ['old.ts', 'file']]
+  w.status = '## main\0 M src/a.ts\0?? src/new.ts\0'
+  await clock.settle()
+  if (!bash) return
+  w.dirs[`${root}/src`] = [['a.ts', 'file'], ['new.ts', 'file']]
+  w.status = '## main\0 M src/a.ts\0?? src/new.ts\0 D src/old.ts\0'
+  w.find = `${root}/src\0`
+  await $.tool.call({ tool: 'Bash', command: 'rm src/old.ts' })
+  await clock.settle()
+}
+
+test('terminal: files Claude modifies, creates or deletes keep an amber, green or red dot after the shimmer fades, the folder above shows the boldest one and a count, git letters stay, and e clears the dots', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+  const root = '/home/k/proj'
+  const w = DOT_WORLD(root)
+  const clock = world(on, w, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const row = async (path: string) => treeRows(await ui.drawn()).rows.find(r => r.id === `${root}/${path}`)
+  const dots = async () => treeRows(await ui.drawn()).rows.flatMap(r => r.left.filter(s => s.t === ' ●' || s.t === ' •').map(s => [r.id.slice(root.length + 1), s.t, s.c]))
+  expect(await dots()).toEqual([])
+  expect(await texts(ui)).not.toContain('"key":"button-edits"')
+  await dotWork($, w, clock, root, true)
+  await clock.advance(5_000)
+  await clock.settle()
+  expect(shimmering(await ui.drawn())).toEqual([])
+  expect(await dots()).toEqual([['src', ' •', 'ansi256(1)']])
+  expect((await row('src'))?.left.map(s => s.t)).toContain('3')
+  expect(await texts(ui)).toContain('"key":"button-edits"')
+  await ui.post({ press: `${root}/src` }, { in: 'rows' })
+  await clock.settle()
+  expect(await dots()).toEqual([['src', ' •', 'ansi256(1)'], ['src/a.ts', ' ●', 'ansi256(3)'], ['src/new.ts', ' ●', 'ansi256(2)'], ['src/old.ts', ' ●', 'ansi256(1)']])
+  expect((await row('src/a.ts'))?.right.map(s => s.t)).toContain(' M')
+  expect((await row('README.md'))?.left.some(s => s.t === ' ●')).toBe(false)
+  await ui.post({ key: 'e' }, { in: 'rows' })
+  await clock.settle()
+  expect(await dots()).toEqual([])
+  expect(await texts(ui)).not.toContain('"key":"button-edits"')
+  expect((await row('src/a.ts'))?.right.map(s => s.t)).toContain(' M')
+  await ui.unmount()
+})
+
+test('the dots on what Claude changed outlive the pane closing and opening again, and end with the session', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+  const root = '/home/k/proj'
+  const w = DOT_WORLD(root)
+  const clock = world(on, w, [])
+  on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await dotWork($, w, clock, root, false)
+  const dotted = async () => {
+    const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+    await clock.settle()
+    const src = treeRows(await ui.drawn()).rows.find(r => r.id === `${root}/src`)
+    await ui.unmount()
+    return src?.left.filter(s => s.t === ' •' || s.t === '2').map(s => s.t) ?? []
+  }
+  expect(await dotted()).toEqual([' •', '2'])
+  expect(await dotted()).toEqual([' •', '2'])
+  await $.session.end({ reason: 'other', sessionId: 'test-session', resume: { id: 'test-session' } })
+  await clock.settle()
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(await dotted()).toEqual([])
+})
+
+test('desktop: a changed file draws a solid dot right after its name, the folder above a haloed dot in the boldest colour with a dim count, and the toolbar button clears them', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/proj'
+  const w = { ...DOT_WORLD(root), os: 'darwin' as const, env: { HOME: '/home/k', TMPDIR: '/var/folders/x/T/' } }
+  const clock = world(on, w, [])
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  await dotWork($, w, clock, root, false)
+  const marks = async () => svgs(await ui.drawn()).filter(s => s.alt.includes('by Claude')).map(s => [s.alt, fillOf(s.source)])
+  expect(await marks()).toEqual([['2 changed by Claude below, the boldest created', DESK_GIT_A]])
+  const counts = every(await ui.drawn(), n => has(n, 'type') && n.type === 'Text' && has(propsOf(n), 'tabular') && JSON.stringify(kids(n)) === '["2"]')
+  expect(counts.map(n => propsOf(n))).toEqual([expect.objectContaining({ dimColor: true, size: 'footnote' })])
+  await ui.post({ press: `${root}/src` }, { in: `hit:${root}/src` })
+  await clock.settle()
+  expect(await marks()).toEqual([
+    ['2 changed by Claude below, the boldest created', DESK_GIT_A],
+    ['modified by Claude', DESK_GIT_M],
+    ['created by Claude', DESK_GIT_A],
+  ])
+  await tap(ui, 'edits')
+  await clock.settle()
+  expect(await marks()).toEqual([])
+  expect(JSON.stringify(await ui.drawn())).not.toContain('"key":"button-edits"')
+  await ui.unmount()
+})

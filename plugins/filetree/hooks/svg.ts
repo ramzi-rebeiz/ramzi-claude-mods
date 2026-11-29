@@ -68,6 +68,7 @@ export const ICONS = {
   brain: 'M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18ZM12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18ZM15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4M17.599 6.5a3 3 0 0 0 .399-1.375M6.003 5.125A3 3 0 0 0 6.401 6.5M3.477 10.896a4 4 0 0 1 .585-.396M19.938 10.5a4 4 0 0 1 .585.396M6 18a4 4 0 0 1-1.967-.516M19.967 17.484A4 4 0 0 1 18 18',
   warning: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01',
   tag: 'M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4zM7.5 6.5a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
+  'circle-dot': 'M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
   clawd: 'M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z',
 } as const
 
@@ -246,6 +247,16 @@ export function rowSvg(depth: number, chevron: 'open' | 'closed' | null, icon: I
   const chev = chevron ? glyph(chevron === 'open' ? 'chevron-down' : 'chevron-right', chevronColor, x + (STEP_PX - CHEVRON_PX) / 2, (ROW_PX - CHEVRON_PX) / 2, CHEVRON_PX, 3.2) : ''
   const pic = icon ? glyph(icon, color, x + STEP_PX, (ROW_PX - 16) / 2, 16) : ''
   return frame(w, ROW_PX, guides + chev + pic)
+}
+
+export const DOT_PX = 14
+
+// Ramzi's patch: the dot for a change Claude made: solid on the file itself, smaller inside a soft halo on each folder above it.
+export function dotSvg(color: string, own: boolean): string {
+  const body = own
+    ? `<circle cx="7" cy="12" r="3.5" fill="${color}" stroke="none"/>`
+    : `<circle cx="7" cy="12" r="4.5" fill="${color}" fill-opacity="0.2" stroke="none"/><circle cx="7" cy="12" r="2.25" fill="${color}" stroke="none"/>`
+  return frame(DOT_PX, ROW_PX, body)
 }
 
 export function lineSvg(color: string, h: number): string {

@@ -28,6 +28,9 @@ export type Activity = {
   plain: string
 }
 
+// Ramzi's patch: what Claude did to a file this session, kept apart from git's own letters: modified, added (created) or deleted.
+export type Edit = 'M' | 'A' | 'D'
+
 export type FileTree = {
   root: string
   nodes: FileNode[]
@@ -60,6 +63,8 @@ export type FileTree = {
   preview: string
   previewTop: number
   split: boolean
+  // Ramzi's patch: the files Claude wrote, created or deleted this session, by path, so their dots outlive the shimmer and a reload.
+  edits: Record<string, Edit>
 }
 
 export type Theme = {

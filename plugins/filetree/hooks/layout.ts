@@ -10,6 +10,7 @@ import { peekTarget } from './preview'
 import { BRANCH_ROW } from './consts'
 import { wantTimes, wantSizes, wantCounts, wantLoc } from './sizes'
 import { counted } from './loc'
+import { ancestorsOf } from './tree'
 
 const RUNNING_MAX_MS = 600_000
 export const DESK_ROWS = 150
@@ -47,8 +48,11 @@ export async function layoutOf($: EngineInterface, v: Look) {
   const fixed = splitRows + chrome
   const room = ui.nativeScroll ? Math.max(1, rows.length) : Math.max(5, (e.props.scroll?.bodyRows ?? 40) - fixed)
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
-  const focus = settings.followClaude && t.flashOn ? ([...t.flash].reverse().find(id => id !== BRANCH_ROW) ?? t.cursor) : t.cursor
-  const at = Math.max(0, rows.findIndex(r => r.node.id === focus))
+  const claude = settings.followClaude && t.flashOn ? [...t.flash].reverse().find(id => id !== BRANCH_ROW) : undefined
+  // Ramzi's patch: Claude's file may sit in a folder the person left shut; follow it only as far as its nearest visible folder, the one shimmering, and otherwise leave the view on the cursor.
+  const index = new Map(rows.map((r, i): [string, number] => [r.node.id, i]).reverse())
+  const near = claude ? [claude, ...ancestorsOf(claude, t.root)].map(id => index.get(id)).find(i => i !== undefined) : undefined
+  const at = Math.max(0, near ?? index.get(t.cursor) ?? -1)
   const lit = settings.followClaude && t.flashOn ? rows.findIndex(r => isLit(r.node.id)) : -1
   const cap = Math.max(1, Math.floor(room / 3))
   let from = Math.max(0, Math.min(lit >= 0 && at - lit < room - 2 ? Math.max(0, lit - 1) : at - Math.floor(room / 2), rows.length - room))
