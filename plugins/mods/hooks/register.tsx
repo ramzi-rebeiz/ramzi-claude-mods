@@ -4,7 +4,8 @@ import { claudeDirOf, findPaths, homeOf, isWin, mkdirs } from './platform'
 // The Mods pane: one row per knowledge-work mod, with an On/Off switch that works
 // in every chat (switches.json). Mods that draw something also get Shown/Hidden,
 // kept as "<name>:hidden": true in the same file. Showing a side pane, or the
-// Refresh panel, also leaves an open request for this chat.
+// Refresh panel, also leaves an open request for this chat. A mod with a panel of its own
+// but no switches.json gets an eye that runs its own command (PANE_COMMAND).
 // The list is found on disk, not typed in: every folder under <config>/mods with a
 // plugin.json and a hooks.json that has "modules", every CLAUDE_CODE_PLUGIN_DIRS
 // folder, every plugin in <config>/plugins/installed_plugins.json, and this chat's own
@@ -15,13 +16,24 @@ const TITLE = 'Mods'
 const NOTE = { plugin: 'mods', key: 'note' } as const
 const POLL_MS = 3000
 const SCAN_MS = 10_000
-const BUTTONS_COLS = 26
+// The terminal's controls sit in fixed slots, so every On/Off lines up: a Button is drawn
+// `[ label ]`, so the eye slot fits `[ Hidden ]` (10) and the switch slot `[ Off ]` (7).
+const EYE_COLS = 10
+const SWITCH_COLS = 7
+// The slots, the gap between them and the gap before them.
+const BUTTONS_COLS = EYE_COLS + 1 + SWITCH_COLS + 1
 
 const GOOD = '#16a34a'
 
 // Ramzi's patch: on the desktop app each row draws an icon, an eye and a switch, as in Ben AI's
-// newer pane. The pictures are SVG; DRAWN_COLS is the room the eye and switch take.
-const DRAWN_COLS = 16
+// newer pane. The pictures are SVG in CSS pixels, the slots that hold them are cells: a cell
+// is taken as at least 6 pixels, so the 30-pixel eye gets 5 and the 40-pixel switch 7, and
+// each picture sits at its slot's right edge so every row's pictures line up.
+const DRAWN_EYE_COLS = 5
+const DRAWN_SWITCH_COLS = 7
+const DRAWN_CONTROLS_COLS = DRAWN_EYE_COLS + 1 + DRAWN_SWITCH_COLS
+// The icon (2), the gaps either side of the text (2) and the controls.
+const DRAWN_COLS = 2 + 2 + DRAWN_CONTROLS_COLS
 const INK = '#9ca3af'
 const DIM = '#6b7280'
 const SWITCH_ON = '#34c759'
@@ -58,6 +70,9 @@ const ICON_OF: Record<string, string> = {
   'output-tray': 'inbox',
 }
 const iconOf = (name: string) => ICON_OF[name] ?? 'box'
+// These mods own a panel the switchboard cannot see ($.ui.panes() lists only this plugin's
+// panes), so the eye runs the mod's own command, which toggles its panel in this chat.
+const PANE_COMMAND: Record<string, string> = { 'savvy-progress': 'agents-info', filetree: 'filetree' }
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
 }
@@ -70,7 +85,7 @@ function eyeSvg(shown: boolean, dim: boolean) {
 }
 
 // hide: has a Shown/Hidden switch. ask: Show also leaves an open request. tip: the slash command.
-type Mod = { name: string; title: string; what: string; pane: boolean; hide: boolean; ask: boolean; tip: string }
+type Mod = { name: string; title: string; what: string; hide: boolean; ask: boolean; tip: string }
 // A row in the pane: a known mod or one found on disk. switchable: it has an On/Off switch.
 // Ramzi's patch: via says whose switch it is. file: the mod reads switches.json, so the switch
 // works within 3 seconds. plugin: Claude Code's own (`claude plugin enable|disable`, kept in
@@ -79,13 +94,13 @@ type Mod = { name: string; title: string; what: string; pane: boolean; hide: boo
 type Row = Mod & { switchable: boolean; chatOnly: boolean; via: 'file' | 'plugin' | 'none'; plugin?: string }
 
 const MODS: readonly Mod[] = [
-  { name: 'cache-clock', title: 'Cache Clock', what: 'Counts down until the cache goes cold', pane: false, hide: true, ask: false, tip: '/cacheclock to show or hide' },
-  { name: 'handoff', title: 'Handoff (Refresh)', what: 'Moves a long chat to a fresh one', pane: false, hide: true, ask: true, tip: '/refresh to show it' },
-  { name: 'screen-share', title: 'Screen-Share Mode', what: 'Hides emails, phones and amounts on screen', pane: false, hide: false, ask: false, tip: '/screen-share to hide private data' },
-  { name: 'brain-dump', title: 'Brain-Dump Shaper', what: 'Turns long rambling prompts into clear briefs', pane: false, hide: false, ask: false, tip: '' },
-  { name: 'reflect', title: 'Reflect', what: 'Saves your corrections as lasting rules', pane: false, hide: false, ask: false, tip: '' },
-  { name: 'helper-desk', title: 'Helper Desk', what: 'Task progress bar above the prompt, plus a card per subagent', pane: true, hide: true, ask: true, tip: '/helpers to open' },
-  { name: 'chat-inventory', title: 'Chat Inventory', what: 'Connectors, files and skills this chat used', pane: true, hide: true, ask: true, tip: '/inventory to open' },
+  { name: 'cache-clock', title: 'Cache Clock', what: 'Counts down until the cache goes cold', hide: true, ask: false, tip: '/cacheclock to show or hide' },
+  { name: 'handoff', title: 'Handoff (Refresh)', what: 'Moves a long chat to a fresh one', hide: true, ask: true, tip: '/refresh to show it' },
+  { name: 'screen-share', title: 'Screen-Share Mode', what: 'Hides emails, phones and amounts on screen', hide: false, ask: false, tip: '/screen-share to hide private data' },
+  { name: 'brain-dump', title: 'Brain-Dump Shaper', what: 'Turns long rambling prompts into clear briefs', hide: false, ask: false, tip: '' },
+  { name: 'reflect', title: 'Reflect', what: 'Saves your corrections as lasting rules', hide: false, ask: false, tip: '' },
+  { name: 'helper-desk', title: 'Helper Desk', what: 'Task progress bar above the prompt, plus a card per subagent', hide: true, ask: true, tip: '/helpers to open' },
+  { name: 'chat-inventory', title: 'Chat Inventory', what: 'Connectors, files and skills this chat used', hide: true, ask: true, tip: '/inventory to open' },
 ]
 
 // Module variables reset on a reload; the switches themselves live in the file.
@@ -361,7 +376,6 @@ async function inspect($: EngineInterface, dir: string, chatOnly: boolean): Prom
     title: known?.title ?? titleCase(name),
     what: known?.what ?? (typeof plugin.description === 'string' ? plugin.description : ''),
     tip: known?.tip ?? commands.join(', '),
-    pane: known?.pane ?? false,
     hide: known?.hide ?? false,
     ask: known?.ask ?? false,
     switchable: source.includes('switches.json'),
@@ -485,11 +499,7 @@ export const register: Register = on => {
     return { element: e.element }
   })
   on('ui.press', { plugin: 'mods', element: /^show-.+$/ }, async ($, e) => {
-    await pressShow($, e.element.slice('show-'.length))
-    return { element: e.element }
-  })
-  on('ui.press', { plugin: 'mods', element: /^open-.+$/ }, async ($, e) => {
-    await pressOpen($, e.element.slice('open-'.length))
+    await pressEye($, e.element.slice('show-'.length))
     return { element: e.element }
   })
   on('ui.message', async ($, e, next) => {
@@ -497,7 +507,7 @@ export const register: Register = on => {
     if (e.requestId !== PANE || !data || typeof data !== 'object' || data.press !== true) return next(e)
     const el = e.element
     if (el.startsWith('toggle-')) await pressToggle($, el.slice('toggle-'.length))
-    else if (el.startsWith('show-')) await pressShow($, el.slice('show-'.length))
+    else if (el.startsWith('show-')) await pressEye($, el.slice('show-'.length))
     else return next(e)
     $.ui.invalidate('ui.render')
     return {}
@@ -540,7 +550,9 @@ export const register: Register = on => {
       const off = m.via === 'file' ? isOff(json, m.name) : m.via === 'plugin' ? pluginOff(settings, m.plugin) : false
       const hidden = isHidden(json, m.name)
       const canHide = m.hide && m.via === 'file'
-      const width = m.switchable ? left : cols - (drawn ? 3 : 0)
+      const panel = !canHide && Object.hasOwn(PANE_COMMAND, m.name)
+      const controls = m.switchable || panel
+      const width = controls ? left : cols - (drawn ? 3 : 0)
       const about = (
         <Box flexDirection="column" width={width}>
           <Text bold dimColor={off} wrap="truncate-end">
@@ -573,16 +585,6 @@ export const register: Register = on => {
           )}
         </Box>
       )
-      const openButton = m.pane && m.via === 'file' ? (
-        off || hidden ? (
-          <Text dimColor>Open</Text>
-        ) : (
-          <Button key={`open-${m.name}`} onPress={noop}>
-            Open
-          </Button>
-        )
-      ) : null
-
       if (drawn) {
         return (
           <Box key={`row-${m.name}`} flexDirection="row" gap={1} marginTop={1}>
@@ -590,18 +592,23 @@ export const register: Register = on => {
               {Svg ? <Svg key={`icon-${m.name}-${off ? 'off' : 'on'}`} source={iconSvg(iconOf(m.name), off ? DIM : INK, 16)} alt={`${m.title} icon`} width={16} height={16} /> : null}
             </Box>
             {about}
-            {m.switchable ? (
-              <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
-                {openButton}
-                {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-${off ? 'off' : 'on'}`, eyeSvg(!hidden, off), hidden ? `${m.title} hidden` : `${m.title} shown`, 30, 24) : null}
-                {hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 40, 24)}
+            {controls ? (
+              <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0} width={DRAWN_CONTROLS_COLS}>
+                <Box flexShrink={0} width={DRAWN_EYE_COLS} flexDirection="row" justifyContent="flex-end">
+                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, eyeSvg(!hidden, false), hidden ? `${m.title} hidden` : `${m.title} shown`, 30, 24) : null}
+                  {/* Whether its panel is open cannot be read, so the eye is always drawn open. */}
+                  {panel && !off ? hitBox(`show-${m.name}`, 'panel', eyeSvg(true, false), `${m.title} panel`, 30, 24) : null}
+                </Box>
+                <Box flexShrink={0} width={DRAWN_SWITCH_COLS} flexDirection="row" justifyContent="flex-end">
+                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 40, 24) : null}
+                </Box>
               </Box>
             ) : null}
           </Box>
         )
       }
 
-      if (!m.switchable) {
+      if (!controls) {
         return (
           <Box key={`row-${m.name}`} flexDirection="row" marginTop={1}>
             {about}
@@ -611,20 +618,33 @@ export const register: Register = on => {
       return (
         <Box key={`row-${m.name}`} flexDirection="row" justifyContent="space-between" gap={1} marginTop={1}>
           {about}
-          <Box flexDirection="row" gap={1}>
-            {openButton}
-            {canHide ? (
-              off ? (
-                <Text dimColor>{hidden ? 'Hidden' : 'Shown'}</Text>
-              ) : (
-                <Button key={`show-${m.name}`} onPress={noop}>
-                  {hidden ? <Text dimColor>Hidden</Text> : <Text color={GOOD}>Shown</Text>}
+          <Box flexDirection="row" gap={1} flexShrink={0}>
+            <Box flexShrink={0} width={EYE_COLS}>
+              {canHide ? (
+                off ? (
+                  <Text dimColor>{hidden ? 'Hidden' : 'Shown'}</Text>
+                ) : (
+                  <Button key={`show-${m.name}`} onPress={noop}>
+                    {hidden ? <Text dimColor>Hidden</Text> : <Text color={GOOD}>Shown</Text>}
+                  </Button>
+                )
+              ) : panel ? (
+                off ? (
+                  <Text dimColor>Panel</Text>
+                ) : (
+                  <Button key={`show-${m.name}`} onPress={noop}>
+                    Panel
+                  </Button>
+                )
+              ) : null}
+            </Box>
+            <Box flexShrink={0} width={SWITCH_COLS}>
+              {m.switchable ? (
+                <Button key={`toggle-${m.name}`} onPress={noop}>
+                  {off ? <Text dimColor>Off</Text> : <Text color={GOOD}>On</Text>}
                 </Button>
-              )
-            ) : null}
-            <Button key={`toggle-${m.name}`} onPress={noop}>
-              {off ? <Text dimColor>Off</Text> : <Text color={GOOD}>On</Text>}
-            </Button>
+              ) : null}
+            </Box>
           </Box>
         </Box>
       )
@@ -688,20 +708,18 @@ async function pressShow($: EngineInterface, name: string) {
   }
 }
 
-// Open: for a side pane that is On and Shown, asks this chat to open it again.
-async function pressOpen($: EngineInterface, name: string) {
-  const mod = (await getRows($)).find(m => m.name === name && m.pane && m.via === 'file')
-  if (!mod) return
+// The eye: Shown/Hidden for a mod that reads switches.json, else its own panel command.
+async function pressEye($: EngineInterface, name: string) {
+  const rows = await getRows($)
+  if (rows.some(m => m.name === name && m.hide && m.via === 'file')) return pressShow($, name)
+  const command = Object.hasOwn(PANE_COMMAND, name) ? PANE_COMMAND[name] : undefined
+  const mod = rows.find(m => m.name === name)
+  if (!command || !mod) return
   try {
-    const json = await readSwitches($)
-    if (isOff(json, name) || isHidden(json, name)) {
-      await $.state.set(NOTE, `${mod.title} is ${isOff(json, name) ? 'off' : 'hidden'}. Turn it on and show it first.`)
-      return
-    }
-    await askOpen($, name)
-    await $.state.set(NOTE, `${mod.title} opens in this chat within 3 seconds.`)
+    await $.command.run({ command, args: '' })
+    await $.state.set(NOTE, `${mod.title}'s panel toggled in this chat.`)
   } catch (err) {
-    await log($, `open ${name}`, err)
-    await $.state.set(NOTE, failNote($, `Could not open ${mod.title}`, err))
+    await log($, `panel ${name}`, err)
+    await $.state.set(NOTE, failNote($, `Could not toggle ${mod.title}'s panel`, err))
   }
 }

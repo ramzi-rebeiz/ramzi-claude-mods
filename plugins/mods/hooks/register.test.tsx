@@ -3,10 +3,10 @@ import { expect, mock, test } from 'claude-code/testing'
 const props = { title: 'Mods', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as never
 
 // Ramzi's patch: on the desktop app the switch and the eye are drawn, and a Client layer over
-// each takes the click; Open and the terminal keep their buttons.
+// each takes the click; the terminal keeps its buttons.
 type View = { press: (q: { key: string }) => Promise<unknown>; post: (data: { press: true }, scope?: { in?: string }) => Promise<void> }
 async function hit(v: View, surface: string, key: string) {
-  if (surface === 'desktop' && !key.startsWith('open-')) await v.post({ press: true }, { in: key })
+  if (surface === 'desktop') await v.post({ press: true }, { in: key })
   else await v.press({ key })
 }
 
@@ -139,54 +139,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
-for (const surface of ['desktop', 'terminal'] as const) {
-  test(`Open on a pane mod writes the open request only while it is On and Shown (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
-    const files: Record<string, string> = {}
-    const find = (end: string) => Object.keys(files).find(k => k.endsWith(end))
-    on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
-    on('session.id', async () => ({ value: 'sid-123' }) as never)
-    on('command.register', async () => ({ value: undefined }) as never)
-    mock.clock(on, { now: new Date(2026, 9, 15, 21, 0).getTime() })
-    on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
-    on('fs.exists', async ($, e) => ({ value: (e as { path: string }).path in files || knownFile((e as { path: string }).path) !== undefined }) as never)
-    on('fs.read', async ($, e) => {
-      const path = (e as { path: string }).path
-      const text = path in files ? files[path] : knownFile(path)
-      if (text === undefined) throw new Error(`ENOENT ${path}`)
-      return { value: text } as never
-    })
-    on('fs.write', async ($, e) => {
-      const { path, text } = e as { path: string; text: string }
-      files[path] = text
-      return { value: undefined } as never
-    })
-    on('fs.list', async ($, e) => ({ value: knownList((e as { path?: string }).path ?? '') }) as never)
-    mock.env(on, {})
-
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
-    for (const name of ['helper-desk', 'chat-inventory']) {
-      expect(await v.find({ key: `open-${name}` }), `Open on ${name}`).toBeDefined()
-    }
-    expect(await v.find({ key: 'open-cache-clock' }), 'no Open on a band mod').toBeUndefined()
-
-    await hit(v as never, surface, 'open-helper-desk')
-    const ask = find('/.claude/mods/.open-helper-desk-sid-123') ?? ''
-    expect(ask, 'open request written').not.toBe('')
-    expect(files[ask], 'request file is empty').toBe('')
-    expect(await v.find({ text: 'Helper Desk opens in this chat within 3 seconds.' }), 'note').toBeDefined()
-
-    // Hidden: Open cannot be pressed.
-    await hit(v as never, surface, 'show-chat-inventory')
-    expect(await v.find({ key: 'open-chat-inventory' }), 'no Open while hidden').toBeUndefined()
-    // Off: Open cannot be pressed.
-    await hit(v as never, surface, 'toggle-helper-desk')
-    expect(await v.find({ key: 'open-helper-desk' }), 'no Open while off').toBeUndefined()
-    await hit(v as never, surface, 'show-chat-inventory')
-    expect(await v.find({ key: 'open-chat-inventory' }), 'Open again on an On and Shown mod').toBeDefined()
-  })
-}
-
 // A fake machine: the files sit under any home folder, matched by the end of the path.
 const disk: Record<string, string> = {
   '/.claude/mods/zeta-notes/.claude-plugin/plugin.json': JSON.stringify({ name: 'zeta-notes', description: 'Keeps short notes beside the chat' }),
@@ -282,7 +234,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // Known ones keep their rows, names and extras.
     expect(await v.find({ text: 'Helper Desk' }), 'helper-desk keeps its known name').toBeDefined()
     expect(await v.find({ text: 'long text' }), 'and its known description').toBeUndefined()
-    expect(await v.find({ key: 'open-helper-desk' }), 'and its Open button').toBeDefined()
+    expect(await v.find({ key: 'show-helper-desk' }), 'and its Shown/Hidden').toBeDefined()
     expect(await v.find({ text: 'Cache Clock' }), 'a known mod that is not installed gets no row').toBeUndefined()
     expect(await v.find({ key: 'toggle-brain-dump' }), 'nor does Brain-Dump').toBeUndefined()
     expect(await v.find({ key: 'show-zeta-notes' }), 'a new mod has no Shown/Hidden').toBeUndefined()
@@ -408,5 +360,64 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     await hit(v as never, surface, 'toggle-plain-tool')
     expect(ran.filter(a => a[1] === 'plugin').map(a => a[2]), 'then enable').toEqual(['disable', 'enable'])
+  })
+}
+
+// Ramzi's patch: a mod with a panel of its own and no switches.json gets an eye that runs its command.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the eye on a panel mod runs its own command (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
+    const files: Record<string, string> = {
+      '/opt/p/savvy-progress/.claude-plugin/plugin.json': JSON.stringify({ name: 'savvy-progress', description: 'Progress of each agent' }),
+      '/opt/p/savvy-progress/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
+      '/opt/p/savvy-progress/hooks/register.ts': "await $.command.register({ name: 'agents-info' })",
+      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'savvy-progress@market': [{ installPath: '/opt/p/savvy-progress' }] } }),
+      '/home/tom/.claude/settings.json': JSON.stringify({ enabledPlugins: { 'savvy-progress@market': true } }),
+    }
+    const at = (end: string) => Object.keys(files).find(k => k === end || k.endsWith(end))
+    const ran: string[] = []
+    on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
+    on('session.id', async () => ({ value: 'sid-8' }) as never)
+    on('command.register', async () => ({ value: undefined }) as never)
+    on('command.run', { command: 'agents-info' }, async ($, e) => {
+      ran.push((e as { command: string }).command)
+      return {} as never
+    })
+    mock.clock(on, { now: new Date(2026, 10, 29, 12, 0).getTime() })
+    on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+    on('process.run', async ($, e) => ({ value: { exitCode: 0, stdout: (e as { argv: string[] }).argv[0] === 'uname' ? 'Linux\n' : '', stderr: '' } }) as never)
+    on('fs.exists', async ($, e) => ({ value: at((e as { path: string }).path) !== undefined }) as never)
+    on('fs.read', async ($, e) => {
+      const k = at((e as { path: string }).path)
+      if (k === undefined) throw new Error(`ENOENT ${(e as { path: string }).path}`)
+      return { value: files[k] } as never
+    })
+    on('fs.write', async ($, e) => {
+      const { path, text } = e as { path: string; text: string }
+      files[path] = text
+      return { value: undefined } as never
+    })
+    on('fs.list', async ($, e) => {
+      const path = ((e as { path?: string }).path ?? '').replace(/\/+$/, '')
+      if (path === '/opt/p/savvy-progress/hooks') return { value: [{ name: 'register.ts', kind: 'file', size: 40, mtimeMs: 0, isLink: false }] } as never
+      return { value: [] } as never
+    })
+    mock.env(on, { HOME: '/home/tom' })
+
+    await $.session.start({ source: 'startup', cwd: '/work', surface, isInteractive: true } as never)
+    const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
+    expect(await v.find({ text: 'Savvy Progress' }), 'listed').toBeDefined()
+    expect(await v.find({ key: 'show-savvy-progress' }), 'it has an eye').toBeDefined()
+    expect(await v.find({ key: 'toggle-savvy-progress' }), 'and its Claude Code switch').toBeDefined()
+
+    await hit(v as never, surface, 'show-savvy-progress')
+    expect(ran, 'the eye runs /agents-info').toEqual(['agents-info'])
+    expect(await v.find({ text: "Savvy Progress's panel toggled in this chat." }), 'note').toBeDefined()
+
+    // Turned off in Claude Code's settings, it keeps its switch but loses the eye.
+    files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'savvy-progress@market': false } })
+    await v.unmount()
+    const off = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
+    expect(await off.find({ key: 'toggle-savvy-progress' }), 'still has its switch').toBeDefined()
+    expect(await off.find({ key: 'show-savvy-progress' }), 'no eye while it is off').toBeUndefined()
   })
 }
