@@ -598,6 +598,8 @@ let planShown = false
 let shimmer: { cancel: () => void } | null = null
 let holdTimer: { cancel: () => void } | null = null
 let shimN = 0
+// Set by each terminal drawing of the band; the shimmer clock writes a tick only after one.
+let terminalBand = false
 // The plan nudge: main-chat tool calls this turn, and whether a plan came in.
 let turnCalls = 0
 let turnPlanned = false
@@ -660,7 +662,12 @@ function syncShimmer($: EngineInterface) {
   // Ramzi's patch: only the band above the prompt shimmers, so a hidden band needs no clock.
   const need = !off && !hidden && bandOn && planShown && !!plan?.steps.some(st => st.status === 'in_progress')
   if (need) {
+    // Ramzi's patch: the tick moves only the terminal's text shimmer; the desktop animates in
+    // CSS, and each needless tick redrew it. A tick is written only while a terminal band draws.
+    if (!shimmer) terminalBand = true
     shimmer ??= $.clock.every(SHIMMER_MS, () => {
+      if (!terminalBand) return
+      terminalBand = false
       shimN += 1
       void $.state.set(SHIM, shimN).catch(() => undefined)
     })
@@ -904,12 +911,26 @@ function scoped(where: string, svg: string): string {
   return svg.split(S).join(`hd${h.toString(36)}-`)
 }
 
+/**
+ * Ramzi's patch: the desktop redraws these pictures several times a second (the card clock, the
+ * plan), and every redraw restarts their CSS animations from zero, so they jittered together.
+ * Each animation now starts at the phase the wall clock says it has reached, so a redraw picks
+ * up where the last drawing was and is invisible.
+ */
+// The engine's clock ($.clock.now), read at the start of each drawing, so tests draw the same.
+let wallMs = 0
+const phaseAt = (dur: number, offset = 0) => `-${(((wallMs / 1000) + offset) % dur).toFixed(2)}s`
 /** Twinkle classes s0 to s3, out of phase; `slow` for a finished bar. */
-const twinkleCss = (slow: boolean) =>
-  `.${S}s0,.${S}s1,.${S}s2,.${S}s3{animation:${S}tw ${slow ? 3.2 : 2.1}s ease-in-out infinite}` +
-  `.${S}s1{animation-duration:${slow ? 3.8 : 2.7}s;animation-delay:-.7s}.${S}s2{animation-duration:${slow ? 4.4 : 1.8}s;animation-delay:-1.3s}` +
-  `.${S}s3{animation-duration:${slow ? 3.5 : 3.1}s;animation-delay:-.4s}` +
-  `@keyframes ${S}tw{0%,100%{opacity:.95}50%{opacity:${slow ? 0.55 : 0.15}}}`
+const twinkleCss = (slow: boolean) => {
+  const [d0, d1, d2, d3] = slow ? [3.2, 3.8, 4.4, 3.5] : [2.1, 2.7, 1.8, 3.1]
+  return (
+    `.${S}s0{animation:${S}tw ${d0}s ease-in-out ${phaseAt(d0)} infinite}` +
+    `.${S}s1{animation:${S}tw ${d1}s ease-in-out ${phaseAt(d1, 0.7)} infinite}` +
+    `.${S}s2{animation:${S}tw ${d2}s ease-in-out ${phaseAt(d2, 1.3)} infinite}` +
+    `.${S}s3{animation:${S}tw ${d3}s ease-in-out ${phaseAt(d3, 0.4)} infinite}` +
+    `@keyframes ${S}tw{0%,100%{opacity:.95}50%{opacity:${slow ? 0.55 : 0.15}}}`
+  )
+}
 
 /** Dither squares over `w` by `h` pixels: sparse at the left, dense at the right. */
 function sparkles(w: number, h: number, size: number, base: number, rise: number, salt = 0): string {
@@ -965,8 +986,8 @@ function bandSvg(p: BandPlan, W: number, where = 'band'): string {
 .${S}tt{fill:#1f1f1f}.${S}pc{fill:#6b6b6b}.${S}k{fill:#ece9fb}.${S}tk{fill:#c9c2f0}
 @media (prefers-color-scheme: dark){.${S}tt{fill:#ececec}.${S}pc{fill:#a3a3a3}.${S}k{fill:#2a2640}.${S}tk{fill:#4c4470}}
 ${twinkleCss(finished)}
-.${S}lv{animation:${S}gl 1.6s ease-in-out infinite}@keyframes ${S}gl{0%,100%{opacity:.18}50%{opacity:.5}}
-.${S}sh{animation:${S}sw 2.6s linear infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}
+.${S}lv{animation:${S}gl 1.6s ease-in-out ${phaseAt(1.6)} infinite}@keyframes ${S}gl{0%,100%{opacity:.18}50%{opacity:.5}}
+.${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}
 @media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}}
 </style>
 <defs>
@@ -1011,7 +1032,7 @@ function cardBarSvg(phase: HelperPhase, color: string, W: number, seat: number):
   return scoped(`card${seat}`, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" overflow="hidden">
 <style>
 ${twinkleCss(!working)}
-.${S}br{animation:${S}br 2.4s ease-in-out infinite}
+.${S}br{animation:${S}br 2.4s ease-in-out ${phaseAt(2.4)} infinite}
 @keyframes ${S}br{0%,100%{opacity:.4}50%{opacity:.8}}
 @media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}br{animation:none}}
 </style>
@@ -1307,6 +1328,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    wallMs = await $.clock.now()
     const { value: isOff = false } = await $.state.get(OFF)
     if (isOff || off) return next(e)
     const els = $.ui.resolve(e)
@@ -1582,6 +1604,7 @@ export const register: Register = on => {
 
   // The task bar above the prompt: it moves each time a to-do or plan step is marked done.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    wallMs = await $.clock.now()
     if (off || e.props.hasSurvey) return next(e)
     const { value: isOff = false } = await $.state.get(OFF)
     const { value: isHidden = false } = await $.state.get(HIDDEN)
@@ -1598,6 +1621,7 @@ export const register: Register = on => {
     const dismiss = <Button key="plan-dismiss" label="✕" plain dimColor role="dismiss" onPress={() => undefined} />
     // Ramzi's patch: the row is barRow, which the Tasks pane draws too.
     const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : null
+    if (!Svg) terminalBand = true
     const tick = Svg ? 0 : (await $.state.get(SHIM)).value ?? 0
     const { row, w, line } = barRow({ Box, Text, Svg }, p, cols, tick, dismiss, 0, 'band')
     return (

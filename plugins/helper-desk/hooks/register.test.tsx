@@ -350,6 +350,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
       // Ramzi's patch: a working bar breathes in place; nothing slides, so a redraw cannot make it jump.
       expect(String(bars[0]!.props.source), 'no sliding piece').not.toMatch(/translateX/)
       expect(String(bars[0]!.props.source), 'it breathes').toMatch(/@keyframes hd[0-9a-z]+-br\{/)
+      // Ramzi's patch: each animation starts at the wall clock's phase, so a redraw does not restart it.
+      expect(String(bars[0]!.props.source), 'phase-locked start').toMatch(/ease-in-out -[0-9]+\.[0-9]{2}s infinite/)
     } else {
       expect(await v.find({ text: /^[█░]{20,}$/ }), 'one bar of thick blocks').toBeDefined()
     }
