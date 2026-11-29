@@ -553,24 +553,27 @@ export const register: Register = on => {
       const panel = !canHide && Object.hasOwn(PANE_COMMAND, m.name)
       const controls = m.switchable || panel
       const width = controls ? left : cols - (drawn ? 3 : 0)
+      // The desktop app draws proportional text, narrower than a cell per letter, so a cut by
+      // letter count stops short; there the box's own truncate-end cuts at its real edge.
+      const fit = (text: string) => (drawn ? text : cut(text, width))
       const about = (
         <Box flexDirection="column" width={width}>
           <Text bold dimColor={off} wrap="truncate-end">
-            {cut(m.title, width)}
+            {fit(m.title)}
           </Text>
           {m.what ? (
             <Text dimColor wrap="truncate-end">
-              {cut(m.what, width)}
+              {fit(m.what)}
             </Text>
           ) : null}
           {m.tip ? (
             <Text dimColor italic wrap="truncate-end">
-              {cut(m.tip, width)}
+              {fit(m.tip)}
             </Text>
           ) : null}
           {m.via === 'plugin' ? (
             <Text dimColor italic wrap="truncate-end">
-              {cut('Switches from the next chat', width)}
+              {fit('Switches from the next chat')}
             </Text>
           ) : null}
           {m.chatOnly ? (
