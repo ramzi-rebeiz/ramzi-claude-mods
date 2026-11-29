@@ -27,7 +27,7 @@ const GOOD = '#16a34a'
 
 // Ramzi's patch: on the desktop app each row draws an icon, an eye and a switch, as in Ben AI's
 // newer pane. The pictures are SVG in CSS pixels, the slots that hold them are cells: the
-// desktop app reports a cell as about 8 pixels (helper-desk sizes its bar the same way),
+// desktop app reports a cell as about 8 pixels (tasks-and-agents sizes its bar the same way),
 // so the 26-pixel eye gets 4 and the 36-pixel switch 5. Each picture sits at its slot's right
 // edge, with no gap between the slots, so the eye sits beside the switch and every row's
 // pictures line up; the cells left over go to the title.
@@ -61,18 +61,17 @@ const ICON_OF: Record<string, string> = {
   handoff: 'arrow',
   'screen-share': 'shield',
   'brain-dump': 'pencil',
-  'helper-desk': 'sliders',
-  'chat-inventory': 'clipboard',
-  filetree: 'tree',
+  'tasks-and-agents': 'sliders',
+  'context-inventory': 'clipboard',
+  'file-tree': 'tree',
   'context-gauge': 'gauge',
   'output-tray': 'inbox',
 }
 const iconOf = (name: string) => ICON_OF[name] ?? 'box'
-// Display names for mods whose id reads badly title-cased (filetree would show as "Filetree").
-const TITLE_OF: Record<string, string> = { filetree: 'File Tree' }
 // These mods own a panel the switchboard cannot see ($.ui.panes() lists only this plugin's
 // panes), so the eye runs the mod's own command, which toggles its panel in this chat.
-const PANE_COMMAND: Record<string, string> = { filetree: 'filetree' }
+// Ramzi's patch: file-tree keeps its /filetree command.
+const PANE_COMMAND: Record<string, string> = { 'file-tree': 'filetree' }
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
 }
@@ -98,9 +97,10 @@ const MODS: readonly Mod[] = [
   { name: 'handoff', title: 'Handoff (Refresh)', what: 'Moves a long chat to a fresh one', hide: true, ask: true, tip: '/refresh to show it' },
   { name: 'screen-share', title: 'Screen-Share Mode', what: 'Hides emails, phones and amounts on screen', hide: false, ask: false, tip: '/screen-share to hide private data' },
   { name: 'brain-dump', title: 'Brain-Dump Shaper', what: 'Turns long rambling prompts into clear briefs', hide: false, ask: false, tip: '' },
-  // Ramzi's patch: helper-desk is shown as Tasks and Agents; its id and /helpers stay, so saved switches keep working.
-  { name: 'helper-desk', title: 'Tasks and Agents', what: 'Task list and progress bar, plus a card per subagent', hide: true, ask: true, tip: '/helpers to open' },
-  { name: 'chat-inventory', title: 'Context Inventory', what: 'Connectors, files and skills this chat used', hide: true, ask: true, tip: '/inventory to open' },
+  // Ramzi's patch: Ben AI's helper-desk and chat-inventory, renamed tasks-and-agents (/tasks-agents) and
+  // context-inventory (/context-inventory) on 2026-11-29, with their switches.json keys.
+  { name: 'tasks-and-agents', title: 'Tasks and Agents', what: 'Task list and progress bar, plus a card per subagent', hide: true, ask: true, tip: '/tasks-agents to open' },
+  { name: 'context-inventory', title: 'Context Inventory', what: 'Connectors, files and skills this chat used', hide: true, ask: true, tip: '/context-inventory to open' },
 ]
 
 // Module variables reset on a reload; the switches themselves live in the file.
@@ -373,7 +373,8 @@ async function inspect($: EngineInterface, dir: string, chatOnly: boolean): Prom
   const commands = commandsIn(source).map(c => `/${c}`)
   return {
     name,
-    title: known?.title ?? (Object.hasOwn(TITLE_OF, name) ? TITLE_OF[name]! : titleCase(name)),
+    // Ramzi's patch: file-tree title-cases to File Tree by itself, so no table of display names.
+    title: known?.title ?? titleCase(name),
     what: known?.what ?? (typeof plugin.description === 'string' ? plugin.description : ''),
     tip: known?.tip ?? commands.join(', '),
     hide: known?.hide ?? false,

@@ -12,7 +12,7 @@ async function hit(v: View, surface: string, key: string) {
 
 // The seven mods the pane knows by name, installed in a mods folder and each reading
 // switches.json: the pane draws a known mod's row only when it finds that mod installed.
-const KNOWN = ['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'helper-desk', 'chat-inventory']
+const KNOWN = ['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'tasks-and-agents', 'context-inventory']
 function knownFile(path: string): string | undefined {
   const m = /\/mods\/([^/]+)\/(\.claude-plugin\/plugin\.json|hooks\/hooks\.json|hooks\/register\.tsx)$/.exec(path)
   if (!m || !KNOWN.includes(m[1] ?? '')) return undefined
@@ -71,8 +71,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
     expect(await v.find({ text: /Off means off in every chat\. Hidden keeps it on but out of sight\. Changes apply within 3 seconds\./ }), 'footer').toBeDefined()
     expect(await v.find({ text: 'New mods appear here by themselves.' }), 'footer line on new mods').toBeDefined()
-    // Ramzi's patch: helper-desk is shown as Tasks and Agents.
-    expect(await v.find({ text: 'Tasks and Agents' }), 'helper-desk shows as Tasks and Agents').toBeDefined()
+    // Ramzi's patch: tasks-and-agents is shown as Tasks and Agents.
+    expect(await v.find({ text: 'Tasks and Agents' }), 'tasks-and-agents shows as Tasks and Agents').toBeDefined()
     expect(await v.find({ key: 'show-brain-dump' }), 'no Shown/Hidden on brain-dump').toBeUndefined()
     expect(await v.find({ text: '/cacheclock to show or hide' }), 'tip under Cache Clock').toBeDefined()
     expect(await v.find({ text: '/screen-share to hide private data' }), 'tip under Screen-Share').toBeDefined()
@@ -84,23 +84,23 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock off').toEqual({ 'cache-clock': false })
     expect(await v.find({ text: 'Cache Clock is off in every chat.' }), 'note after the press').toBeDefined()
 
-    // Tasks and Agents (helper-desk): Hide, then Show, which clears the flag and leaves the empty request file for this chat.
-    await hit(v as never, surface, 'show-helper-desk')
-    expect(JSON.parse(files[sw] ?? '{}'), 'desk hidden').toEqual({ 'cache-clock': false, 'helper-desk:hidden': true })
-    expect(find('/.claude/mods/.open-helper-desk-sid-123'), 'no request on Hide').toBeUndefined()
-    await hit(v as never, surface, 'show-helper-desk')
+    // Tasks and Agents (tasks-and-agents): Hide, then Show, which clears the flag and leaves the empty request file for this chat.
+    await hit(v as never, surface, 'show-tasks-and-agents')
+    expect(JSON.parse(files[sw] ?? '{}'), 'desk hidden').toEqual({ 'cache-clock': false, 'tasks-and-agents:hidden': true })
+    expect(find('/.claude/mods/.open-tasks-and-agents-sid-123'), 'no request on Hide').toBeUndefined()
+    await hit(v as never, surface, 'show-tasks-and-agents')
     expect(JSON.parse(files[sw] ?? '{}'), 'desk shown').toEqual({ 'cache-clock': false })
-    const ask = find('/.claude/mods/.open-helper-desk-sid-123') ?? ''
+    const ask = find('/.claude/mods/.open-tasks-and-agents-sid-123') ?? ''
     expect(ask, 'request file has the session id').not.toBe('')
     expect(files[ask], 'request file is empty').toBe('')
 
     // Off: Shown/Hidden cannot be pressed for that mod, and On brings the key back out.
-    await hit(v as never, surface, 'toggle-helper-desk')
-    expect(await v.find({ key: 'show-helper-desk' }), 'no Shown/Hidden button while off').toBeUndefined()
+    await hit(v as never, surface, 'toggle-tasks-and-agents')
+    expect(await v.find({ key: 'show-tasks-and-agents' }), 'no Shown/Hidden button while off').toBeUndefined()
     expect(await v.find({ key: 'show-cache-clock' }), 'nor for Cache Clock, which is off').toBeUndefined()
-    expect(JSON.parse(files[sw] ?? '{}'), 'both off').toEqual({ 'cache-clock': false, 'helper-desk': false })
+    expect(JSON.parse(files[sw] ?? '{}'), 'both off').toEqual({ 'cache-clock': false, 'tasks-and-agents': false })
     await hit(v as never, surface, 'toggle-cache-clock')
-    expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock back on: key removed').toEqual({ 'helper-desk': false })
+    expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock back on: key removed').toEqual({ 'tasks-and-agents': false })
   })
 }
 
@@ -155,9 +155,9 @@ const disk: Record<string, string> = {
   '/.claude/mods/not-a-mod/hooks/hooks.json': JSON.stringify({ hooks: {} }),
   '/.claude/mods/mods/.claude-plugin/plugin.json': JSON.stringify({ name: 'mods' }),
   '/.claude/mods/mods/hooks/hooks.json': JSON.stringify({ modules: ['./register.tsx'] }),
-  '/.claude/mods/helper-desk/.claude-plugin/plugin.json': JSON.stringify({ name: 'helper-desk', description: 'long text' }),
-  '/.claude/mods/helper-desk/hooks/hooks.json': JSON.stringify({ modules: ['./register.tsx'] }),
-  '/.claude/mods/helper-desk/hooks/register.tsx': "readSwitch('switches.json')",
+  '/.claude/mods/tasks-and-agents/.claude-plugin/plugin.json': JSON.stringify({ name: 'tasks-and-agents', description: 'long text' }),
+  '/.claude/mods/tasks-and-agents/hooks/hooks.json': JSON.stringify({ modules: ['./register.tsx'] }),
+  '/.claude/mods/tasks-and-agents/hooks/register.tsx': "readSwitch('switches.json')",
   '/opt/extra/alpha-env/.claude-plugin/plugin.json': JSON.stringify({ name: 'alpha-env', description: 'Found through the env list' }),
   '/opt/extra/alpha-env/hooks/hooks.json': JSON.stringify({ modules: ['./register.tsx'] }),
   '/opt/extra/alpha-env/hooks/register.tsx': "'switches.json'",
@@ -169,7 +169,7 @@ const disk: Record<string, string> = {
   '/.claude/dev-mods/sid-123/brand-new/hooks/register.tsx': "'switches.json'",
 }
 const dirs: Record<string, string[]> = {
-  '/.claude/mods': ['zeta-notes', 'plain-tool', 'not-a-mod', 'mods', 'helper-desk'],
+  '/.claude/mods': ['zeta-notes', 'plain-tool', 'not-a-mod', 'mods', 'tasks-and-agents'],
   '/.claude/dev-mods/sid-123': ['brand-new'],
   '/.claude/plugins/cache': ['anthropic'],
   '/.claude/plugins/cache/anthropic': ['replay-theater'],
@@ -237,16 +237,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     // Known ones keep their rows, names and extras.
     // Ramzi's patch: its known name is Tasks and Agents.
-    expect(await v.find({ text: 'Tasks and Agents' }), 'helper-desk keeps its known name').toBeDefined()
+    expect(await v.find({ text: 'Tasks and Agents' }), 'tasks-and-agents keeps its known name').toBeDefined()
     expect(await v.find({ text: 'long text' }), 'and its known description').toBeUndefined()
-    expect(await v.find({ key: 'show-helper-desk' }), 'and its Shown/Hidden').toBeDefined()
+    expect(await v.find({ key: 'show-tasks-and-agents' }), 'and its Shown/Hidden').toBeDefined()
     expect(await v.find({ text: 'Cache Clock' }), 'a known mod that is not installed gets no row').toBeUndefined()
     expect(await v.find({ key: 'toggle-brain-dump' }), 'nor does Brain-Dump').toBeUndefined()
     expect(await v.find({ key: 'show-zeta-notes' }), 'a new mod has no Shown/Hidden').toBeUndefined()
 
     // Order: the old table, then new ones A to Z, then this chat's own.
     const order = (await v.findAll({ type: 'Box' })).map(b => b.key ?? '').filter(k => k.startsWith('row-')).map(k => k.slice(4))
-    expect(order[0], 'the one installed known mod first').toBe('helper-desk')
+    expect(order[0], 'the one installed known mod first').toBe('tasks-and-agents')
     expect(order.slice(1), 'then A to Z, then this chat only').toEqual(['alpha-env', 'plain-tool', 'replay-theater', 'zeta-notes', 'brand-new'])
 
     // A found mod switches like a known one.
@@ -372,11 +372,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`the eye on a panel mod runs its own command (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
     const files: Record<string, string> = {
-      '/opt/p/filetree/.claude-plugin/plugin.json': JSON.stringify({ name: 'filetree', description: 'Progress of each agent' }),
-      '/opt/p/filetree/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
-      '/opt/p/filetree/hooks/register.ts': "await $.command.register({ name: 'filetree' })",
-      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'filetree@market': [{ installPath: '/opt/p/filetree' }] } }),
-      '/home/tom/.claude/settings.json': JSON.stringify({ enabledPlugins: { 'filetree@market': true } }),
+      '/opt/p/file-tree/.claude-plugin/plugin.json': JSON.stringify({ name: 'file-tree', description: 'Progress of each agent' }),
+      '/opt/p/file-tree/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
+      '/opt/p/file-tree/hooks/register.ts': "await $.command.register({ name: 'filetree' })",
+      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'file-tree@market': [{ installPath: '/opt/p/file-tree' }] } }),
+      '/home/tom/.claude/settings.json': JSON.stringify({ enabledPlugins: { 'file-tree@market': true } }),
     }
     const at = (end: string) => Object.keys(files).find(k => k === end || k.endsWith(end))
     const ran: string[] = []
@@ -403,7 +403,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     })
     on('fs.list', async ($, e) => {
       const path = ((e as { path?: string }).path ?? '').replace(/\/+$/, '')
-      if (path === '/opt/p/filetree/hooks') return { value: [{ name: 'register.ts', kind: 'file', size: 40, mtimeMs: 0, isLink: false }] } as never
+      if (path === '/opt/p/file-tree/hooks') return { value: [{ name: 'register.ts', kind: 'file', size: 40, mtimeMs: 0, isLink: false }] } as never
       return { value: [] } as never
     })
     mock.env(on, { HOME: '/home/tom' })
@@ -411,18 +411,18 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.session.start({ source: 'startup', cwd: '/work', surface, isInteractive: true } as never)
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
     expect(await v.find({ text: 'File Tree' }), 'listed as File Tree').toBeDefined()
-    expect(await v.find({ key: 'show-filetree' }), 'it has an eye').toBeDefined()
-    expect(await v.find({ key: 'toggle-filetree' }), 'and its Claude Code switch').toBeDefined()
+    expect(await v.find({ key: 'show-file-tree' }), 'it has an eye').toBeDefined()
+    expect(await v.find({ key: 'toggle-file-tree' }), 'and its Claude Code switch').toBeDefined()
 
-    await hit(v as never, surface, 'show-filetree')
+    await hit(v as never, surface, 'show-file-tree')
     expect(ran, 'the eye runs /filetree').toEqual(['filetree'])
     expect(await v.find({ text: "File Tree's panel toggled in this chat." }), 'note').toBeDefined()
 
     // Turned off in Claude Code's settings, it keeps its switch but loses the eye.
-    files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'filetree@market': false } })
+    files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'file-tree@market': false } })
     await v.unmount()
     const off = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
-    expect(await off.find({ key: 'toggle-filetree' }), 'still has its switch').toBeDefined()
-    expect(await off.find({ key: 'show-filetree' }), 'no eye while it is off').toBeUndefined()
+    expect(await off.find({ key: 'toggle-file-tree' }), 'still has its switch').toBeDefined()
+    expect(await off.find({ key: 'show-file-tree' }), 'no eye while it is off').toBeUndefined()
   })
 }

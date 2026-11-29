@@ -1,0 +1,727 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+/** The `on` a test body is handed. */
+type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
+
+type Agent = { id: string; description: string; type: string; status: string }
+
+/** The file `path` names: exact, or a key led by a star that any home can end with. */
+const keyOf = (files: Record<string, string>, path: string) =>
+  path in files ? path : Object.keys(files).find(k => k.startsWith('*') && path.endsWith(k.slice(1)))
+
+/** Each tool spec the mod registered, newest test only. */
+let specs: { isDeferred?: boolean }[] = []
+
+/** Mocks every $ call the mod makes; `files` stands in for the disk. */
+function rig(on: On, files: Record<string, string>) {
+  const ids = ['agent-a1', 'agent-a2', 'agent-a3']
+  const agents: Agent[] = []
+  const statuses: (string | undefined)[] = []
+  const opened: string[] = []
+  const closed: string[] = []
+  const ran: string[][] = []
+  const toasts: string[] = []
+
+  on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
+  on('session.id', async () => ({ value: 'sess1' }) as never)
+  on('session.usage', async () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: 0.42 } } }) as never)
+  on('command.register', async () => ({ value: undefined }) as never)
+  on('tool.register', async ($, e) => {
+    specs.push(e as { isDeferred?: boolean })
+    return { value: { tool: 'mcp__tasks-and-agents__plan' } } as never
+  })
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('agent.spawn', async ($, e) => {
+    const { description, subagentType } = e as { description: string; subagentType: string }
+    const id = ids[agents.length]!
+    agents.push({ id, description, type: subagentType, status: 'running' })
+    return { model: 'claude-opus-5-5', agentId: id } as never
+  })
+  on('agent.list', async () => ({ value: agents.map(a => ({ ...a })) }) as never)
+  on('ui.open', async ($, e) => {
+    opened.push((e as { id: string }).id)
+    return { value: { isPlaced: true } } as never
+  })
+  on('ui.close', async ($, e) => {
+    closed.push((e as { id: string }).id)
+    return { value: undefined } as never
+  })
+  on('ui.status', async ($, e) => {
+    statuses.push((e as { text: string | undefined }).text)
+    return { value: undefined } as never
+  })
+  on('ui.toast', async ($, e) => {
+    toasts.push((e as { text: string }).text)
+    return { value: undefined } as never
+  })
+  on('tool.call', async () => ({ result: 'ok' }) as never)
+  // Beneath the plugins a pane nobody draws is empty.
+  on('ui.render', async ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return (<Box />) as never
+  })
+  on('turn.complete', async () => ({ text: '' }) as never)
+  on('fs.exists', async ($, e) => ({ value: keyOf(files, (e as { path: string }).path) !== undefined }) as never)
+  on('fs.read', async ($, e) => ({ value: files[keyOf(files, (e as { path: string }).path) ?? ''] ?? '' }) as never)
+  on('fs.write', async ($, e) => {
+    const { path, text } = e as { path: string; text: string }
+    files[path] = text
+    return { value: undefined } as never
+  })
+  on('process.run', async ($, e) => {
+    const argv = (e as { argv?: string[]; command?: string[] }).argv ?? (e as { command?: string[] }).command ?? []
+    ran.push(argv)
+    const hit = argv[0] === 'rm' ? keyOf(files, argv[argv.length - 1]!) : undefined
+    if (hit) delete files[hit]
+    return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+  })
+  return { agents, statuses, opened, closed, ran, clock, toasts }
+}
+
+/** What the band says: the drawing's alt text on desktop, every text in the terminal. */
+async function bandSays(v: { find: (q: object) => Promise<unknown>; findAll: (q: object) => Promise<unknown[]> }, surface: 'desktop' | 'terminal') {
+  if (surface === 'desktop') {
+    const svg = (await v.find({ type: 'Svg' })) as { props: { alt?: string } } | undefined
+    return svg ? String(svg.props.alt) : ''
+  }
+  return ((await v.findAll({ type: 'Text' })) as { text: string }[]).map(t => t.text).join(' ')
+}
+
+const bandProps = (bodyColumns = 40) => ({ isWorking: true, hasSurvey: false, maxRows: 20, bodyColumns, scroll: {}, view: {} }) as never
+
+/** The plan file this chat writes, whatever the home. */
+const planFile = (files: Record<string, string>) => Object.keys(files).find(k => k.endsWith('/.claude/mods-state/plan-sess1.json'))
+
+const steps4 = (done: number, live: boolean) =>
+  ['Read the brief', 'Draft the outline', 'Build the slides', 'Check the deck'].map((text, i) => ({
+    text,
+    status: i < done ? 'completed' : i === done && live ? 'in_progress' : 'pending',
+  }))
+
+const props = (bodyColumns = 60) =>
+  ({ title: 'Helpers', isFocused: false, bodyColumns, placement: 'dock', scroll: {}, view: {} }) as never
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`two helpers get live cards, then both are done (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { agents, statuses, opened, clock } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    // A plain signature: the connector-typed one is too deep for tsc.
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+
+    const spawn = (description: string, subagentType: string, model: string, n: number) =>
+      $.agent.spawn({ tool_use_id: `spawn${n}`, prompt: 'Do the job.', description, subagentType, model } as never)
+    await spawn('Read the research notes', 'Explore', 'haiku', 1)
+    await spawn('Find invoice threads', 'general-purpose', 'opus', 2)
+    await clock.settle()
+    // Ramzi's patch: the pane no longer opens by itself when helpers start.
+    expect(opened, 'pane stays closed until asked').not.toContain('tasks-agents')
+
+    await callTool({ tool: 'Read', tool_use_id: 'c1', file_path: '/Users/test/vault/research.md', agentId: 'agent-a1' } as never)
+    await callTool({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'c2', query: 'invoice', agentId: 'agent-a2' } as never)
+    await clock.advance(5_000)
+
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /Read the research notes/ }), 'first description').toBeDefined()
+    expect(await v.find({ text: /Find invoice threads/ }), 'second description').toBeDefined()
+    expect(await v.find({ text: /Step 1 · Reading research\.md/ }), 'Read in words').toBeDefined()
+    expect(await v.find({ text: /Gmail: search threads/ }), 'Gmail connector in words').toBeDefined()
+    expect(await v.find({ type: 'Text', text: /^Running · 2\s*$/ }), 'Running heading with its count').toBeDefined()
+    const runHead = await v.find({ key: 'head-running' })
+    expect(runHead?.props.backgroundColor, 'Running sits in a green box').toBe('#16a34a')
+    expect(await v.find({ text: /Explore · Haiku/ }), 'type and model').toBeDefined()
+    expect(await v.find({ text: /^Time$/ }), 'time tile').toBeDefined()
+    expect(await v.find({ type: 'Text', text: /^Total chat cost$/ }), 'Total chat cost label').toBeDefined()
+    expect(await v.find({ text: /\$0\.42/ }), 'chat cost from the engine').toBeDefined()
+    expect(await v.find({ text: /^Subagent tokens$/ }), 'no tokens tile before any usage').toBeUndefined()
+    expect(statuses.every(t => t === undefined), 'no footer status line').toBe(true)
+
+    const usage = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 30000, cache_creation_input_tokens: 2000, model: 'claude-opus-5-5' }
+    await $.turn.complete({ answer: 'Found it.', agentId: 'agent-a1', reason: 'answer', durationMs: 4000, isAborted: false, turnId: 't1', usage } as never)
+    await clock.settle()
+    expect(await v.find({ type: 'Text', text: /^Finished · 1\s*$/ }), 'Finished heading with its count').toBeDefined()
+    expect((await v.find({ key: 'head-finished' }))?.props.backgroundColor, 'Finished sits in a yellow box').toBe('#eab308')
+    expect(await v.find({ text: /^Subagent tokens$/ }), 'subagent tokens tile from usage').toBeDefined()
+    expect(await v.find({ text: /34k tokens/ }), 'card tokens').toBeDefined()
+    expect(statuses[statuses.length - 1], 'still no footer status').toBeUndefined()
+
+    // The 2 s poll sees the second helper finish from $.agent.list().
+    agents[1]!.status = 'completed'
+    await clock.advance(2_100)
+    expect(await v.find({ type: 'Text', text: /^Finished · 2\s*$/ }), 'both finished from the poll').toBeDefined()
+    expect(await v.find({ key: 'head-running' }), 'running group gone').toBeUndefined()
+    expect(statuses[statuses.length - 1], 'status cleared').toBeUndefined()
+  })
+
+  test(`two helpers get two body colours, and only running pets move (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+    await $.agent.spawn({ tool_use_id: 's2', prompt: 'x', description: 'Design the graphics', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    if (surface === 'terminal') {
+      const tops = await v.findAll({ type: 'Text', text: /^ (▟█▙|▜█▛)$/ })
+      expect(tops, 'two glyph pets').toHaveLength(2)
+      expect(tops[0]!.props.color !== tops[1]!.props.color, 'pets in different colours').toBe(true)
+      expect(await v.findAll({ type: 'Svg' }), 'no Svg on the terminal').toHaveLength(0)
+      const before = tops[0]!.text
+      await clock.advance(600)
+      const after = (await v.findAll({ type: 'Text', text: /^ (▟█▙|▜█▛)$/ }))[0]!.text
+      expect(after !== before, 'a running glyph pet moves').toBe(true)
+      return
+    }
+    const pets = (await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab'))
+    expect(pets, 'two pets').toHaveLength(2)
+    const a = String(pets[0]!.props.source)
+    const b = String(pets[1]!.props.source)
+    expect(a.startsWith('<svg'), 'an svg document').toBe(true)
+    expect(a.includes('#dc2626'), 'first helper is red').toBe(true)
+    expect(b.includes('#ea580c'), 'second helper is orange').toBe(true)
+    expect(a.includes('#2b1d16') && b.includes('#2b1d16'), 'same eyes and outline').toBe(true)
+    expect(a.length < 131072, 'under the Svg limit').toBe(true)
+    expect(String(pets[0]!.props.alt), 'alt names the colour').toBe('Claude crab, red')
+    expect(Number(pets[0]!.props.width) >= 48, 'a bigger pet').toBe(true)
+
+    // Running: the frame changes on the clock tick.
+    const frames = new Set<string>()
+    for (let i = 0; i < 4; i += 1) {
+      frames.add(String((await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab'))[0]!.props.source))
+      await clock.advance(600)
+    }
+    expect(frames.size >= 2, 'a running pet cycles frames').toBe(true)
+
+    // Finished: it stands still.
+    await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
+    await clock.settle()
+    const still = async () => String((await v.findAll({ type: 'Svg' })).find(p => String(p.props.alt).endsWith('red'))?.props.source)
+    const first = await still()
+    await clock.advance(600)
+    expect(await still(), 'a finished pet is still').toBe(first)
+    await clock.advance(600)
+    expect(await still(), 'still after another tick').toBe(first)
+  })
+
+  test(`a new helper never takes a running helper's colour (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock, agents } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'One', subagentType: 'general-purpose' } as never)
+    await $.agent.spawn({ tool_use_id: 's2', prompt: 'x', description: 'Two', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    expect(agents, 'two spawned').toHaveLength(2)
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    const colours = async () =>
+      surface === 'terminal'
+        ? (await v.findAll({ type: 'Text', text: /^ (▟█▙|▜█▛)$/ })).map(t => String(t.props.color))
+        : (await v.findAll({ type: 'Svg' })).filter(p => String(p.props.alt).startsWith('Claude crab')).map(p => String(p.props.alt).replace('Claude crab, ', ''))
+    const got = await colours()
+    expect(new Set(got).size, 'two different colours').toBe(2)
+
+    // One finishes, a third starts: it takes the next colour in order, never the running one's.
+    await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
+    await $.agent.spawn({ tool_use_id: 's3', prompt: 'x', description: 'Three', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const all = await colours()
+    expect(all, 'three pets').toHaveLength(3)
+    expect(new Set(all).size, 'three different colours').toBe(3)
+    if (surface === 'desktop') expect(all, 'third is yellow').toContain('yellow')
+  })
+
+  test(`connector steps are named from the server or the tool names, never a raw id (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Check the tools', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    // Made-up ids: on a real account each claude.ai connector has its own random id.
+    const kit = 'mcp__00000000-0000-0000-0000-0000000000c1__'
+    const calls = [
+      { tool: `${kit}list_landing_pages` },
+      // list_posts alone could be Kit or Circle; this server already showed it is Kit.
+      { tool: `${kit}list_posts` },
+      { tool: 'mcp__00000000-0000-0000-0000-0000000000c2__list_spaces' },
+      { tool: 'mcp__00000000-0000-0000-0000-0000000000c3__notion-search', query: 'roadmap' },
+      { tool: 'mcp__plugin_demo_fireflies__fireflies_search', query: 'kickoff' },
+      { tool: 'mcp__claude_ai_Slack__slack_search_public', query: 'launch' },
+      { tool: 'mcp__00000000-0000-0000-0000-0000000000c5__do_something_new' },
+    ]
+    let n = 0
+    for (const c of calls) await callTool({ ...c, tool_use_id: `c${(n += 1)}`, agentId: 'agent-a1' } as never)
+    await clock.advance(1_000)
+
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props(70) })
+    await v.press({ key: 'steps-agent-a1' })
+    for (const label of [
+      /^Kit · list landing pages/,
+      /^Kit · list posts/,
+      /^Circle · list spaces/,
+      /^Notion · search/,
+      /^Fireflies · search/,
+      /^Slack · search public/,
+      /^Connector · do something new/,
+    ]) {
+      expect(await v.find({ text: label }), String(label)).toBeDefined()
+    }
+    expect(await v.find({ text: /00000000/ }), 'no raw server id').toBeUndefined()
+  })
+
+  test(`pressing a card's toggle shows its full step list (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Prep the video', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const calls = [
+      { tool: 'Read', file_path: '/Users/test/vault/YouTube/videos/mods/pre-outline.md' },
+      { tool: 'Bash', command: 'ls -la /tmp', description: 'List the temp folder' },
+      { tool: 'mcp__00000000-0000-0000-0000-00000000000b__list_recent_files' },
+      { tool: 'Skill', skill: 'video-prep' },
+      { tool: 'WebFetch', url: 'https://docs.example.com/page', prompt: 'read' },
+      { tool: 'Write', file_path: '/Users/test/vault/YouTube/videos/mods/research.md', content: 'x' },
+    ]
+    let n = 0
+    for (const c of calls) await callTool({ ...c, tool_use_id: `c${(n += 1)}`, agentId: 'agent-a1' } as never)
+    await clock.advance(1_000)
+
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props(70) })
+    expect(await v.find({ text: /Step 6 · Writing research\.md/ }), 'live line').toBeDefined()
+    expect(await v.find({ text: /Opening docs\.example\.com/ }), 'last steps under the live line').toBeDefined()
+    expect(await v.find({ text: /pre-outline\.md/ }), 'collapsed hides older steps').toBeUndefined()
+    expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'toggle').toContain('All 6 steps')
+
+    await v.press({ key: 'steps-agent-a1' })
+    expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'toggle open').toContain('Hide steps')
+    expect(await v.find({ text: /^File read$/ }), 'kind tag').toBeDefined()
+    expect(await v.find({ text: /^pre-outline\.md/ }), 'first step listed').toBeDefined()
+    expect(await v.find({ text: /YouTube\/videos\/mods/ }), 'folder in dim text').toBeDefined()
+    expect(await v.find({ text: /^List the temp folder/ }), 'command by its description').toBeDefined()
+    expect(await v.find({ text: /^Google Drive · list recent files/ }), 'connector name and tool').toBeDefined()
+    expect(await v.find({ text: /^video-prep/ }), 'skill name').toBeDefined()
+    expect(await v.find({ text: /^docs\.example\.com/ }), 'web host').toBeDefined()
+    expect(await v.find({ text: /^File write$/ }), 'write tag').toBeDefined()
+
+    await v.press({ key: 'steps-agent-a1' })
+    expect(await v.find({ text: /^File read$/ }), 'closed again').toBeUndefined()
+  })
+
+  test(`switches.json false: the pane draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { opened, closed, clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /Build the landing page/ }), 'drawn while on').toBeDefined()
+
+    // The switchboard writes the file; the 3 s poll reads it.
+    files['*/.claude/mods/switches.json'] = JSON.stringify({ 'tasks-and-agents': false })
+    await clock.advance(3_100)
+    expect(closed, 'pane closed').toContain('tasks-agents')
+    expect(await v.find({ text: /Build the landing page/ }), 'no card').toBeUndefined()
+    expect(await v.find({ text: /helper/i }), 'nothing of its own').toBeUndefined()
+    const r = await $.command.run({ command: 'tasks-agents', args: '' } as never)
+    // Ramzi's patch: the replies name Tasks and Agents.
+    expect(String((r as { text?: string }).text), 'command says off').toContain('Tasks and Agents is off')
+
+    // An open request is used up but opens nothing while off; on again, it opens.
+    const before = opened.length
+    files['*/.claude/mods/.open-tasks-and-agents-sess1'] = ''
+    await clock.advance(3_100)
+    expect(opened.length, 'no open while off').toBe(before)
+    expect('*/.claude/mods/.open-tasks-and-agents-sess1' in files, 'request used up while off').toBe(false)
+    files['*/.claude/mods/switches.json'] = '{}'
+    files['*/.claude/mods/.open-tasks-and-agents-sess1'] = ''
+    await clock.advance(3_100)
+    expect(opened.length, 'open request answered').toBe(before + 1)
+    expect('*/.claude/mods/.open-tasks-and-agents-sess1' in files, 'request file removed').toBe(false)
+  })
+
+  test(`each card has one thick sparkle bar (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /[─━]/ }), 'no thin two-line bar').toBeUndefined()
+    if (surface === 'desktop') {
+      const bars = (await v.findAll({ type: 'Svg' })).filter(b => b.props.alt === 'Working')
+      expect(bars, 'one bar for the card').toHaveLength(1)
+      expect(bars[0]!.props.height, 'thick').toBe(10)
+      // Ramzi's patch: keyframe names are scoped per drawing.
+      expect(String(bars[0]!.props.source), 'sparkles twinkle').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
+      // Ramzi's patch: a working bar breathes in place; nothing slides, so a redraw cannot make it jump.
+      expect(String(bars[0]!.props.source), 'no sliding piece').not.toMatch(/translateX/)
+      expect(String(bars[0]!.props.source), 'it breathes').toMatch(/@keyframes hd[0-9a-z]+-br\{/)
+      // Ramzi's patch: each animation starts at the wall clock's phase, so a redraw does not restart it.
+      expect(String(bars[0]!.props.source), 'phase-locked start').toMatch(/ease-in-out -[0-9]+\.[0-9]{2}s infinite/)
+    } else {
+      expect(await v.find({ text: /^[█░]{20,}$/ }), 'one bar of thick blocks').toBeDefined()
+    }
+  })
+
+  test(`Hide in the pane writes the shared flag and closes it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { opened, closed, clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    // Ramzi's patch: it does not open by itself; the person opens it with /tasks-agents.
+    expect(opened, 'not opened by itself').not.toContain('tasks-agents')
+    await $.command.run({ command: 'tasks-agents', args: '' } as never)
+    expect(opened, 'opened by /tasks-agents').toContain('tasks-agents')
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    await v.press({ key: 'hide' })
+    const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''
+    expect(JSON.parse(files[sw] ?? '{}'), 'Hide writes the shared flag').toEqual({ 'tasks-and-agents:hidden': true })
+    expect(closed, 'the pane closes').toContain('tasks-agents')
+  })
+
+  test(`hidden, it does not open by itself; cleared, Show opens it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = { '*/.claude/mods/switches.json': JSON.stringify({ 'tasks-and-agents:hidden': true }) }
+    const { opened, clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    expect(opened, 'no auto open while hidden').not.toContain('tasks-agents')
+
+    files['*/.claude/mods/switches.json'] = '{}'
+    files['*/.claude/mods/.open-tasks-and-agents-sess1'] = ''
+    await clock.advance(3_100)
+    expect(opened, 'Show opens the pane').toContain('tasks-agents')
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await v.find({ text: /Build the landing page/ }), 'the card draws').toBeDefined()
+  })
+
+  test(`the plan tool writes the plan file and draws "2 of 4" (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { clock, ran } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown }>
+    const said = await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(2, true) })
+    await clock.settle()
+    expect(String(said.result), 'tool answer').toBe('Plan saved: 2 of 4 steps done.')
+    const path = planFile(files)
+    expect(path, 'plan file written').toBeDefined()
+    expect(ran.some(a => a[0] === 'mkdir' && String(a[a.length - 1]).endsWith('/.claude/mods-state')), 'state folder made').toBe(true)
+    const saved = JSON.parse(files[path!]!) as { title: string; steps: { text: string; status: string; doneAt?: string }[]; updatedAt: string }
+    expect(saved.title, 'title saved').toBe('Make the deck')
+    expect(saved.steps.map(st => st.status), 'statuses saved').toEqual(['completed', 'completed', 'in_progress', 'pending'])
+    expect(typeof saved.steps[0]!.doneAt, 'done steps carry a time').toBe('string')
+    expect(typeof saved.updatedAt, 'updatedAt').toBe('string')
+
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps(80) })
+    const says = await bandSays(v, surface)
+    expect(says, 'plan title').toContain('Make the deck')
+    expect(says, 'count').toContain('Tasks 2/4')
+    expect(says, 'percent').toContain('50%')
+    expect(await v.find({ type: 'Text', text: /^Now: Build the slides$/ }), 'current step under the bar').toBeDefined()
+    if (surface === 'desktop') {
+      const svg = String((await v.find({ type: 'Svg' }))!.props.source)
+      expect(svg, 'purple gradient').toContain('#6d28d9')
+      // Ramzi's patch: keyframe and class names are scoped per drawing.
+      expect(svg, 'sparkles twinkle').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
+      expect(svg, 'the step in progress glows').toMatch(/class="hd[0-9a-z]+-lv"/)
+    } else {
+      const cells = await v.findAll({ text: /^█$/ })
+      expect(cells, 'half the bar is filled').toHaveLength(23)
+      expect(cells[0]!.props.color, 'light purple at the start').toBe('#c4b5fd')
+      expect(cells[22]!.props.color, 'deep purple at the head').toBe('#6d28d9')
+      const live1 = String((await v.find({ text: /^▓+$/ }))!.props.color)
+      await clock.advance(360)
+      const live2 = String((await v.find({ text: /^▓+$/ }))!.props.color)
+      expect(live1 !== live2, 'the step in progress shimmers').toBe(true)
+    }
+
+    // The bar follows the plan, not subagents: a running subagent adds nothing to it.
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the slides', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    expect(await v.find({ text: /subagent/i }), 'no subagent line').toBeUndefined()
+
+    // The ✕ hides the bar; the next plan update brings it back.
+    await v.press({ key: 'plan-dismiss' })
+    expect(await v.find({ key: 'plan-band' }), 'dismissed').toBeUndefined()
+    await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p2', title: 'Make the deck', steps: steps4(3, true) })
+    await clock.settle()
+    expect(await bandSays(v, surface), 'back on the next update').toContain('Tasks 3/4')
+  })
+
+  test(`a TodoWrite call on the main chat is mirrored into the plan (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    const todos = [
+      { content: 'Pull the numbers', status: 'completed', activeForm: 'Pulling the numbers' },
+      { content: 'Write the summary', status: 'in_progress', activeForm: 'Writing the summary' },
+      { content: 'Send the link', status: 'pending', activeForm: 'Sending the link' },
+    ]
+    // A subagent's list is its own: it stays out of the plan.
+    await callTool({ tool: 'TodoWrite', tool_use_id: 't0', todos, agentId: 'agent-x' })
+    await clock.settle()
+    expect(planFile(files), 'no plan from a subagent').toBeUndefined()
+
+    await callTool({ tool: 'TodoWrite', tool_use_id: 't1', todos })
+    await clock.settle()
+    const saved = JSON.parse(files[planFile(files)!]!) as { steps: { text: string; status: string }[] }
+    expect(saved.steps.map(st => st.text), 'todos mirrored').toEqual(['Pull the numbers', 'Write the summary', 'Send the link'])
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps() })
+    expect(await bandSays(v, surface), 'band from TodoWrite').toContain('Tasks 1/3')
+    expect(await v.find({ type: 'Text', text: /^Now: Write the summary$/ }), 'current todo').toBeDefined()
+  })
+
+  test(`a step finishing raises a toast, and a finished plan holds 20 s then hides (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock, toasts } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    const plan = (steps: unknown, n: number) => callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: `p${n}`, title: 'Make the deck', steps })
+    await plan(steps4(1, true), 1)
+    await clock.settle()
+    expect(toasts, 'no toast for steps already done in a new plan').toHaveLength(0)
+    await plan(steps4(2, true), 2)
+    await clock.settle()
+    expect(toasts, 'the step that finished').toEqual(['Done: Draft the outline'])
+
+    await plan(steps4(4, false), 3)
+    await clock.settle()
+    expect(toasts[toasts.length - 1], 'whole plan done').toBe('All 4 steps done.')
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps() })
+    expect(await bandSays(v, surface), 'held at 100%').toContain('100%')
+    await clock.advance(19_000)
+    expect(await v.find({ key: 'plan-band' }), 'still there before 20 s').toBeDefined()
+    await clock.advance(1_500)
+    expect(await v.find({ key: 'plan-band' }), 'gone after 20 s').toBeUndefined()
+
+    // A new plan brings the band back.
+    await plan(steps4(0, true), 4)
+    await clock.settle()
+    expect(await bandSays(v, surface), 'new plan shows').toContain('Tasks 0/4')
+  })
+
+  test(`off or hidden: the band draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown }>
+    await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p1', steps: steps4(1, true) })
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps() })
+    expect(await v.find({ key: 'plan-band' }), 'drawn while on').toBeDefined()
+
+    files['*/.claude/mods/switches.json'] = JSON.stringify({ 'tasks-and-agents:hidden': true })
+    await clock.advance(3_100)
+    expect(await v.find({ key: 'plan-band' }), 'hidden: no band').toBeUndefined()
+
+    files['*/.claude/mods/switches.json'] = JSON.stringify({ 'tasks-and-agents': false })
+    await clock.advance(3_100)
+    expect(await v.find({ key: 'plan-band' }), 'off: no band').toBeUndefined()
+    expect(await v.find({ text: /Tasks|steps/ }), 'off: nothing of its own').toBeUndefined()
+    const said = await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p2', steps: steps4(2, true) })
+    expect(String(said.result), 'the tool says it is off').toContain('off')
+  })
+}
+
+test('the plan tool sits in front, and work without a plan gets one nudge', { timeoutMs: 30000 }, async ($, on) => {
+  specs = []
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  expect(specs[0]?.isDeferred, 'not behind ToolSearch').toBe(false)
+
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown; context?: string[] }>
+  const first = await callTool({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' })
+  expect((first.context ?? []).join(' '), 'no plan yet: nudge').toContain('mcp__tasks-and-agents__plan')
+  const second = await callTool({ tool: 'Bash', tool_use_id: 'b2', command: 'ls' })
+  expect(second.context ?? [], 'only once a turn').toHaveLength(0)
+
+  await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p1', steps: steps4(0, true) })
+  const after = await callTool({ tool: 'Read', tool_use_id: 'r1', file_path: '/x' })
+  expect(after.context ?? [], 'plan made: quiet').toHaveLength(0)
+  // Ramzi's patch: the file now serves a reload; context-inventory no longer reads it.
+  expect(planFile(files), 'plan file written').toBeDefined()
+})
+
+// Ramzi's patch: the Claude desktop app's own task-list tools feed the bar and quiet the nudges.
+test('the desktop app task list feeds the bar, moves it on, and stops the nudges', { timeoutMs: 30000 }, async ($, on) => {
+  specs = []
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown; context?: string[] }>
+  const items = [
+    { content: 'Read the brief', status: 'in_progress' },
+    { content: 'Write the code', status: 'pending' },
+    { content: 'Run the checks', status: 'pending' },
+  ]
+  await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items, scope: 'continuation' })
+  await clock.settle()
+  const saved = () => JSON.parse(files[planFile(files)!]!) as { steps: { text: string; status: string }[] }
+  expect(saved().steps.map(st => st.text), 'items mirrored').toEqual(['Read the brief', 'Write the code', 'Run the checks'])
+  const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps() })
+  expect(await bandSays(v, 'desktop'), 'band from the app list').toContain('Tasks 0/3')
+
+  await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u2', advance: true })
+  await clock.settle()
+  expect(saved().steps.map(st => st.status), 'advance').toEqual(['completed', 'in_progress', 'pending'])
+
+  await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u3', done: [2], start: 3 })
+  await clock.settle()
+  expect(saved().steps.map(st => st.status), 'done and start').toEqual(['completed', 'completed', 'in_progress'])
+
+  const quiet = await callTool({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' })
+  expect(quiet.context ?? [], 'the app keeps the list: no nudge').toHaveLength(0)
+
+  await callTool({ tool: 'mcp__ccd_turn__wrap_up', tool_use_id: 'w1', recap: 'Done.' })
+  await clock.settle()
+  expect(saved().steps.every(st => st.status === 'completed'), 'wrap_up closes the list').toBe(true)
+})
+
+// Ramzi's patch: the task list moved into the Tasks pane, above the subagent cards.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the pane draws the bar and the step list from an update_plan call (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    const empty = await v.find({ type: 'Text', text: /^No task list yet\.$/ })
+    expect(empty, 'one line before any plan').toBeDefined()
+    expect(empty?.props.dimColor, 'dim').toBe(true)
+
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    const items = [
+      { content: 'Read the brief', status: 'completed' },
+      { content: 'Write the code', status: 'in_progress' },
+      { content: 'Run the checks', status: 'pending' },
+    ]
+    await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items, scope: 'continuation' })
+    await clock.settle()
+    expect(await v.find({ text: /^No task list yet/ }), 'no empty line').toBeUndefined()
+    if (surface === 'desktop') {
+      const bar = (await v.findAll({ type: 'Svg' })).find(b => String(b.props.alt).includes('Tasks 1/3'))
+      expect(bar, 'the bar, as the band draws it').toBeDefined()
+      expect(String(bar!.props.alt), 'percent').toContain('33%')
+      expect(String(bar!.props.source), 'purple gradient').toContain('#6d28d9')
+    } else {
+      expect(await v.find({ type: 'Text', text: /^Tasks 1\/3$/ }), 'count').toBeDefined()
+      expect(await v.find({ type: 'Text', text: /^33%$/ }), 'percent').toBeDefined()
+    }
+    expect(await v.find({ type: 'Text', text: /^Now: Write the code$/ }), 'current step').toBeDefined()
+    expect((await v.findAll({ type: 'Text', text: /^✓$/ })).length, 'one done mark').toBe(1)
+    // The terminal bar opens with its own purple ● dot; the step mark is the orange one.
+    expect((await v.findAll({ type: 'Text', text: /^●$/ })).filter(t => t.props.color === '#d97757').length, 'one in-progress mark').toBe(1)
+    expect((await v.findAll({ type: 'Text', text: /^○$/ })).length, 'one empty circle').toBe(1)
+    const done = await v.find({ type: 'Text', text: /^Read the brief$/ })
+    expect(done?.props.strikethrough, 'done text struck through').toBe(true)
+    expect(done?.props.dimColor, 'done text dim').toBe(true)
+    expect((await v.find({ type: 'Text', text: /^Write the code$/ }))?.props.bold, 'in-progress bold').toBe(true)
+    expect(await v.find({ type: 'Text', text: /^Run the checks$/ }), 'pending step').toBeDefined()
+
+    // The list stays in the pane after the band's ✕ hides the band.
+    const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps() })
+    await band.press({ key: 'plan-dismiss' })
+    expect(await band.find({ key: 'plan-band' }), 'band dismissed').toBeUndefined()
+    expect(await v.find({ type: 'Text', text: /^Run the checks$/ }), 'still listed after a dismiss').toBeDefined()
+  })
+
+  test(`Hide in chat writes the switches key and the band draws nothing, the pane still does (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+    await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(1, true) })
+    await clock.settle()
+    const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'AbovePrompt', props: bandProps(80) })
+    const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    expect(await band.find({ key: 'plan-band' }), 'band drawn').toBeDefined()
+    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'button label').toContain('Hide in chat')
+
+    await pane.press({ key: 'band-toggle' })
+    const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''
+    expect(JSON.parse(files[sw] ?? '{}'), 'the key, beside the switchboard ones').toEqual({ 'tasks-and-agents:band': false })
+    expect(await band.find({ key: 'plan-band' }), 'band hidden').toBeUndefined()
+    expect(await band.find({ text: /Tasks|Now:/ }), 'nothing of its own above the prompt').toBeUndefined()
+    expect(await pane.find({ type: 'Text', text: /^Draft the outline$/ }), 'the pane still lists the steps').toBeDefined()
+    expect((await pane.find({ key: 'band-toggle' }))?.text ?? '', 'label flips').toContain('Show in chat')
+    // The switchboard's eye keeps its meaning: "hidden" is untouched, the pane stays open.
+    expect(files[sw] ?? '', 'hidden untouched').not.toContain('tasks-and-agents:hidden')
+
+    // Another chat's choice reaches this one through the 3 s poll.
+    files[sw] = JSON.stringify({ 'cache-clock': false })
+    await clock.advance(3_100)
+    expect(await band.find({ key: 'plan-band' }), 'shown again from the file').toBeDefined()
+    files[sw] = JSON.stringify({ 'cache-clock': false, 'tasks-and-agents:band': false })
+    await clock.advance(3_100)
+    expect(await band.find({ key: 'plan-band' }), 'hidden again from the file').toBeUndefined()
+
+    await pane.press({ key: 'band-toggle' })
+    expect(JSON.parse(files[sw] ?? '{}'), 'Show deletes the key, keeps the others').toEqual({ 'cache-clock': false })
+    expect(await band.find({ key: 'plan-band' }), 'band back').toBeDefined()
+  })
+}
+
+// Ramzi's patch: drawings share one page on the desktop app, so no two may share an id or class name.
+test('two drawings never share an SVG id, and every url(#…) points into its own drawing', { timeoutMs: 30000 }, async ($, on) => {
+  const { clock } = rig(on, {})
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(2, true) })
+  await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'One', subagentType: 'general-purpose' } as never)
+  await $.agent.spawn({ tool_use_id: 's2', prompt: 'x', description: 'Two', subagentType: 'general-purpose' } as never)
+  await clock.settle()
+  const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps(60) })
+  const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props(60) })
+  const sources = [
+    String((await band.find({ type: 'Svg' }))!.props.source),
+    ...(await pane.findAll({ type: 'Svg' })).map(s => String(s.props.source)).filter(src => src.includes('<defs>')),
+  ]
+  expect(sources.length, 'the band, the pane bar and two card bars').toBe(4)
+  const seen = new Map<string, number>()
+  sources.forEach((src, i) => {
+    const ids = [...src.matchAll(/id="([^"]+)"/g)].map(m => m[1]!)
+    expect(ids.length > 0, `drawing ${i} has ids`).toBe(true)
+    for (const id of ids) {
+      expect(seen.has(id), `id ${id} is only in one drawing`).toBe(false)
+      seen.set(id, i)
+    }
+    for (const m of src.matchAll(/url\(#([^)]+)\)/g)) expect(ids, `url(#${m[1]}) is defined in drawing ${i}`).toContain(m[1]!)
+    const classes = new Set([...src.matchAll(/class="([^"]+)"/g)].map(m => m[1]!))
+    for (const c of classes) expect(/^hd[0-9a-z]+-/.test(c), `class ${c} is scoped`).toBe(true)
+    for (const k of src.matchAll(/@keyframes ([\w-]+)/g)) expect(/^hd[0-9a-z]+-/.test(k[1]!), `keyframes ${k[1]} scoped`).toBe(true)
+    expect(src.includes('overflow="hidden"'), `drawing ${i} clips to its box`).toBe(true)
+  })
+  const prefixes = new Set(sources.map(src => /id="(hd[0-9a-z]+-)/.exec(src)![1]))
+  expect(prefixes.size, 'four different prefixes').toBe(4)
+})
+
+// Ramzi's patch: seeing the app's own list tool described is enough; no nudge before the first list.
+test('in the desktop app, where the engine describes its task-list tool, nothing nudges', { timeoutMs: 30000 }, async ($, on) => {
+  specs = []
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  // The engine's own answer: the description as given.
+  on('tool.describe', ($, e) => ({ description: (e as { description: string }).description }) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  await $.tool.describe({ tool: 'mcp__ccd_turn__update_plan', description: 'Keep the task list the app shows.' } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown; context?: string[] }>
+  const first = await callTool({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' })
+  expect(first.context ?? [], 'no nudge on a first command').toHaveLength(0)
+})
+
+// Ramzi's patch: the band above the chat is drawn still; the pane's bar keeps its animation.
+test('the bar above the chat holds still, while the pane bar animates', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items: [{ content: 'Draft', status: 'completed' }, { content: 'Review', status: 'in_progress' }, { content: 'Ship', status: 'pending' }] })
+  await clock.settle()
+  const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps() })
+  const bandSrc = String((await band.findAll({ type: 'Svg' }))[0]?.props.source ?? '')
+  expect(bandSrc, 'band drawn').toMatch(/<svg/)
+  expect(bandSrc, 'band holds still').toMatch(/\{animation:none\}/)
+  const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props() })
+  const paneSrc = (await pane.findAll({ type: 'Svg' })).map(x => String(x.props.source)).find(x => x.includes('Tasks 1/3')) ?? ''
+  expect(paneSrc, 'pane bar drawn').toMatch(/<svg/)
+  expect(paneSrc.replace(/@media[^}]*\}\}/g, ''), 'pane bar animates').not.toMatch(/\{animation:none\}/)
+})

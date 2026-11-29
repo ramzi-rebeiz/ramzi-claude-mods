@@ -1,0 +1,10 @@
+{
+  "name": "context-inventory",
+  "version": "0.5.0",
+  "description": "Context Inventory: a side pane, Context, that lists the connectors, context files and skills this chat used",
+  "author": {
+    "name": "Ben AI",
+    "url": "https://www.benai.co"
+  },
+  "types": "./types/index.d.ts"
+}
