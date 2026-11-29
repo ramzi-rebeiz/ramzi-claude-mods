@@ -1,36 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { EditRecord, TurnEntry } from '../types'
-
-export const PLUGIN = 'ramzi-panes'
-
-// Every value lives in $.state so the engine keeps it across a hot reload; the
-// module's own variables (timers, debounces) start over on each reload. The
-// validator reads each atom only in the module that declares it, so the three
-// values two panes share are reached through these functions, and each pane
-// declares the atoms that are its own.
-const turn = atom({ plugin: 'ramzi-panes', key: 'turn' } as const, null as TurnEntry | null)
-const edits = atom({ plugin: 'ramzi-panes', key: 'edits' } as const, [] as EditRecord[])
+// The repo list lives in $.state so the engine keeps it across a hot reload;
+// the module's own variables (timers, debounces) start over on each reload.
 const repos = atom({ plugin: 'ramzi-panes', key: 'repos' } as const, [] as string[])
-
-// Function declarations, not arrow functions: the validator follows `$` from
-// another file only into a declaration.
-export function readTurn($: EngineInterface): Promise<TurnEntry | null> {
-  return read($, turn)
-}
-export function setTurn($: EngineInterface, fn: (t: TurnEntry | null) => TurnEntry | null): Promise<TurnEntry | null> {
-  return update($, turn, fn)
-}
-export function readEdits($: EngineInterface): Promise<EditRecord[]> {
-  return read($, edits)
-}
-export function addEdits($: EngineInterface, fresh: EditRecord[]): Promise<EditRecord[]> {
-  return update($, edits, list => [...list, ...fresh].slice(-500))
-}
-export function readRepos($: EngineInterface): Promise<string[]> {
-  return read($, repos)
-}
 
 /** The repo list, discovered on first use and kept for the session; ↻ in a pane rediscovers. */
 export async function ensureRepos($: EngineInterface, rediscover = false): Promise<string[]> {
@@ -59,22 +32,9 @@ export function repoLabel(root: string): string {
   return name === 'src' || parent === 'worktrees' ? `${parent}/${name}` : name
 }
 
-/** A path with the home directory folded to `~`, whichever user's it is. */
-export function short(path: string): string {
-  return path.replace(/^\/(?:home|Users)\/[^/]+\//, '~/')
-}
-
 export function cut(text: string, max: number): string {
   const one = text.replace(/\s+/g, ' ').trim()
   return one.length <= max ? one : `${one.slice(0, Math.max(0, max - 1))}…`
-}
-
-export function fmtMs(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m${String(s % 60).padStart(2, '0')}s`
-  return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
 export function clock(at: number): string {
@@ -134,29 +94,6 @@ export async function discoverRepos($: EngineInterface): Promise<string[]> {
     if (found.size > 40) break
   }
   return [...found].sort()
-}
-
-/** The repo in `roots` that holds `path`, the deepest when one is nested in another. */
-export function repoOf(path: string, roots: readonly string[]): string | null {
-  let best: string | null = null
-  for (const r of roots) if (path === r || path.startsWith(`${r}/`)) if (!best || r.length > best.length) best = r
-  return best
-}
-
-export function gitKindsOf(command: string): Set<'commit' | 'push'> {
-  const kinds = new Set<'commit' | 'push'>()
-  // Each simple command of a chain is read on its own, so `git add x && git commit` counts one commit.
-  for (const part of command.split(/&&|\|\||;|\n/)) {
-    if (/\bgit\b[^|]*\bcommit\b/.test(part)) kinds.add('commit')
-    if (/\bgit\b[^|]*\bpush\b/.test(part)) kinds.add('push')
-  }
-  return kinds
-}
-
-export function commitSubject(command: string): string {
-  const m = /-m\s+(?:"([^"\n]*)|'([^'\n]*)|\$'([^'\n]*))/.exec(command)
-  const subject = (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim()
-  return subject || 'commit'
 }
 
 export function touchesGit(command: string): boolean {

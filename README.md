@@ -6,18 +6,25 @@ marketplace they install from.
 
 ## ramzi-panes
 
-Three compact panes, each with a collapse control (▾/▸) in its header and the engine's own
-close mark. The desktop app and the phone draw them; a terminal narrower than 110 columns
-draws the Activity header above the prompt instead.
+One compact pane, Branches, with a collapse control (▾/▸) in its header and the engine's own
+close mark. The desktop app and the phone draw it.
 
 | Pane | Opens | Shows |
 | --- | --- | --- |
-| Activity | by itself at session start; `/activity` | what is running now with its elapsed time, the last calls finished, and a `done` tab: one line per finished turn (time, length, tools, files, commits, pushes), pressed open for the detail. `/done 20` prints the last twenty as text. |
-| Branches | `/branches`, or the `branches` button | every git checkout the session can see, each local branch against origin's default branch: green fast-forward, amber behind (sync owed), red diverged from its upstream, grey merged. Press a repo for the lane graph. |
-| Files | `/files`, or the `files` button | every checkout's changed files, coloured by the turn that edited them (green the shown turn, amber another); `tree` walks the whole checkout; a press shows the file's diff. ◀ ▶ step the shown turn. |
+| Branches | `/branches` | every git checkout the session can see, each local branch against origin's default branch: green fast-forward, amber behind (sync owed), red diverged from its upstream, grey merged. Press a repo for the lane graph. |
 
-The git panes read the repos again a moment after any Bash command that names git, and when a
-turn ends. ↻ rediscovers the repos.
+The pane reads the repos again a moment after any Bash command that names git. ↻ rediscovers
+the repos.
+
+## Mods by others, installed beside it
+
+Ramzi's settings install these from their own authors' marketplaces, not from copies here, so
+each update comes from its author.
+
+| Mod | Source | Replaced |
+| --- | --- | --- |
+| `filetree` | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT | the Files pane (ramzi-panes 0.1.x) |
+| `savvy-progress` | [JohnnyVizz/claude-kit, `plugins/savvy-progress`](https://github.com/JohnnyVizz/claude-kit/tree/main/plugins/savvy-progress), by johnnyvizz, MIT | the Activity pane (ramzi-panes 0.1.x) |
 
 ## Install
 
