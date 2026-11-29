@@ -9,7 +9,7 @@ import { rowSvg, STEP_PX, GAP_PX, ROW_PX, iconSvg } from './svg'
 import { BRANCH_ICON } from './git'
 
 export function branchRow(c: Look & Layout & Toolbar & Grid & Columns) {
-  const { e, t, unicode, Box, Text, Svg, desk, theme, tones, mutedText, addColor, delColor, accentInk, mutedInk, bright, totals, rootCounts, tipText, tipProps, widths, branchCells, tailCols } = c
+  const { e, t, unicode, Box, Text, Svg, desk, theme, tones, mutedText, addColor, delColor, accentInk, mutedInk, bright, totals, rootCounts, widths, branchCells, tailCols } = c
   if (!t.top || !t.branch) return null
   const b = t.branch
   const isFlash = settings.shimmerOn && bright.has(BRANCH_ROW)
@@ -26,9 +26,8 @@ export function branchRow(c: Look & Layout & Toolbar & Grid & Columns) {
         </Text>
       </Box>
       <Box flexGrow={1} />
-      {desk && tipText ? (
-        <Box key="branch-tip" flexShrink={1} overflow="hidden"><Text {...tipProps} wrap="truncate-end">{tipText}</Text></Box>
-      ) : <Box key="branch-git" flexDirection="row" flexShrink={1} alignItems={desk ? 'center' : undefined}>
+      {/* Ramzi's patch: a toolbar button's hint is its own tooltip now, so the git counts stay put. */}
+      <Box key="branch-git" flexDirection="row" flexShrink={1} alignItems={desk ? 'center' : undefined}>
       <Box flexDirection="row" flexShrink={0} alignItems={desk ? 'center' : undefined}>
         {rootCounts.length === 0 && totals[0] === 0 && totals[1] === 0 ? (
           desk && Svg
@@ -53,7 +52,7 @@ export function branchRow(c: Look & Layout & Toolbar & Grid & Columns) {
       {desk && widths.metric ? (
         <Box key="branch-sync" width={(widths.metric ?? 0) + 1} flexShrink={0} flexDirection="row" justifyContent="flex-end">{<Box flexDirection="row">{b.upstream ? <Text {...(b.ahead > 0 ? { color: tones.blue?.solid } : mutedText)}>{` ↑${b.ahead}`}</Text> : null}{b.upstream ? <Text {...(b.behind > 0 ? { color: tones.red?.solid ?? theme.urgent } : mutedText)}>{` ↓${b.behind}`}</Text> : null}</Box>}</Box>
       ) : <Box flexDirection="row">{b.upstream ? <Text {...(b.ahead > 0 ? { color: tones.blue?.solid } : mutedText)}>{` ↑${b.ahead}`}</Text> : null}{b.upstream ? <Text {...(b.behind > 0 ? { color: tones.red?.solid ?? theme.urgent } : mutedText)}>{` ↓${b.behind}`}</Text> : null}</Box>}
-      </Box>}
+      </Box>
       <Box key="branch-tail" width={desk ? 2 : 1} flexShrink={0} />
     </Box>
   )

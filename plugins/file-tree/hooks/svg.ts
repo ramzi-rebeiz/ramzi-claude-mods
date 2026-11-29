@@ -22,6 +22,8 @@ export const ICONS = {
   'square-plus': 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M8 12h8M12 8v8',
   'square-minus': 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M8 12h8',
   'folder-git': `${FOLDER}M12 11a2 2 0 1 0 0 4 2 2 0 1 0 0-4M8 13h2M14 13h2`,
+  // Ramzi's patch: GitHub's mark (Octicons mark-github), for a repository's root folder; drawn on a 16 grid, not 24.
+  github: 'M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z',
   file: FILE,
   'file-text': `${FILE}M8 13h8M8 17h5`,
   'file-code': `${FILE}M10 12.5l-2 2 2 2M14 16.5l2-2-2-2`,
@@ -75,7 +77,9 @@ export const ICONS = {
 export type IconName = keyof typeof ICONS
 
 const FILLED: ReadonlySet<IconName> = new Set(['folder'])
-const SOLID: ReadonlySet<IconName> = new Set(['clawd'])
+const SOLID: ReadonlySet<IconName> = new Set(['clawd', 'github'])
+// Ramzi's patch: icons drawn on a grid other than 24.
+const GRID: Partial<Record<IconName, number>> = { github: 16 }
 
 const NAMES: Record<string, IconName> = {
   'agents.md': 'file-text',
@@ -130,7 +134,7 @@ const EXT_GROUPS: [IconName, string][] = [
 const EXTS: Record<string, IconName> = Object.fromEntries(EXT_GROUPS.flatMap(([icon, list]) => list.split(' ').map(ext => [ext, icon])))
 
 export function nodeIcon(n: FileNode, isRepo: boolean): IconName {
-  if (n.kind === 'dir') return isRepo ? 'folder-git' : n.hidden ? 'folder-line' : 'folder'
+  if (n.kind === 'dir') return isRepo ? 'github' : n.hidden ? 'folder-line' : 'folder'
   if (n.kind === 'link') return 'file-link'
   if (isMemory(n)) return 'brain'
   const lower = n.name.toLowerCase()
@@ -216,7 +220,7 @@ export function ink(color: string | undefined, fallback: string = DESK.muted): s
 }
 
 const glyph = (name: IconName, color: string, x: number, y: number, size: number, stroke?: number): string => {
-  const k = size / 24
+  const k = size / (GRID[name] ?? 24)
   const paint = SOLID.has(name) ? `fill="${color}" fill-rule="evenodd" stroke="none"` : FILLED.has(name) ? `fill="${color}" stroke="${color}"` : `fill="none" stroke="${color}"`
   const width = stroke ? ` stroke-width="${stroke}"` : ''
   return `<path transform="translate(${x} ${y}) scale(${+k.toFixed(4)})" ${paint}${width} d="${ICONS[name]}"/>`
@@ -261,6 +265,13 @@ export function dotSvg(color: string, own: boolean): string {
 
 export function lineSvg(color: string, h: number): string {
   return `<svg xmlns="${NS}" width="4000" height="${h}"><rect width="4000" height="${h}" fill="${color}"/></svg>`
+}
+
+// Ramzi's patch: an opaque strip in the pane's own background, light or dark as the app is, for
+// the search bar while it stays at the top of a scrolled tree. The desktop draws pictures as images,
+// which follow the app's colour scheme; #191919 is the Code tab's dark pane, sampled from a screenshot.
+export function backdropSvg(h: number): string {
+  return `<svg xmlns="${NS}" width="4000" height="${h}"><style>rect{fill:#ffffff}@media (prefers-color-scheme: dark){rect{fill:#191919}}</style><rect width="4000" height="${h}"/></svg>`
 }
 
 export function barSvg(color: string): string {

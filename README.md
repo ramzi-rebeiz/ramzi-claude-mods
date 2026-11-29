@@ -8,7 +8,7 @@ each mod from it, so a machine with those settings installs all of them.
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
-| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.14.1) |
+| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.15.0) |
 | `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.11.0) |
 | `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.0) |
 | `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.11) |
@@ -46,6 +46,13 @@ machine that installed the old ids must uninstall them and install the new ones.
     (`hooks/github.ts`: `blob` for files, `tree` for folders, on origin's branch when the
     current branch tracks one, else origin's default branch), since a mod cannot open a
     browser itself and the dev host has no clipboard; shift+right-click copies the path.
+  - A folder holding a `.git` (a repository's root, or a submodule's or worktree's, where `.git`
+    is a file) shows GitHub's mark instead of a folder icon, and so does the header when its
+    folder is one; each folder listed costs one `stat` for it (0.15.0).
+  - On the desktop every button has a tooltip (the engine's hover reveal: theme colours, no
+    hook runs), the header's folder shows its full path on hover, a blank line sits above the
+    footer's Shortcuts and selected file, and once the tree scrolls past the search bar the bar
+    is drawn at the top of the window over a strip in the pane's background (0.15.0).
   - Its id is `file-tree` (upstream's is `filetree`), in its manifest, `$.state` keys, pane id
     and option keys; the command stays `/filetree`.
   - It runs on Windows and Linux only, as Ben AI's mods do (below): the third system's

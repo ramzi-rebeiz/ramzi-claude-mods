@@ -42,7 +42,7 @@ export function toolbarOf(c: Look & Layout) {
   const wordButtons = plainButtons.map(b => ({ ...b, label: b.id === 'outside' ? `outside ${guarding.outside.length}` : b.id === 'edits' ? `changed ${edited}` : (WORDS[b.id] ?? b.label) }))
   const wordWidth = wordButtons.reduce((w, b) => w + b.label.length + 1, 1)
   const buttons = settings.glyphSetting === 'text' && e.props.bodyColumns - wordWidth >= 8 ? wordButtons : plainButtons
-  const rootGlyph = unicode ? '■' : t.top === t.root ? '\u{f02a2}' : '\u{e5fe}'
+  const rootGlyph = unicode ? '■' : t.top === t.root ? '\u{f09b}' : '\u{e5fe}'
   const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
   const toolRoom = e.props.bodyColumns - header.length - 4
   const toolWidth = (list: typeof buttons, gap: number) => list.reduce((w, b) => w + (desk ? DESK_ICON_COLS : [...b.label].length), 0) + gap * Math.max(0, list.length - 1) + 1
@@ -61,16 +61,20 @@ export function toolbarOf(c: Look & Layout) {
 export type Toolbar = ReturnType<typeof toolbarOf>
 
 export function headerBar($: EngineInterface, c: Look & Toolbar) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, toolButtons, toolGap, rootGlyph, header } = c
+  const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, header } = c
   return (
     desk && Svg ? (
       <Box key="head" flexDirection="row" alignItems="center">
+        {/* Ramzi's patch: hovering the folder's name or icon shows its full path, from the filesystem's root. */}
+        <Box key="head-name" flexDirection="row" alignItems="center" flexShrink={1} position="relative">
         <Box flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" position="relative">
-          <Svg key="root-icon" source={rowSvg(0, null, t.top === t.root ? 'folder-git' : 'folder-open', e.props.isFocused ? accentInk : mutedInk)} alt="root folder" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
+          <Svg key="root-icon" source={rowSvg(0, null, t.top === t.root ? 'github' : 'folder-open', e.props.isFocused ? accentInk : mutedInk)} alt="root folder" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
           {e.props.isFocused ? <Text bold color={accentText}>{header}</Text> : <Text {...mutedText}>{header}</Text>}
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="hit:root" module="./hit.tsx" props={{ id: ROOT_PRESS, keys: false } satisfies HitProps} width="100%" height="100%" />
           </Box>
+        </Box>
+        {tip('root-path', t.root, { side: 'left', cut: 'start' })}
         </Box>
         <Box flexGrow={1} />
         <Box flexDirection="row" alignItems="center" flexShrink={0}>

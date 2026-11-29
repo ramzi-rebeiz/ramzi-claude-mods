@@ -42,8 +42,11 @@ async function list($: EngineInterface, dir: string): Promise<FileNode[] | null>
         }
       }),
     )
+    // Ramzi's patch: a folder holding a .git (a folder for a repository, a file for a submodule or
+    // worktree) is a repository's root; one stat per folder listed, so the tree can mark it.
+    const marked = await Promise.all(resolved.map(async e => (e.kind === 'dir' && e.name !== '.git' && (await exists($, join(join(dir, e.name), '.git'))) ? { ...e, repo: true } : e)))
     unreadable.delete(dir)
-    return toNodes(dir, resolved.filter(e => !settings.ignoreNames.includes(e.name)))
+    return toNodes(dir, marked.filter(e => !settings.ignoreNames.includes(e.name)))
   } catch (err) {
     if (!(await exists($, dir))) return []
     if (!unreadable.has(dir)) {

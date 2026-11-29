@@ -16,6 +16,7 @@ import { branchRow, gitHint } from './branch'
 import { searchBar } from './searchbar'
 import type { RowsProps } from './rows'
 import { grepId, type GrepHit } from './grep'
+import { backdropSvg } from './svg'
 
 const JUMP_BLUR_MS = 400
 
@@ -54,7 +55,13 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
   const d = { ...s, ...deskRowsOf(s) }
   const split = await peekPane($, d)
   const f = { ...d, ...footerOf($, d) }
-  const { t, Box, Text, Client, desk, ground, rowColors, room, grepping, inSet, specs, bar, headerRow, headerRule, overlay, keyRows, deskShortcuts } = f
+  const { t, Box, Text, Client, Svg, desk, ground, rowColors, room, grepping, inSet, specs, bar, headerRow, headerRule, overlay, keyRows, deskShortcuts } = f
+  // Ramzi's patch: once the tree scrolls past the search bar, the bar is drawn at the top of the
+  // window instead, over an opaque strip, and a one-row slot keeps its place so nothing below moves.
+  // The engine moves the window and redraws in one step, so the bar never trails the scroll.
+  const offset = e.props.scroll?.offset ?? 0
+  const above = 1 + (t.top ? (t.branch ? 1 : 0) : settings.showHints ? 1 : 0) + (settings.searchGap ? 1 : 0)
+  const stuck = desk && Svg && ui.nativeScroll && offset > above
   return (
     <Box flexDirection="column" minHeight={Math.max(1, e.props.scroll?.bodyRows ?? 1)} backgroundColor={ground}>
       {headerBar($, f)}
@@ -62,7 +69,7 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
       {branchRow(f)}
       {gitHint(f)}
       {settings.searchGap ? <Text key="gap-above"> </Text> : null}
-      {searchBar($, f)}
+      {stuck ? <Box key="search-slot" height={1} /> : searchBar($, f)}
       {settings.sortHeader ? headerRow() : null}{settings.sortHeader ? headerRule() : settings.searchGap ? <Text key="gap-below"> </Text> : null}
       {desk ? (overlay ? deskShortcuts() : deskTree(f)) : (
         <Client
@@ -76,6 +83,14 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
       {activityRow(f)}
       {footerBar($, f)}
       {hotkeys($, f)}
+      {stuck ? (
+        <Box key="search-stuck" position="absolute" top={offset} left={0} right={0} flexDirection="column">
+          <Box key="search-stuck-ground" position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden">
+            <Svg key="search-stuck-strip" source={backdropSvg(64)} alt="search bar background" width={4000} height={64} />
+          </Box>
+          {searchBar($, f)}
+        </Box>
+      ) : null}
     </Box>
   )
 }

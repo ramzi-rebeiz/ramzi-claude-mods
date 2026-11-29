@@ -11,7 +11,7 @@ import { badPattern } from './tree'
 import { JUMP_COLOR } from './palette'
 
 export function searchBar($: EngineInterface, c: Look & Columns & Footer) {
-  const { e, t, unicode, Box, Text, Button, Input, Svg, desk, mutedText, mutedInk, searchBg, toggle, scopeChip, onQuery, park } = c
+  const { e, t, unicode, Box, Text, Button, Input, Svg, desk, mutedText, mutedInk, searchBg, toggle, tip, scopeChip, onQuery, park } = c
   return (
     desk && Svg ? (
       <Box key="search-bar" flexDirection="row" alignItems="center" backgroundColor={DESK.field} paddingX={1}>
@@ -32,7 +32,7 @@ export function searchBar($: EngineInterface, c: Look & Columns & Footer) {
             onSubmit={(v: string) => void jump($, v, e.surface).then(() => $.clock.after(100, park))}
           />}
         </Box>
-        {t.query ? <Button key="clear" plain dimColor label="×" onPress={() => void search($, '')} /> : null}
+        {t.query ? <Box key="clear-box" position="relative" flexShrink={0}><Button key="clear" plain dimColor label="×" onPress={() => void search($, '')} />{tip('clear', 'clear the search')}</Box> : null}
         <Box flexShrink={0} flexDirection="row" gap={2} marginLeft={1} marginRight={1}>
           {toggle('case', 'Aa', Boolean(t.searchCase), false)}
           {toggle('regex', '.*', Boolean(t.searchRegex), badPattern(t.query, Boolean(t.searchRegex)))}

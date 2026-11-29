@@ -7,6 +7,8 @@ export type FileNode = {
   mtime: number
   size: number
   loaded: boolean
+  /** Ramzi's patch: a folder holding a `.git` (a repository's root, a submodule's or a worktree's). */
+  repo?: true
 }
 
 export type Branch = {

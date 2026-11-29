@@ -14,6 +14,11 @@ import type { ButtonProps } from './button'
 import { searchFlag } from './search'
 import { SPIN_MS } from './consts'
 
+// Ramzi's patch: a tooltip is the theme's text colour with its inverse on top, so it stands out from
+// the pane and reads in light and dark mode alike (theme keys, never a fixed hex: see test #53).
+const TIP_BG = 'text'
+const TIP_INK = 'inverseText'
+
 export type PaneEvent = RenderInputOf<'Pane', 'terminal'> | RenderInputOf<'Pane', 'desktop'>
 
 const SHIMMER = Object.fromEntries(Object.entries(TONES).map(([k, v]) => [k, { bright: v.bright, dim: v.dim }]))
@@ -95,7 +100,19 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const ground = clear ? undefined : theme.bg || undefined
   const searchBg = clear ? undefined : bgRgb ? toHex(over(bgRgb, rgbOf(theme.fg) ?? (light ? [0, 0, 0] : [255, 255, 255]), 0.07)) : light ? 'ansi256(254)' : 'ansi256(236)'
   const glow = (color: string, id: string) => (ui.hovered === id ? lighten(color) : color)
+  // Ramzi's patch: a tooltip for a control on the desktop, drawn in the control's keyed Box and shown
+  // only while the pointer is over it (the engine's hover reveal: no hook runs, nothing redraws).
+  // `side` is the edge it hangs from, so one near the pane's edge stays inside; `above` for the footer;
+  // `cut: 'start'` keeps a path's end (the folder's own name) when the pane is too narrow for all of it;
+  // `scope` ties it to a control elsewhere (one in a row that clips), which then carries `hover={{ scope }}`.
+  const tip = (key: string, text: string, o: { side?: 'left' | 'right'; above?: boolean; cut?: 'start' | 'end'; scope?: string } = {}) =>
+    desk && text ? (
+      <Box position="absolute" {...(o.above ? { bottom: 1 } : { top: 1 })} {...(o.side === 'left' ? { left: 0 } : { right: 0 })} width={Math.min(Math.max(8, e.props.bodyColumns - 2), Math.ceil(text.length * 1.1) + 2)} display="none" hover={o.scope ? { display: 'flex', scope: o.scope } : { display: 'flex' }} backgroundColor={TIP_BG} paddingX={1}>
+        <Text key={`tip-${key}`} color={TIP_INK} wrap={o.cut === 'start' ? 'truncate-start' : 'truncate-end'}>{text}</Text>
+      </Box>
+    ) : null
   const flagOf = { case: 'searchCase', regex: 'searchRegex', content: 'searchContent' } as const
+  const toggleTip = { case: 'match case', regex: 'regular expression', content: 'search file contents' } as const
   const toggle = (id: keyof typeof flagOf, label: string, active: boolean, bad: boolean) => {
     const color = bad ? ink(theme.urgent, DESK.urgent) : active ? accentInk : mutedInk
     return desk ? (
@@ -106,6 +123,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
         <Box position="absolute" top={0} left={0} right={0} bottom={0}>
           <Client key={`button-${id}`} module="./button.tsx" props={{ id, label: '', dim: !active } satisfies ButtonProps} width="100%" height="100%" />
         </Box>
+        {tip(id, `${toggleTip[id]}: ${active ? 'on' : 'off'}`)}
       </Box>
     ) : (
       <Button key={`search-${id}`} plain label={label} onPress={() => void searchFlag($, flagOf[id])}>
@@ -126,6 +144,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: '', dim: b.dim } satisfies ButtonProps} width="100%" height="100%" />
       </Box>
+      {tip(b.id, b.hint ?? '')}
     </Box>
   ) : <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim, ...(TOGGLES.includes(b.id) ? { color: theme.accent } : b.id === 'outside' ? { color: warnColor } : {}) } satisfies ButtonProps} />
   const hint = (buttons: { id: string; label: string; hint: string; dim: boolean }[], title: number) => {
@@ -136,7 +155,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const room = e.props.bodyColumns - title - buttons.reduce((w, b) => w + (desk ? DESK_ICON_COLS : b.label.length + 1), 0) - 2
     return text.length <= room ? <Text color={tint} wrap="truncate-end">{`${text} `}</Text> : null
   }
-  return { e, unicode, elements, Box, Text, Button, Input, Client, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, glow, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, button, hint }
+  return { e, unicode, elements, Box, Text, Button, Input, Client, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, glow, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, button, hint, tip }
 }
 
 export type Look = Awaited<ReturnType<typeof lookOf>>

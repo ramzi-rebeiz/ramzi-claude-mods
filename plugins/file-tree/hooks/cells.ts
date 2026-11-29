@@ -114,7 +114,7 @@ export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
     const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
     const isCur = n.id === t.cursor
     const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : isCur ? '▎ ' : '  '
-    const isRepo = n.kind === 'dir' && n.id === t.top
+    const isRepo = n.kind === 'dir' && (n.id === t.top || n.repo === true)
     const glyph = isGuard ? (unicode ? GUARD.plain : GUARD.nerd) : unicode ? (n.kind === 'dir' ? '■' : isMemory(n) ? BRAIN.plain : '∙') : fileIcon(n, r.open, isRepo)
     const lit = isBright || isDim
     const left: Seg[] = [

@@ -2,7 +2,7 @@ import type { Branch, Edit, FileNode, FileTree, Theme } from '../types'
 import { stronger } from './icons'
 import { compileRegex, compileSpans } from './regex'
 
-export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
+export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean; repo?: boolean }
 export type Row = { node: FileNode; depth: number; open: boolean }
 
 export const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -106,6 +106,7 @@ export function toNodes(dir: string, list: Entry[]): FileNode[] {
       mtime: e.mtimeMs,
       size: e.size,
       loaded: false,
+      ...(e.repo ? { repo: true as const } : {}),
     }))
     .sort((a, b) => (a.kind === 'dir' ? 0 : 1) - (b.kind === 'dir' ? 0 : 1) || collator.compare(a.name, b.name))
 }

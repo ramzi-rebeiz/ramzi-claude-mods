@@ -40,7 +40,7 @@ export async function layoutOf($: EngineInterface, v: Look) {
   if (grepping && grep.key !== grepKey(t)) grepRun($, t)
   const body = e.props.scroll?.bodyRows ?? 40
   const footer = t.nodes.find(n => n.id === t.cursor)?.id ?? (t.selected || '')
-  const chrome = 1 + (settings.searchGap ? 2 : settings.sortHeader ? 1 : 0) + 1 + (t.top ? (t.branch ? 1 : 0) : settings.showHints ? 1 : 0) + (latest ? 1 : 0) + (!desk || footer || settings.shortcutsSetting === 'auto' ? 1 : 0)
+  const chrome = 1 + (settings.searchGap ? 2 : settings.sortHeader ? 1 : 0) + 1 + (t.top ? (t.branch ? 1 : 0) : settings.showHints ? 1 : 0) + (latest ? 1 : 0) + (!desk || footer || settings.shortcutsSetting === 'auto' ? 2 : 0)
   const spare = body - chrome - 5
   const splitRows = t.split && !ui.nativeScroll && spare >= 6 && (settings.treemapSetting !== 'off' || Boolean(peekTarget(t))) ? Math.min(Math.max(6, Math.floor(body * 0.45)), spare) : 0
   previewing.splitShown = splitRows > 0

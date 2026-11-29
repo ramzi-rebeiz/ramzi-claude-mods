@@ -116,13 +116,17 @@ export function activityRow(c: Look & Layout) {
 }
 
 export function footerBar($: EngineInterface, c: Look & Layout & Toolbar & Footer) {
-  const { unicode, Box, Text, Button, Svg, desk, theme, mutedText, accentInk, mutedInk, picked, footer, tipText, tipProps, park, footerLink, footerName } = c
+  const { unicode, Box, Text, Button, Svg, desk, theme, mutedText, accentInk, mutedInk, picked, footer, tipText, tipProps, tip, park, footerLink, footerName } = c
   return (
     (footer || tipText || settings.shortcutsSetting === 'auto') && (
+      // Ramzi's patch: a blank line between the files and the footer's Shortcuts and selected file.
+      <Box key="footer" flexDirection="column" position="relative">
+      <Text key="gap-footer"> </Text>
+      {settings.shortcutsSetting === 'auto' ? tip('keys', 'show or hide the keyboard shortcuts', { side: 'left', above: true, scope: 'tip-keys' }) : null}
       <Box flexDirection="row" height={1} overflow="hidden">
         {settings.shortcutsSetting === 'auto' ? (
           desk && Svg ? (
-            <Box key="keys" flexShrink={0} flexDirection="row" alignItems="center">
+            <Box key="keys" flexShrink={0} flexDirection="row" alignItems="center" hover={{ scope: 'tip-keys' }}>
               <Svg key="keys-icon" source={rowSvg(0, null, 'keyboard', mutedInk)} alt="keyboard shortcuts" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
               <Button key="nav-help" plain dimColor hover={{ dimColor: false }} label="Shortcuts" onPress={() => { toggleShortcuts($); park() }} />
             </Box>
@@ -149,6 +153,7 @@ export function footerBar($: EngineInterface, c: Look & Layout & Toolbar & Foote
             ? <Box key="cursor" flexShrink={0} flexDirection="row" alignItems="center" marginLeft={1}><Svg key="cursor-icon" source={iconSvg('cursor', mutedInk, 14)} alt="cursor" width={14} height={14} /></Box>
             : <Box key="cursor" flexShrink={0}><Text {...mutedText}>{unicode ? ' ↖' : ' \u{f01bf}'}</Text></Box>
         ) : null}
+      </Box>
       </Box>
     )
   )

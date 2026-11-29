@@ -11,7 +11,7 @@ import { settings, zjump } from './state'
 import type { Seg } from './rows'
 
 export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, theme, accentInk, accentText, mutedInk, tint, glow, now, widths } = c
+  const { e, t, Box, Text, Button, Client, Svg, desk, theme, accentInk, accentText, mutedInk, tint, glow, tip, now, widths } = c
   const scopeName = t.searchScope ? `${relative(t.root, t.searchScope)}/` : ''
   const scopeChip = () => !scopeName ? null : desk ? (
     <Box key="scope-chip" position="relative" flexShrink={0} flexDirection="row" alignItems="center" marginLeft={1} paddingX={1} backgroundColor={DESK.toolOn}>
@@ -20,6 +20,7 @@ export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key="button-scope" module="./button.tsx" props={{ id: 'scope', label: '', dim: false } satisfies ButtonProps} width="100%" height="100%" />
       </Box>
+      {tip('scope', `searching only in ${scopeName}; press to search everywhere`, { side: 'left' })}
     </Box>
   ) : (
     <Button key="scope-chip" plain label={`in ${scopeName} × `} onPress={() => void scopeSearch($, '')}>
