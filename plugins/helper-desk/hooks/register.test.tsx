@@ -706,3 +706,22 @@ test('in the desktop app, where the engine describes its task-list tool, nothing
   const first = await callTool({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' })
   expect(first.context ?? [], 'no nudge on a first command').toHaveLength(0)
 })
+
+// Ramzi's patch: the band above the chat is drawn still; the pane's bar keeps its animation.
+test('the bar above the chat holds still, while the pane bar animates', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items: [{ content: 'Draft', status: 'completed' }, { content: 'Review', status: 'in_progress' }, { content: 'Ship', status: 'pending' }] })
+  await clock.settle()
+  const band = await $.ui.mount({ plugin: 'helper-desk', surface: 'desktop', component: 'AbovePrompt', props: bandProps() })
+  const bandSrc = String((await band.findAll({ type: 'Svg' }))[0]?.props.source ?? '')
+  expect(bandSrc, 'band drawn').toMatch(/<svg/)
+  expect(bandSrc, 'band holds still').toMatch(/\{animation:none\}/)
+  const pane = await $.ui.mount({ plugin: 'helper-desk', surface: 'desktop', component: 'Pane', requestId: 'helpers', props: props() })
+  const paneSrc = (await pane.findAll({ type: 'Svg' })).map(x => String(x.props.source)).find(x => x.includes('Tasks 1/3')) ?? ''
+  expect(paneSrc, 'pane bar drawn').toMatch(/<svg/)
+  expect(paneSrc.replace(/@media[^}]*\}\}/g, ''), 'pane bar animates').not.toMatch(/\{animation:none\}/)
+})

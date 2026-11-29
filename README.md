@@ -9,7 +9,7 @@ each mod from it, so a machine with those settings installs all of them.
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `filetree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.11.1) |
-| `helper-desk` (shown as Tasks and Agents) | a side pane, *Tasks*; `/helpers`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.6.4) |
+| `helper-desk` (shown as Tasks and Agents) | a side pane, *Tasks*; `/helpers`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.6.5) |
 | `chat-inventory` (shown as Context Inventory) | a side pane, *Context*; `/inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.4.1) |
 | `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.8) |
 
@@ -52,7 +52,7 @@ each mod from it, so a machine with those settings installs all of them.
     beside the switch, and the text runs to them before the app cuts it.
   - `chat-inventory` 0.4.1 is shown as Context Inventory, its tab Context, and has no To-do
     section: the task list lives in helper-desk's pane.
-  - `helper-desk` 0.6.4 is shown as Tasks and Agents, its tab Tasks. It follows the Claude
+  - `helper-desk` 0.6.5 is shown as Tasks and Agents, its tab Tasks. It follows the Claude
     desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by
     `mcp__ccd_turn__wrap_up`), which Ben AI's 0.5.0 never sees. Once the engine describes that
     tool, before the first answer, it neither nudges Claude to keep a second list nor adds its
@@ -64,7 +64,9 @@ each mod from it, so a machine with those settings installs all of them.
     redraw restarted the sweep and it read as progress jumping back to zero.
     Every animation in its pictures starts at the phase the engine's clock says it has reached,
     since the 300 ms card clock redraws them and each redraw restarted them all, in sync; and
-    the terminal-only shimmer tick no longer writes while only the desktop draws.
+    the terminal-only shimmer tick no longer writes while only the desktop draws. The bar
+    above the chat still jittered, since the app redraws everything above the prompt on its
+    own schedule, so that bar is drawn still; the Tasks pane's bar keeps its animation.
 
 ## Install
 

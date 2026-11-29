@@ -958,6 +958,11 @@ const TRACK_H = 14
 
 /** The task bar above the prompt, one drawing: dot, title, purple gradient track, ticks, Tasks pill, percent. */
 function bandSvg(p: BandPlan, W: number, where = 'band'): string {
+  // Ramzi's patch: the bar above the chat holds still. The app redraws everything above the prompt
+  // on its own schedule (its subagent timer, for one), and each redraw restarted the bar's
+  // animations, which jittered however they were timed; the Tasks pane's bar, which the app
+  // leaves alone, keeps them.
+  const still = where === 'band'
   const n = p.steps.length
   const done = doneCount(p.steps)
   const ratio = n ? done / n : 0
@@ -988,6 +993,7 @@ ${twinkleCss(finished)}
 .${S}lv{animation:${S}gl 1.6s ease-in-out ${phaseAt(1.6)} infinite}@keyframes ${S}gl{0%,100%{opacity:.18}50%{opacity:.5}}
 .${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}
 @media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}}
+${still ? `.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}.${S}lv{opacity:.35}` : ''}
 </style>
 <defs>
 <linearGradient id="${S}g" x1="0" x2="1"><stop offset="0" stop-color="${P_LIGHT}"/><stop offset=".55" stop-color="${P_MID}"/><stop offset="1" stop-color="${P_DEEP}"/></linearGradient>
