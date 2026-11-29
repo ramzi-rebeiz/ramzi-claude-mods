@@ -1,6 +1,7 @@
 import type { ClientModule, RenderElement } from 'claude-code'
 
-export type Seg = { t: string; c?: string; b?: boolean; s?: boolean; i?: boolean; sh?: string; dim?: boolean; one?: boolean; spin?: boolean; bg?: string; tab?: string }
+// Ramzi's patch: href draws the segment as a Link, which opens in the person's own browser.
+export type Seg = { t: string; c?: string; b?: boolean; s?: boolean; i?: boolean; sh?: string; dim?: boolean; one?: boolean; spin?: boolean; bg?: string; tab?: string; href?: string }
 export type RowSpec = { id: string; left: Seg[]; right: Seg[]; on?: true }
 export type RowsProps = {
   rows: RowSpec[]
@@ -27,7 +28,7 @@ function shimmer(i: number, phase: number, len: number, palette: string[]): stri
 }
 
 const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
-  const { Box, Text } = surface.elements
+  const { Box, Text, Link } = surface.elements
   let state = surface.state
   if (state === undefined) {
     state = { hover: -1, phase: 0, drag: false, ref: {} }
@@ -70,7 +71,8 @@ const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
     if (e.type === 'move' && !e.button && cur.hover !== e.y) surface.setState({ ...cur, hover: e.y })
     const row = props.rows[e.y]
     if (e.type === 'down' && e.button === 'right' && row?.id) {
-      surface.post({ copy: row.id, shift: Boolean(e.shift) })
+      // Ramzi's patch: a right-click opens the GitHub menu under the row; shift+right-click still copies the path.
+      surface.post(e.shift ? { copy: row.id } : { menu: row.id })
       return
     }
     if (e.type !== 'down' || (e.button ?? 'left') !== 'left' || !row) return
@@ -128,6 +130,13 @@ const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
       return (
         <Text color={s.c} bold={s.b}>
           {s.t + (frames[state.phase % frames.length] ?? '')}
+        </Text>
+      )
+    }
+    if (s.href) {
+      return (
+        <Text color={s.c || undefined} dimColor={s.c === ''} bold={s.b}>
+          <Link href={s.href}>{s.t}</Link>
         </Text>
       )
     }

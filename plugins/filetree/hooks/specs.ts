@@ -2,7 +2,7 @@ import type { Look } from './look'
 import type { Layout } from './layout'
 import type { Grid } from './cells'
 import type { Columns } from './columns'
-import type { RowSpec } from './rows'
+import type { RowSpec, Seg } from './rows'
 import { zjump, settings, grep, ui } from './state'
 import { clean, shortPath } from './util'
 import { JUMP_COLOR } from './palette'
@@ -10,6 +10,7 @@ import { dirname, inside, relative } from './tree'
 import type { FileNode } from '../types'
 import { GREP_LIMIT, grepId } from './grep'
 import { fileIcon } from './icons'
+import { ROOT_PRESS } from './consts'
 
 export const ROWS_BUDGET = 80_000
 
@@ -41,6 +42,18 @@ export function specsOf(c: Look & Layout & Grid & Columns) {
     let size = 0
     const cut = specs.findIndex(r => (size += JSON.stringify(r).length + 1) > ROWS_BUDGET)
     if (cut >= 0) specs.splice(cut, specs.length - cut, note(`  … ${specs.length - cut} more rows, collapse folders or use search`))
+  }
+  // Ramzi's patch: the GitHub menu is one more row right under the row right-clicked, in line with its name; the row farthest from it gives up its place so the pane keeps its height.
+  const menu = ui.menu
+  const menuAt = !menu ? -1 : menu.id === ROOT_PRESS ? 0 : specs.findIndex(r => r.id === menu.id) + 1 || -1
+  if (menu && menuAt >= 0 && !desk) {
+    const depth = [...pinned, ...shown].find(r => r.node.id === menu.id)?.depth ?? 0
+    const say: Seg = menu.href ? { t: '↗ Open on GitHub', c: theme.accent, href: menu.href } : { t: menu.note, c: theme.muted }
+    specs.splice(menuAt, 0, { id: '', left: [{ t: `${'  '.repeat(depth)}    ` }, say], right: [] })
+    if (!ui.nativeScroll && specs.length > room) {
+      if (menuAt === specs.length - 1) specs.shift()
+      else specs.pop()
+    }
   }
   const barSize = Math.max(1, Math.round((specs.length * shown.length) / Math.max(1, rows.length)))
   const bar =

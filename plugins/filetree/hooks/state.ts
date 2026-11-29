@@ -194,6 +194,9 @@ type Ui = {
   shortcutsPage: number
   deskGrepShown: number
   jumpBlur: Timer | null
+  // Ramzi's patch: the one-line menu a right-click opens under its row: the row it belongs to, then the GitHub link or why there is none.
+  menu: { id: string; href: string; note: string } | null
+  menuHeld: boolean
 }
 
 export const ui: Ui = {
@@ -211,6 +214,8 @@ export const ui: Ui = {
   shortcutsPage: 1,
   deskGrepShown: Infinity,
   jumpBlur: null,
+  menu: null,
+  menuHeld: false,
 }
 
 type Previewing = {

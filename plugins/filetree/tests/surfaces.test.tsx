@@ -11,6 +11,7 @@ import { compileRegex, compileSpans, toEre } from '../hooks/regex'
 import { fileRefs, markdownSplit } from '../hooks/refs'
 import { DESK, DESK_GIT, ICONS } from '../hooks/svg'
 import { badPattern, stamp } from '../hooks/tree'
+import { githubRepo, githubUrl } from '../hooks/github'
 
 type World = {
   os: 'darwin' | 'linux' | 'win32'
@@ -55,6 +56,7 @@ type World = {
   linkTo?: Record<string, string>
   loops?: string[]
   noCd?: boolean
+  run?: (argv: string[]) => { exitCode: number; stdout: string } | undefined
 }
 type Ran = string[][]
 const HERDR_SPLIT = '{"id":"cli:pane:split","result":{"pane":{"agent_status":"unknown","cwd":"/home/k/proj","focused":false,"pane_id":"w1:p37","parent_pane_id":"w1:p35","tab_id":"w1:tV","workspace_id":"w1"},"type":"pane_info"}}'
@@ -136,6 +138,8 @@ function world(on: On, w: World, ran: Ran) {
     ran.push(argv)
     if (e.init?.env) envs.push(e.init.env)
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    const own = w.run?.(argv)
+    if (own) return { value: { ...own, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     const exit = w.exits?.[argv[0] ?? '']
     if (exit) return { value: { exitCode: exit[0], stdout: '', stderr: exit[1], isStdoutTruncated: false, isStderrTruncated: false } }
     const out = w.stdout?.[argv.slice(0, 3).join(' ')]
@@ -249,7 +253,7 @@ const optional = (v: unknown, type: 'string' | 'boolean' | 'number') => v === un
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string')
 
 function isSeg(v: unknown): v is Seg {
-  return has(v, 't') && typeof v.t === 'string' && (['c', 'sh', 'bg', 'tab'] as const).every(k => optional(has(v, k) ? v[k] : undefined, 'string')) && (['b', 's', 'i', 'dim', 'one', 'spin'] as const).every(k => optional(has(v, k) ? v[k] : undefined, 'boolean'))
+  return has(v, 't') && typeof v.t === 'string' && (['c', 'sh', 'bg', 'tab', 'href'] as const).every(k => optional(has(v, k) ? v[k] : undefined, 'string')) && (['b', 's', 'i', 'dim', 'one', 'spin'] as const).every(k => optional(has(v, k) ? v[k] : undefined, 'boolean'))
 }
 
 function isRowSpec(v: unknown): v is RowSpec {
@@ -1013,7 +1017,7 @@ test('follow off: reads, writes and folders Claude opens above the view never mo
   await ui.unmount()
 })
 
-test('right-click copies absolute: a right-click on a row or a content search hit copies the absolute path and shift+right-click the relative one', { timeoutMs: 20_000, options: { copy: 'absolute' } }, async ($, on) => {
+test('shift+right-click copies absolute: on a row or a content search hit it copies the absolute path the copy setting names', { timeoutMs: 20_000, options: { copy: 'absolute' } }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['.git', 'dir'], ['b.txt', 'file']], [`${root}/.git`]: [['HEAD', 'file']] }, status: '## main\0', numstat: '', mtimes: {} }, [])
   const copied: string[] = []
@@ -1026,12 +1030,181 @@ test('right-click copies absolute: a right-click on a row or a content search hi
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
   await clock.settle()
   await ui.post({ copy: `${root}/b.txt` }, { in: 'rows' })
-  await ui.post({ copy: `${root}/b.txt`, shift: true }, { in: 'rows' })
   await clock.settle()
   await ui.post({ copy: `grep:3:${root}/b.txt` }, { in: 'rows' })
-  await ui.post({ copy: `grep:3:${root}/b.txt`, shift: true }, { in: 'rows' })
   await clock.settle()
-  expect(copied).toEqual([`${root}/b.txt`, 'b.txt', `${root}/b.txt`, 'b.txt'])
+  expect(copied).toEqual([`${root}/b.txt`, `${root}/b.txt`])
+  await ui.unmount()
+})
+
+// Ramzi's patch: a right-click offers the entry on GitHub.
+test('GitHub links: scp-style and https remotes name the repo, a file is a blob, a folder or the repo root a tree, and other hosts give none', () => {
+  for (const remote of ['git@github.com:acme/proj.git', 'git@github.com:acme/proj', 'https://github.com/acme/proj.git', 'https://github.com/acme/proj', 'https://token@github.com/acme/proj.git', 'ssh://git@github.com/acme/proj.git', 'https://github.com/acme/proj/']) expect(githubRepo(remote)).toEqual({ owner: 'acme', repo: 'proj' })
+  expect(githubRepo('git@github.com:acme/my.proj.git')).toEqual({ owner: 'acme', repo: 'my.proj' })
+  for (const remote of ['https://gitlab.com/acme/proj.git', 'git@bitbucket.org:acme/proj.git', 'https://github.example.com/acme/proj', '/srv/git/proj.git', '']) expect(githubRepo(remote)).toBe(null)
+  const repo = { owner: 'acme', repo: 'proj' }
+  expect(githubUrl(repo, 'main', 'src/a.ts', false)).toBe('https://github.com/acme/proj/blob/main/src/a.ts')
+  expect(githubUrl(repo, 'main', 'src', true)).toBe('https://github.com/acme/proj/tree/main/src')
+  expect(githubUrl(repo, 'main', '', true)).toBe('https://github.com/acme/proj/tree/main')
+  expect(githubUrl(repo, 'main', '', false)).toBe('https://github.com/acme/proj/tree/main')
+  expect(githubUrl(repo, 'feature/x', 'docs/a b#1.md', false)).toBe('https://github.com/acme/proj/blob/feature/x/docs/a%20b%231.md')
+})
+
+type GitHubRepoWorld = { remote?: string; upstream?: string; originHead?: string; sha?: string }
+
+function githubGit(repos: Record<string, GitHubRepoWorld>): NonNullable<World['run']> {
+  const ok = (stdout: string) => ({ exitCode: 0, stdout })
+  const fail = { exitCode: 128, stdout: '' }
+  const topOf = (dir: string) => Object.keys(repos).filter(k => dir === k || dir.startsWith(`${k}/`)).sort((x, y) => y.length - x.length)[0]
+  return argv => {
+    if (argv[0] !== 'git') return undefined
+    const dir = argv[3] ?? ''
+    const top = topOf(dir)
+    const g = top ? repos[top] : undefined
+    const args = argv.slice(4).join(' ')
+    if (args === 'rev-parse --show-prefix --show-toplevel') return top ? ok(`${dir === top ? '' : `${dir.slice(top.length + 1)}/`}\n${top}\n`) : fail
+    if (args === 'remote get-url origin') return g?.remote ? ok(`${g.remote}\n`) : fail
+    if (args.startsWith('rev-parse --abbrev-ref')) return g?.upstream ? ok(`${g.upstream}\n`) : fail
+    if (args.startsWith('symbolic-ref')) return g?.originHead ? ok(`${g.originHead}\n`) : fail
+    if (args === 'rev-parse HEAD' && top) return g?.sha ? ok(`${g.sha}\n`) : fail
+    return undefined
+  }
+}
+
+const linksIn = (tree: unknown): string[] => every(tree, n => has(n, 'type') && n.type === 'Link').map(n => {
+  const props = propsOf(n)
+  return has(props, 'href') && typeof props.href === 'string' ? props.href : ''
+})
+const menuOf = (rows: RowSpec[]) => {
+  const at = rows.findIndex(r => r.id === '' && r.left.some(s => s.href || /GitHub|git repo|origin|committed/.test(s.t)))
+  return { at, row: rows[at], under: rows[at - 1]?.id, href: rows[at]?.left.find(s => s.href)?.href ?? '', text: rows[at]?.left.map(s => s.t).join('') ?? '' }
+}
+
+test('terminal right-click: a line under the row links the file, folder or repo root on GitHub at the branch origin tracks; Escape, a click or the same right-click close it', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/gh-terminal'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir'], ['README.md', 'file']], [`${root}/src`]: [['a b.ts', 'file']] }, status: '## feature/x...origin/feature/x\0', numstat: '', run: githubGit({ [root]: { remote: 'git@github.com:acme/proj.git', upstream: 'origin/feature/x', originHead: 'refs/remotes/origin/main' } }) }, [])
+  const copied: string[] = []
+  on('ui.copy', (_$, e) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } }
+  })
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const height = treeRows(await ui.drawn()).rows.length
+  await ui.post({ menu: `${root}/README.md` }, { in: 'rows' })
+  await clock.settle()
+  let menu = menuOf(treeRows(await ui.drawn()).rows)
+  expect(menu.under).toBe(`${root}/README.md`)
+  expect(menu.href).toBe('https://github.com/acme/proj/blob/feature/x/README.md')
+  expect(menu.text).toContain('↗ Open on GitHub')
+  expect(linksIn(await ui.drawn({ in: 'rows' }))).toEqual(['https://github.com/acme/proj/blob/feature/x/README.md'])
+  expect(treeRows(await ui.drawn()).rows.length).toBe(height + 1)
+  expect(copied).toEqual([])
+  await ui.post({ key: 'escape' }, { in: 'rows' })
+  await clock.settle()
+  expect(menuOf(treeRows(await ui.drawn()).rows).at).toBe(-1)
+  expect(linksIn(await ui.drawn({ in: 'rows' }))).toEqual([])
+  await ui.post({ menu: `${root}/src` }, { in: 'rows' })
+  await clock.settle()
+  menu = menuOf(treeRows(await ui.drawn()).rows)
+  expect(menu.under).toBe(`${root}/src`)
+  expect(menu.href).toBe('https://github.com/acme/proj/tree/feature/x/src')
+  await ui.post({ menu: `${root}/src` }, { in: 'rows' })
+  await clock.settle()
+  expect(menuOf(treeRows(await ui.drawn()).rows).at).toBe(-1)
+  await ui.post({ press: `${root}/src` }, { in: 'rows' })
+  await clock.settle()
+  await ui.post({ menu: `${root}/src/a b.ts` }, { in: 'rows' })
+  await clock.settle()
+  menu = menuOf(treeRows(await ui.drawn()).rows)
+  expect(menu.under).toBe(`${root}/src/a b.ts`)
+  expect(menu.href).toBe('https://github.com/acme/proj/blob/feature/x/src/a%20b.ts')
+  expect(menu.row?.left[0]?.t).toBe('      ')
+  await ui.post({ menu: '\u0000root' }, { in: 'rows' })
+  await clock.settle()
+  menu = menuOf(treeRows(await ui.drawn()).rows)
+  expect(menu.at).toBe(0)
+  expect(menu.href).toBe('https://github.com/acme/proj/tree/feature/x')
+  await ui.post({ press: `${root}/README.md` }, { in: 'rows' })
+  await clock.settle()
+  expect(menuOf(treeRows(await ui.drawn()).rows).at).toBe(-1)
+  await ui.post({ copy: `${root}/README.md` }, { in: 'rows' })
+  await clock.settle()
+  expect(copied).toEqual(['README.md'])
+  await ui.unmount()
+})
+
+test('right-click with no upstream on origin links the default branch, then the commit; inside .git it still links; a non-GitHub origin says why instead', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/gh-fallback'
+  const clock = world(on, {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, status: '## local\0', numstat: '',
+    dirs: { [root]: [['.git', 'dir'], ['lab', 'dir'], ['pinned', 'dir'], ['a.ts', 'file']], [`${root}/.git`]: [['config', 'file']], [`${root}/lab`]: [['l.ts', 'file']], [`${root}/pinned`]: [['p.ts', 'file']] },
+    run: githubGit({
+      [root]: { remote: 'https://github.com/acme/fallback.git', upstream: 'upstream/local', originHead: 'refs/remotes/origin/trunk', sha: 'f00d' },
+      [`${root}/pinned`]: { remote: 'git@github.com:acme/pinned.git', sha: 'abc123' },
+      [`${root}/lab`]: { remote: 'git@gitlab.com:acme/lab.git', upstream: 'origin/main' },
+    }),
+  }, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const menuAt = async (id: string) => {
+    await ui.post({ menu: id }, { in: 'rows' })
+    await clock.settle()
+    const menu = menuOf(treeRows(await ui.drawn()).rows)
+    expect(menu.under).toBe(id)
+    await ui.post({ menu: id }, { in: 'rows' })
+    await clock.settle()
+    return menu
+  }
+  expect((await menuAt(`${root}/a.ts`)).href).toBe('https://github.com/acme/fallback/blob/trunk/a.ts')
+  expect((await menuAt(`${root}/.git`)).href).toBe('https://github.com/acme/fallback/tree/trunk/.git')
+  expect((await menuAt(`${root}/pinned`)).href).toBe('https://github.com/acme/pinned/tree/abc123')
+  const lab = await menuAt(`${root}/lab`)
+  expect(lab.href).toBe('')
+  expect(lab.text).toContain('origin is not on GitHub')
+  await ui.unmount()
+})
+
+test('right-click outside any git repo says so in place of a link', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/gh-none'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file']] }, status: '', numstat: '', run: githubGit({}) }, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  await ui.post({ menu: `${root}/a.ts` }, { in: 'rows' })
+  await clock.settle()
+  const menu = menuOf(treeRows(await ui.drawn()).rows)
+  expect(menu.under).toBe(`${root}/a.ts`)
+  expect(menu.href).toBe('')
+  expect(menu.text).toContain('Not in a git repo')
+  expect(linksIn(await ui.drawn({ in: 'rows' }))).toEqual([])
+  await ui.unmount()
+})
+
+test('desktop right-click: the menu row under the clicked row holds a Link to the file on GitHub, and a click on another row closes it', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/Users/k/gh-desk'
+  const clock = world(on, { os: 'darwin', env: { HOME: '/Users/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir'], ['README.md', 'file']], [`${root}/src`]: [['a.ts', 'file']] }, status: '## main...origin/main\0', numstat: '', run: githubGit({ [root]: { remote: 'git@github.com:acme/desk.git', upstream: 'origin/main' } }) }, [])
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  await ui.post({ menu: `${root}/README.md` }, { in: `hit:${root}/README.md` })
+  await clock.settle()
+  const tree = search(await ui.drawn(), n => isKeyed(n, 'Box', 'tree'))
+  const order = kids(tree).map(keyOf)
+  expect(order.indexOf(`menu:${root}/README.md`)).toBe(order.indexOf(`row:${root}/README.md`) + 1)
+  expect(linksIn(tree)).toEqual(['https://github.com/acme/desk/blob/main/README.md'])
+  await ui.post({ press: `${root}/src` }, { in: `hit:${root}/src` })
+  await clock.settle()
+  expect(linksIn(await ui.drawn())).toEqual([])
+  await ui.post({ menu: `${root}/src` }, { in: `hit:${root}/src` })
+  await clock.settle()
+  expect(linksIn(await ui.drawn())).toEqual(['https://github.com/acme/desk/tree/main/src'])
   await ui.unmount()
 })
 
@@ -1050,9 +1223,8 @@ test('watches only git metadata, copies paths and clears search', { timeoutMs: 2
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
   await clock.settle()
   await ui.post({ copy: `${root}/b.txt` }, { in: 'rows' })
-  await ui.post({ copy: `${root}/b.txt`, shift: true }, { in: 'rows' })
   await clock.settle()
-  expect(copied).toEqual(['b.txt', `${root}/b.txt`])
+  expect(copied).toEqual(['b.txt'])
   await ui.input({ key: 'q', text: 'b', kind: 'change' })
   await clock.settle()
   expect(await ui.find({ key: 'clear' })).toBeDefined()
@@ -4997,7 +5169,7 @@ test('row keys during content search act on the highlighted result, not the tree
   await ui.unmount()
 })
 
-test('content search: the wheel walks the results, and right-click copies the hit file path, relative and absolute', { timeoutMs: 20_000 }, async ($, on) => {
+test('content search: the wheel walks the results, and shift+right-click copies the hit file path', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/proj'
   const w: World = {
     os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, status: '## main\0', numstat: '',
@@ -5025,9 +5197,8 @@ test('content search: the wheel walks the results, and right-click copies the hi
   await clock.settle()
   expect(await ids()).toContain(`grep:70:${root}/b.md`)
   await ui.post({ copy: `grep:70:${root}/b.md` }, { in: 'rows' })
-  await ui.post({ copy: `grep:70:${root}/b.md`, shift: true }, { in: 'rows' })
   await clock.settle()
-  expect(copied).toEqual(['b.md', `${root}/b.md`])
+  expect(copied).toEqual(['b.md'])
   await ui.unmount()
 })
 

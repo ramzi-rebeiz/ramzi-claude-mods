@@ -12,6 +12,7 @@ import { jumpTo } from './jump'
 import { grepId, openHit } from './grep'
 import { ghostsOf } from './order'
 import { claimMarks } from './activity'
+import { closeMenu, toggleMenu } from './github'
 
 function headerMessage(data: unknown): { over: unknown; press: unknown } {
   return { over: has(data, 'over') ? data.over : undefined, press: has(data, 'press') ? data.press : undefined }
@@ -21,17 +22,20 @@ function peekMessage(data: unknown): { key: unknown; over: unknown; scrollTo: un
   return { key: has(data, 'key') ? data.key : undefined, over: has(data, 'over') ? data.over : undefined, scrollTo: has(data, 'scrollTo') ? data.scrollTo : undefined }
 }
 
-function rowsMessage(data: unknown): { press: unknown; key: unknown; ctrl: unknown; alt: unknown; shift: unknown; scrollTo: unknown; copy: unknown } {
+function rowsMessage(data: unknown): { press: unknown; key: unknown; ctrl: unknown; alt: unknown; shift: unknown; scrollTo: unknown; copy: unknown; menu: unknown } {
   const at = <K extends string>(key: K): unknown => (has(data, key) ? data[key] : undefined)
-  return { press: at('press'), key: at('key'), ctrl: at('ctrl'), alt: at('alt'), shift: at('shift'), scrollTo: at('scrollTo'), copy: at('copy') }
+  return { press: at('press'), key: at('key'), ctrl: at('ctrl'), alt: at('alt'), shift: at('shift'), scrollTo: at('scrollTo'), copy: at('copy'), menu: at('menu') }
 }
 
 export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
   if (e.requestId === PANE && e.element.startsWith('button-') && e.data && typeof e.data === 'object') {
     const id = e.element.slice('button-'.length)
     const data = headerMessage(e.data)
-    if (data.press) await pressHeader($, id)
-    else if (data.over === true || ui.hovered === id) {
+    // Ramzi's patch: a click on a header button closes the GitHub menu as a click on a row does.
+    if (data.press) {
+      closeMenu($)
+      await pressHeader($, id)
+    } else if (data.over === true || ui.hovered === id) {
       ui.hovered = data.over === true ? id : ''
       void $.ui.invalidate('ui.render')
     }
@@ -60,10 +64,18 @@ export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
   const data = rowsMessage(e.data)
   void sync($)
   const t = await get($)
+  // Ramzi's patch: shift+right-click copies the path the copy setting names; a plain right-click opens or closes the GitHub menu, and a click or a key closes it, the key still acting unless it is Escape.
   if (typeof data.copy === 'string') {
-    await copyPath($, data.copy === ROOT_PRESS ? t.root : data.copy.replace(/^grep:\d+:/, ''), Boolean(data.shift) !== settings.rightClickAbsolute, e.surface)
+    await copyPath($, data.copy === ROOT_PRESS ? t.root : data.copy.replace(/^grep:\d+:/, ''), settings.rightClickAbsolute, e.surface)
     return {}
   }
+  if (typeof data.menu === 'string') {
+    const path = data.menu === ROOT_PRESS ? t.root : data.menu.replace(/^grep:\d+:/, '')
+    const dir = path === t.root || t.nodes.find(x => x.id === path)?.kind === 'dir' || (zjump.on && zjump.rows.includes(path))
+    await toggleMenu($, data.menu, path, dir)
+    return {}
+  }
+  if ((typeof data.press === 'string' || typeof data.key === 'string') && closeMenu($) && data.key === 'escape') return {}
   if (typeof data.scrollTo === 'number') {
     const to = Math.round(Math.max(0, Math.min(1, data.scrollTo)) * ui.view.max)
     if (to !== t.scroll) await patch($, () => ({ scroll: to }))

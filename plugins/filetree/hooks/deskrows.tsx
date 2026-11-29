@@ -12,6 +12,7 @@ import { type GrepHit, grepId } from './grep'
 import { dirname } from './tree'
 import type { RenderElement } from 'claude-code'
 import type { Edit } from '../types'
+import { ROOT_PRESS } from './consts'
 
 const EDIT_WORDS: Record<Edit, string> = { M: 'modified', A: 'created', D: 'deleted' }
 
@@ -118,10 +119,22 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
 type DeskRows = ReturnType<typeof deskRowsOf>
 
 export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
-  const { Box, Text, Client, Svg, mutedText, mutedInk, deskSel, deskHover, jumpSel, rows, shown, grepping, metricSpan, metricLabel, jumpWhen, grepDigits, grepNode, grepName, deskGrep, deskGrepNote, deskRow, deskParts, deskStart, deskShimmer } = c
+  const { Box, Text, Client, Svg, elements, accentText, mutedText, mutedInk, deskSel, deskHover, jumpSel, rows, shown, grepping, metricSpan, metricLabel, jumpWhen, grepDigits, grepNode, grepName, deskGrep, deskGrepNote, deskRow, deskParts, deskStart, deskShimmer } = c
+  // Ramzi's patch: the GitHub menu is one more row right under the row right-clicked, in line with its name: a Link that opens in the person's own browser, or why there is none.
+  const { Link } = elements
+  const menuRow = (id: string, depth: number) => {
+    const menu = ui.menu
+    if (!menu || menu.id !== id) return null
+    return (
+      <Box key={`menu:${id}`} flexDirection="row" alignItems="center">
+        {Svg ? <Svg key={`menu-guide:${id}`} source={rowSvg(depth + 1, null, null, mutedInk)} alt="menu" width={(depth + 1) * STEP_PX + STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : null}
+        {menu.href ? <Text key={`menu-link:${id}`} color={accentText}><Link href={menu.href}>↗ Open on GitHub</Link></Text> : <Text key={`menu-note:${id}`} {...mutedText}>{menu.note}</Text>}
+      </Box>
+    )
+  }
   if (grepping) return (
     <Box key="grep-list" flexDirection="column">
-      {deskGrep.map((g, k) => (
+      {deskGrep.flatMap((g, k) => [
         <Box key={`grep-row:${grepId(g)}`} position="relative" flexDirection="row" alignItems="center" backgroundColor={k === grep.sel ? deskSel : undefined} hover={{ backgroundColor: k === grep.sel ? deskSel : deskHover }}>
           {g.line ? <Box key={`grep-line:${grepId(g)}`} flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} overflow="hidden">
             {Svg ? <Svg key={`grep-guide:${grepId(g)}`} source={rowSvg(1, null, null, mutedInk)} alt={`line ${g.line}`} width={STEP_PX * 3 + GAP_PX} height={ROW_PX} /> : null}
@@ -136,8 +149,9 @@ export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key={`hit:${grepId(g)}`} module="./hit.tsx" props={{ id: grepId(g) } satisfies HitProps} width="100%" height="100%" />
           </Box>
-        </Box>
-      ))}
+        </Box>,
+        menuRow(grepId(g), 0),
+      ])}
       {deskGrepNote ? (
         <Box key="grep-note" position="relative" flexDirection="row" alignItems="center">
           <Text {...mutedText}>{deskGrepNote}</Text>
@@ -150,7 +164,7 @@ export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
   )
   if (zjump.on) return (
     <Box key="jump-list" flexDirection="column">
-      {zjump.rows.length ? zjump.rows.map((dir, k) => (
+      {zjump.rows.length ? zjump.rows.flatMap((dir, k) => [
         <Box key={`jump:${dir}`} position="relative" flexDirection="row" alignItems="center" overflow="hidden" backgroundColor={k === zjump.sel ? jumpSel : undefined} hover={{ backgroundColor: k === zjump.sel ? jumpSel : deskHover }}>
           {Svg ? <Svg key={`jump-icon:${dir}`} source={rowSvg(0, null, 'folder', settings.palette.jump ?? DESK.jump)} alt={`folder ${dir}`} width={STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : null}
           <Box flexShrink={1} overflow="hidden"><Text wrap="truncate-end">{dir.split('/').filter(Boolean).pop() ?? dir}</Text></Box>
@@ -160,8 +174,9 @@ export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key={`hit:${dir}`} module="./hit.tsx" props={{ id: dir } satisfies HitProps} width="100%" height="100%" />
           </Box>
-        </Box>
-      )) : (
+        </Box>,
+        menuRow(dir, 0),
+      ]) : (
         <Box key="jump-none" position="relative" flexDirection="row" alignItems="center">
           <Text {...mutedText}>no matching folder</Text>
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
@@ -172,8 +187,14 @@ export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
     </Box>
   )
   const out: RenderElement[] = rows.length === 0 ? [<Text key="empty" {...mutedText}>empty</Text>] : []
-  for (const p of deskParts) out.push(deskRow(p, deskShimmer))
+  for (const p of deskParts) {
+    out.push(deskRow(p, deskShimmer))
+    const menu = menuRow(p.n.id, p.r.depth)
+    if (menu) out.push(menu)
+  }
   if (deskStart > 0) out.unshift(<Text key="above" {...mutedText}>{`  … ${deskStart} rows above, collapse folders or use search`}</Text>)
+  const rootMenu = menuRow(ROOT_PRESS, -1)
+  if (rootMenu) out.unshift(rootMenu)
   const below = shown.length - deskStart - deskParts.length
   if (below > 0) out.push(<Text key="more" {...mutedText}>{`  … ${below} more rows, collapse folders or use search`}</Text>)
   return <Box key="tree" flexDirection="column">{out}</Box>

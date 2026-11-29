@@ -23,7 +23,8 @@ const Hit: ClientModule<HitProps, Local> = (props, surface) => {
       alive.set(ref.id, Date.now())
       ref.untick ??= surface.every(500, () => alive.set(ref.id, Date.now()))
     }
-    if (e.type === 'down' && e.button === 'right') surface.post({ copy: ref.id, shift: Boolean(e.shift) })
+    // Ramzi's patch: a right-click opens the GitHub menu under the row; shift+right-click still copies the path.
+    if (e.type === 'down' && e.button === 'right') surface.post(e.shift ? { copy: ref.id } : { menu: ref.id })
     else if (e.type === 'up' && (e.button ?? 'left') === 'left') surface.post({ press: ref.id, ctrl: Boolean(e.ctrl), alt: Boolean(e.alt), shift: Boolean(e.shift) })
   })
   if (props.keys !== false) ref.unkey ??= surface.onKey(e => {

@@ -38,6 +38,12 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
       if (zjump.on && zjump.held && !zjump.focused) jumpClose($)
     })
   }
+  // Ramzi's patch: the GitHub menu goes when the tree gives the keyboard back, the way Escape closes it in the terminal, where Escape never reaches the rows.
+  if (ui.menu && e.props.isFocused) ui.menuHeld = true
+  else if (ui.menu && ui.menuHeld) {
+    ui.menu = null
+    ui.menuHeld = false
+  }
   const v = await lookOf($, e)
   if (v.t.preview) return previewPane($, v)
   const l = { ...v, ...(await layoutOf($, v)) }

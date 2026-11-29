@@ -37,6 +37,8 @@ const GROUPS: readonly ShortcutGroup[] = [
       { key: 'v / V', label: 'add or drop the row / clear the marks' },
       { key: 'y / Y', label: 'copy relative / absolute path' },
       { key: 'u', label: 'copy the name' },
+      // Ramzi's patch: right-click no longer copies; it offers the entry on GitHub.
+      { key: 'right-click', label: 'open on GitHub; with shift, copy the path' },
       { key: 't', label: 'shell in a tmux or herdr pane' },
       { key: 'x', label: "guard from Claude's edits" },
       { key: 'w', label: 'files written outside the repo' },
