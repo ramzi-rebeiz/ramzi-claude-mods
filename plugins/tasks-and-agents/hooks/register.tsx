@@ -37,6 +37,15 @@ const TAG_W = 11
 const PET_W = 8
 const PET_PX_W = 48
 const PET_PX_H = 36
+// Ramzi's patch: a compact card (the default) is three lines tall, so its pet is smaller.
+const PET_W_C = 6
+const PET_PX_W_C = 38
+const PET_PX_H_C = 19
+// Ramzi's patch: the pet's picture is wider than the crab, so a working one can walk across it.
+const LANE = 26
+const WALK = LANE - 18
+// One walk across the lane, in seconds; it walks back the same way.
+const WALK_S = 2.4
 // A running pet changes frame every second tick: about every 600 ms.
 const FRAME_TICKS = 2
 
@@ -145,11 +154,12 @@ function petParts(hue: number, frame: number) {
   return out
 }
 
-function petSvg(hue: number, frame: number) {
-  const key = `${hue % HUES.length}:${frame}`
+/** A pet standing still, in the middle of its lane. */
+function petSvg(hue: number, frame: number, w = PET_PX_W, h = PET_PX_H) {
+  const key = `${hue % HUES.length}:${frame}:${w}x${h}`
   const hit = petCache.get(key)
   if (hit) return hit
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 13" width="${PET_PX_W}" height="${PET_PX_H}" shape-rendering="crispEdges">${petParts(hue, frame)}</svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${LANE} 13" width="${w}" height="${h}" shape-rendering="crispEdges"><g transform="translate(${WALK / 2} 0)">${petParts(hue, frame)}</g></svg>`
   petCache.set(key, svg)
   return svg
 }
@@ -159,17 +169,20 @@ const PET_FRAME_S = 0.6
 
 /**
  * Ramzi's patch: a running pet on the desktop holds all four frames and steps through them in CSS,
- * phase-locked to the clock (see phaseAt), instead of a state write every 300 ms per frame.
+ * phase-locked to the clock (see phaseAt), instead of a state write every 300 ms per frame. It
+ * also walks back and forth across its lane, as Ben AI's terminal pets scurry, so a working
+ * helper reads as busy at a glance; each seat starts at its own point of the walk.
  */
-function petAnimSvg(hue: number, seat: number) {
+function petAnimSvg(hue: number, seat: number, w = PET_PX_W, h = PET_PX_H) {
   const cycle = PET_FRAME_S * FRAMES
   const css = Array.from({ length: FRAMES }, (_, f) => `.${S}f${f}{animation:${S}fr ${cycle}s step-end ${phaseAt(cycle, cycle - f * PET_FRAME_S)} infinite}`).join('')
   const groups = Array.from({ length: FRAMES }, (_, f) => `<g class="${S}f${f}">${petParts(hue, f)}</g>`).join('')
   const hidden = Array.from({ length: FRAMES - 1 }, (_, f) => `.${S}f${f + 1}`).join(',')
   const all = Array.from({ length: FRAMES }, (_, f) => `.${S}f${f}`).join(',')
+  const walk = `.${S}wk{animation:${S}wk ${WALK_S}s ease-in-out ${phaseAt(WALK_S * 2, seat * 0.9)} infinite alternate}@keyframes ${S}wk{from{transform:translateX(0)}to{transform:translateX(${WALK}px)}}`
   return scoped(
-    `pet${seat}`,
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 13" width="${PET_PX_W}" height="${PET_PX_H}" shape-rendering="crispEdges" overflow="hidden"><style>${hidden}{opacity:0}${css}@keyframes ${S}fr{0%{opacity:1}25%,100%{opacity:0}}@media (prefers-reduced-motion: reduce){${all}{animation:none}}</style>${groups}</svg>`,
+    `pet${seat}:${w}`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${LANE} 13" width="${w}" height="${h}" shape-rendering="crispEdges" overflow="hidden"><style>${hidden}{opacity:0}${css}${walk}@keyframes ${S}fr{0%{opacity:1}25%,100%{opacity:0}}@media (prefers-reduced-motion: reduce){${all},.${S}wk{animation:none}}</style><g class="${S}wk">${groups}</g></svg>`,
   )
 }
 
@@ -1401,14 +1414,10 @@ export const register: Register = on => {
     return { text: helpers.length ? `${SHOWN} opened.` : `${SHOWN} opened. Cards show up when Claude starts a subagent.` }
   })
 
-  on('ui.press', { plugin: NAME, element: 'hide' }, async ($, e) => {
-    await closePane($)
-    try {
-      // Ramzi's patch: the toast names Tasks and Agents; Hide closes the pane in this chat only.
-      $.ui.toast(`${SHOWN} closed. Type /tasks-agents or press its eye in /mods to open it again.`)
-    } catch {
-      // The toast is only a hint.
-    }
+  // Ramzi's patch: the header's Compact / Expand switches every card's size in this chat.
+  on('ui.press', { plugin: NAME, element: 'density' }, async ($, e) => {
+    const { value = { open: [], folded: [] } } = await $.state.get(VIEW)
+    await $.state.set(VIEW, { ...value, expanded: value.expanded !== true })
     return { element: e.element }
   })
 
@@ -1604,8 +1613,11 @@ export const register: Register = on => {
     const { value: p = null } = await $.state.get(PLAN)
     const { value: bandShown = true } = await $.state.get(BAND)
     const width = Math.max(32, e.props.bodyColumns)
-    // Inside a card: its border and padding take 4 columns, the pet PET_W more.
-    const cw = width - 4 - PET_W
+    // Ramzi's patch: cards are compact unless the person expands them from the header.
+    const expanded = view.expanded === true
+    const petW = expanded ? PET_W : PET_W_C
+    // Inside a card: its border and padding take 4 columns, the pet petW more.
+    const cw = width - 4 - petW
 
     const running = list.filter(hp => hp.phase === 'working')
     const finished = list.filter(hp => hp.phase === 'done')
@@ -1629,16 +1641,17 @@ export const register: Register = on => {
       const hue = hueOf(hp.hue)
       const frame = frameOf(hp)
       if (Svg) {
-        // Ramzi's patch: a running pet steps through its frames in CSS; a finished one stands.
-        const source = hp.phase === 'working' ? petAnimSvg(hp.hue, hp.seat) : petSvg(hp.hue, 0)
+        // Ramzi's patch: a running pet walks and steps through its frames in CSS; a finished one stands.
+        const [pw, ph] = expanded ? [PET_PX_W, PET_PX_H] : [PET_PX_W_C, PET_PX_H_C]
+        const source = hp.phase === 'working' ? petAnimSvg(hp.hue, hp.seat, pw, ph) : petSvg(hp.hue, 0, pw, ph)
         return (
-          <Box key={`pet-${hp.id}`} width={PET_W} flexShrink={0}>
-            <Svg source={source} alt={`Claude crab, ${hue.name}`} width={PET_PX_W} height={PET_PX_H} />
+          <Box key={`pet-${hp.id}`} width={petW} flexShrink={0}>
+            <Svg source={source} alt={`Claude crab, ${hue.name}`} width={pw} height={ph} />
           </Box>
         )
       }
       return (
-        <Box key={`pet-${hp.id}`} width={PET_W} flexShrink={0} flexDirection="column">
+        <Box key={`pet-${hp.id}`} width={petW} flexShrink={0} flexDirection="column">
           <Text color={hue.color}>{frame % 2 ? ' ▜█▛' : ' ▟█▙'}</Text>
           <Text color={hue.color}>{frame % 2 ? ' ▘ ▝' : '  ▘▝'}</Text>
         </Box>
@@ -1680,6 +1693,66 @@ export const register: Register = on => {
       // About 6.5 CSS pixels a column, as the pet's 48 pixels fill its 8.
       const barPx = Math.max(60, Math.floor(cw * 6.5))
 
+      const leadRow = (
+        <Box key={`lead-${hp.id}`} flexDirection="row" width={cw} marginTop={expanded ? 1 : 0}>
+          {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
+          <Box width={leadW}>
+            <Text bold={live} color={live ? ACCENT : hp.phase === 'done' ? GOOD : BAD} wrap="truncate-end">
+              {cut(lead, leadW)}
+            </Text>
+          </Box>
+          {ticking ? <Text color={ACCENT}>{` ${pulse}`}</Text> : null}
+        </Box>
+      )
+      const bar = Svg ? (
+        <Box key={`bar-${hp.id}`} width={cw} marginTop={expanded ? 1 : 0}>
+          <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
+        </Box>
+      ) : (
+        <Text key={`bar-${hp.id}`} wrap="truncate-end">
+          {b0 ? <Text dimColor>{b0}</Text> : null}
+          {b1 ? <Text color={barColor}>{b1}</Text> : null}
+          {b2 ? <Text color={barColor}>{b2}</Text> : null}
+          {b3 ? <Text dimColor>{b3}</Text> : null}
+        </Text>
+      )
+
+      // Ramzi's patch: a compact card is three lines: what it does with its tokens, time and mark;
+      // the live line; the bar. No subagent type, no recent steps, no step list.
+      if (!expanded) {
+        const tail = `${meta ? `${meta} ` : ''}`
+        const titleW = Math.max(4, cw - tail.length - 2)
+        return (
+          <Box
+            key={`card-${hp.id}`}
+            flexDirection="row"
+            width={width}
+            borderStyle="round"
+            borderColor={live ? hue.color : undefined}
+            borderDimColor={!live}
+            paddingX={1}
+            gap={0}
+          >
+            {pet(hp)}
+            <Box flexDirection="column" width={cw}>
+              <Box flexDirection="row" justifyContent="space-between" width={cw}>
+                <Box width={titleW}>
+                  <Text bold wrap="truncate-end">
+                    {cut(hp.description, titleW)}
+                  </Text>
+                </Box>
+                <Text>
+                  <Text dimColor>{tail}</Text>
+                  <Text bold color={markColor}>{mark}</Text>
+                </Text>
+              </Box>
+              {leadRow}
+              {bar}
+            </Box>
+          </Box>
+        )
+      }
+
       return (
         <Box
           key={`card-${hp.id}`}
@@ -1709,33 +1782,14 @@ export const register: Register = on => {
               </Text>
               <Text dimColor>{meta}</Text>
             </Box>
-            <Box flexDirection="row" width={cw} marginTop={1}>
-              {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
-              <Box width={leadW}>
-                <Text bold={live} color={live ? ACCENT : hp.phase === 'done' ? GOOD : BAD} wrap="truncate-end">
-                  {cut(lead, leadW)}
-                </Text>
-              </Box>
-              {ticking ? <Text color={ACCENT}>{` ${pulse}`}</Text> : null}
-            </Box>
+            {leadRow}
             {!isOpen &&
               history.map((st, i) => (
                 <Text key={`h-${hp.id}-${i}`} dimColor wrap="truncate-end">
                   {cut(`  ${st.live}`, cw)}
                 </Text>
               ))}
-            {Svg ? (
-              <Box key={`bar-${hp.id}`} width={cw} marginTop={1}>
-                <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
-              </Box>
-            ) : (
-              <Text key={`bar-${hp.id}`} wrap="truncate-end">
-                {b0 ? <Text dimColor>{b0}</Text> : null}
-                {b1 ? <Text color={barColor}>{b1}</Text> : null}
-                {b2 ? <Text color={barColor}>{b2}</Text> : null}
-                {b3 ? <Text dimColor>{b3}</Text> : null}
-              </Text>
-            )}
+            {bar}
             {hp.steps.length ? (
               <Button key={`steps-${hp.id}`} plain dimColor onPress={() => undefined}>
                 {isOpen ? '▾ Hide steps' : `▸ All ${hp.count} step${hp.count === 1 ? '' : 's'}`}
@@ -1846,7 +1900,8 @@ export const register: Register = on => {
           <Text bold color={running.length ? ACCENT : list.length ? GOOD : undefined}>
             {list.length ? `${list.length} subagent${list.length === 1 ? '' : 's'} in this chat` : 'No subagents yet'}
           </Text>
-          <Button key="hide" label="Hide" dimColor onPress={() => undefined} />
+          {/* Ramzi's patch: no Hide here (the tab's ✕ closes the pane); this switches the cards' size. */}
+          {list.length ? <Button key="density" label={expanded ? 'Compact' : 'Expand'} dimColor onPress={() => undefined} /> : null}
         </Box>
         {tiles.length ? (
           <Box key="tiles" flexDirection="row" gap={1} width={width} marginBottom={1}>

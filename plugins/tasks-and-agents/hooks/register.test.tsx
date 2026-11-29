@@ -137,6 +137,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.advance(5_000)
 
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+
+    // Ramzi's patch: this measures the full card, so it expands the cards first.
+
+    await v.press({ key: 'density' })
     expect(await v.find({ text: /Read the research notes/ }), 'first description').toBeDefined()
     expect(await v.find({ text: /Find invoice threads/ }), 'second description').toBeDefined()
     expect(await v.find({ text: /Step 1 · Reading research\.md/ }), 'Read in words').toBeDefined()
@@ -175,6 +179,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.agent.spawn({ tool_use_id: 's2', prompt: 'x', description: 'Design the graphics', subagentType: 'general-purpose' } as never)
     await clock.settle()
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    // Ramzi's patch: this measures the full card, so it expands the cards first.
+    await v.press({ key: 'density' })
     if (surface === 'terminal') {
       const tops = await v.findAll({ type: 'Text', text: /^ (▟█▙|▜█▛)$/ })
       expect(tops, 'two glyph pets').toHaveLength(2)
@@ -203,12 +209,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(a, 'four frames in one drawing').toMatch(/class="hd[0-9a-z]+-f0"[\s\S]*class="hd[0-9a-z]+-f3"/)
     expect(a, 'stepped in CSS').toMatch(/@keyframes hd[0-9a-z]+-fr\{/)
     expect(a, 'phase-locked start').toMatch(/step-end -[0-9]+\.[0-9]{2}s infinite/)
+    // Ramzi's patch: a working pet also walks back and forth across its lane.
+    expect(a, 'walks across its lane').toMatch(/@keyframes hd[0-9a-z]+-wk\{from\{transform:translateX\(0\)\}to\{transform:translateX\(8px\)\}\}/)
+    expect(a, 'and back').toMatch(/infinite alternate/)
 
     // Finished: it stands still.
     await $.turn.complete({ answer: 'ok', agentId: 'agent-a1', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
     await clock.settle()
     const still = async () => String((await v.findAll({ type: 'Svg' })).find(p => String(p.props.alt).endsWith('red'))?.props.source)
     const first = await still()
+    expect(first, 'a finished pet does not walk').not.toMatch(/translateX/)
     await clock.advance(600)
     expect(await still(), 'a finished pet is still').toBe(first)
     await clock.advance(600)
@@ -263,6 +273,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.advance(1_000)
 
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props(70) })
+    await v.press({ key: 'density' })
     await v.press({ key: 'steps-agent-a1' })
     for (const label of [
       /^Kit · list landing pages/,
@@ -297,6 +308,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.advance(1_000)
 
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props(70) })
+    await v.press({ key: 'density' })
     expect(await v.find({ text: /Step 6 · Writing research\.md/ }), 'live line').toBeDefined()
     expect(await v.find({ text: /Opening docs\.example\.com/ }), 'last steps under the live line').toBeDefined()
     expect(await v.find({ text: /pre-outline\.md/ }), 'collapsed hides older steps').toBeUndefined()
@@ -357,6 +369,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
     await clock.settle()
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    // Ramzi's patch: this measures the full card, so it expands the cards first.
+    await v.press({ key: 'density' })
     expect(await v.find({ text: /[─━]/ }), 'no thin two-line bar').toBeUndefined()
     if (surface === 'desktop') {
       const bars = (await v.findAll({ type: 'Svg' })).filter(b => String(b.props.alt).startsWith('Working'))
@@ -402,6 +416,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await callTool({ tool: 'TodoWrite', tool_use_id: 't1', todos, agentId: 'agent-a1' })
     await clock.settle()
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    // Ramzi's patch: this measures the full card, so it expands the cards first.
+    await v.press({ key: 'density' })
     expect(await v.find({ text: /Step 2 of 4 · Draft the page/ }), 'step n of m and the step under way').toBeDefined()
     expect(planFile(files), 'the main chat has no plan from it').toBeUndefined()
     // 312 px wide (48 columns): 1 of 4 fills 78 px, the step under way glows to 156.
@@ -452,6 +468,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(String(said.result), 'answered').toBe('Noted: 2 of 5 steps done.')
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    // Ramzi's patch: this measures the full card, so it expands the cards first.
+    await v.press({ key: 'density' })
     expect(await v.find({ text: /Step 3 of 5 · Writing the hero/ }), 'step and note').toBeDefined()
     expect(await v.find({ key: 'steps-agent-a1' }), 'a report is not a step in its list').toBeUndefined()
     if (surface === 'desktop') {
@@ -468,26 +486,40 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(String(bad.result), 'bad input refused').toContain('Not noted')
   })
 
-  // Ramzi's patch: these two tests said Hide wrote the global "tasks-and-agents:hidden" flag and that
-  // the flag kept the pane from opening. The pane now opens and closes in one chat, and keeps the
-  // marker the switchboard's eye reads.
-  test(`Hide closes the pane in this chat only, writes no flag and drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = {}
-    const { opened, closed, clock } = rig(on, files)
+  // Ramzi's patch: the header has no Hide (the tab's ✕ closes the pane); its Compact / Expand
+  // switches the cards between three lines and the full card with its recent and listed steps.
+  test(`cards start compact; Expand shows the full card and Compact goes back (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
     await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
     await clock.settle()
-    // Ramzi's patch: it does not open by itself; the person opens it with /tasks-agents.
-    expect(opened, 'not opened by itself').not.toContain('tasks-agents')
-    expect(shown(files), 'no marker while closed').toBe(false)
-    await $.command.run({ command: 'tasks-agents', args: '' } as never)
-    expect(opened, 'opened by /tasks-agents').toContain('tasks-agents')
-    expect(shown(files), 'the marker says open').toBe(true)
-    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
-    await v.press({ key: 'hide' })
-    expect(closed, 'the pane closes').toContain('tasks-agents')
-    expect(shown(files), 'the marker goes').toBe(false)
-    expect(Object.keys(files).some(k => k.endsWith('/switches.json')), 'no switches.json written').toBe(false)
+    let n = 0
+    for (const c of [
+      { tool: 'Read', file_path: '/Users/test/vault/a.md' },
+      { tool: 'Read', file_path: '/Users/test/vault/b.md' },
+      { tool: 'Read', file_path: '/Users/test/vault/c.md' },
+    ])
+      await callTool({ ...c, tool_use_id: `c${(n += 1)}`, agentId: 'agent-a1' } as never)
+    await clock.advance(1_000)
+
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props(70) })
+    expect(await v.find({ key: 'hide' }), 'no Hide button').toBeUndefined()
+    expect((await v.find({ key: 'density' }))?.text ?? '', 'compact by default').toContain('Expand')
+    expect(await v.find({ text: /Build the landing page/ }), 'compact keeps what it does').toBeDefined()
+    expect(await v.find({ text: /Step 3 · Reading c\.md/ }), 'compact keeps the live line').toBeDefined()
+    expect(await v.find({ key: 'steps-agent-a1' }), 'compact has no step list toggle').toBeUndefined()
+    expect(await v.find({ text: /Reading b\.md/ }), 'compact has no recent steps').toBeUndefined()
+    expect(await v.find({ text: /general-purpose/ }), 'compact has no subagent type').toBeUndefined()
+
+    await v.press({ key: 'density' })
+    expect((await v.find({ key: 'density' }))?.text ?? '', 'now offers Compact').toContain('Compact')
+    expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'expanded has the toggle').toContain('All 3 steps')
+    expect(await v.find({ text: /Reading b\.md/ }), 'expanded shows recent steps').toBeDefined()
+    expect(await v.find({ text: /general-purpose/ }), 'expanded shows the type').toBeDefined()
+
+    await v.press({ key: 'density' })
+    expect(await v.find({ key: 'steps-agent-a1' }), 'compact again').toBeUndefined()
   })
 
   test(`nothing opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

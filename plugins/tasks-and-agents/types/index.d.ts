@@ -64,8 +64,8 @@ declare module 'claude-code' {
       helpers: Helper[]
       /** Tick count (the terminal's spinner and pet frames) and the clock time of the last write, for elapsed times. */
       clock: { tick: number; now: number }
-      /** Which cards show their full step list, and which groups are folded. */
-      view: { open: string[]; folded: string[] }
+      /** Which cards show their full step list, which groups are folded, and whether cards are drawn full size (compact when unset). */
+      view: { open: string[]; folded: string[]; expanded?: boolean }
       /** The chat's /cost total in US dollars, null where the host keeps none. */
       cost: { usd: number | null }
       /** True while switches.json turns the mod off. */
