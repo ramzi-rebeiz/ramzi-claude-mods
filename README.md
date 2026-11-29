@@ -13,7 +13,7 @@ each mod from it, so a machine with those settings installs all of them.
 | `helper-desk` | a band above the prompt; `/helpers` for its pane | a progress bar that fills as Claude ticks off its task list, and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.5.1) |
 | `chat-inventory` | a side pane, *In this chat* | the to-do list, connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.3.1) |
 | `reflect` | by itself, after a correction | offers to save a correction as a rule in `~/.claude/CLAUDE.md` or a rules folder | Ben AI; copied in `plugins/` |
-| `mods` | `/mods` | a pane that lists every installed mod and turns each on or off | Ben AI; copied in `plugins/`, patched (0.4.1) to list only installed mods |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.5.0) |
 
 ## Where each one comes from
 
@@ -25,8 +25,12 @@ each mod from it, so a machine with those settings installs all of them.
   repository and ships no licence; this repository is private for that reason. Take
   an update by copying the new bundle's folder over the old one, then applying these patches
   again; each is marked "Ramzi's patch" in its file:
-  - `mods` 0.4.1 draws a row for a mod it knows by name only when that mod is installed (Ben
-    AI's 0.4.0 draws all seven of his, installed or not).
+  - `mods` 0.5.0 draws a row for a mod it knows by name only when that mod is installed (Ben
+    AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
+    a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
+    switched by `claude plugin enable|disable` from the next chat, so a new mod needs no
+    change to join. On the desktop app each row draws an icon, an eye and an on/off switch,
+    as in Ben AI's newer pane, through `hooks/hit.tsx`, a click layer over each picture.
   - `helper-desk` 0.5.1 and `chat-inventory` 0.3.1 follow the Claude desktop app's own task
     list (`mcp__ccd_turn__update_plan`, closed by `mcp__ccd_turn__wrap_up`), which their
     0.5.0 and 0.3.0 never see, so the bar and the To-do section stayed empty there; once

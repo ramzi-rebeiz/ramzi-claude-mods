@@ -19,10 +19,64 @@ const BUTTONS_COLS = 26
 
 const GOOD = '#16a34a'
 
+// Ramzi's patch: on the desktop app each row draws an icon, an eye and a switch, as in Ben AI's
+// newer pane. The pictures are SVG; DRAWN_COLS is the room the eye and switch take.
+const DRAWN_COLS = 16
+const INK = '#9ca3af'
+const DIM = '#6b7280'
+const SWITCH_ON = '#34c759'
+const SWITCH_OFF = '#4b5563'
+// Lucide icon bodies (lucide.dev, ISC licence), drawn in a 24-unit box.
+const ICONS: Record<string, string> = {
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  sliders: '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>',
+  clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+  tree: '<path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>',
+}
+// A mod's icon by name; a mod it does not know gets a box.
+const ICON_OF: Record<string, string> = {
+  'cache-clock': 'clock',
+  handoff: 'arrow',
+  'screen-share': 'shield',
+  'brain-dump': 'pencil',
+  reflect: 'repeat',
+  'helper-desk': 'sliders',
+  'chat-inventory': 'clipboard',
+  filetree: 'tree',
+  'savvy-progress': 'activity',
+  'context-gauge': 'gauge',
+  'output-tray': 'inbox',
+}
+const iconOf = (name: string) => ICON_OF[name] ?? 'box'
+function iconSvg(icon: string, color: string, size: number) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
+}
+function toggleSvg(on: boolean) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="24" viewBox="0 0 40 24"><rect x="1" y="2" width="38" height="20" rx="10" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 29 : 11}" cy="12" r="8" fill="#ffffff"/></svg>`
+}
+function eyeSvg(shown: boolean, dim: boolean) {
+  const color = dim ? DIM : INK
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="24" viewBox="0 0 30 24"><rect x="1" y="1" width="28" height="22" rx="6" fill="none" stroke="${DIM}" stroke-width="1"/><g transform="translate(8 5) scale(0.5833)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? ICONS.eye : ICONS.eyeOff}</g></svg>`
+}
+
 // hide: has a Shown/Hidden switch. ask: Show also leaves an open request. tip: the slash command.
 type Mod = { name: string; title: string; what: string; pane: boolean; hide: boolean; ask: boolean; tip: string }
-// A row in the pane: a known mod or one found on disk. switchable: its source reads switches.json.
-type Row = Mod & { switchable: boolean; chatOnly: boolean }
+// A row in the pane: a known mod or one found on disk. switchable: it has an On/Off switch.
+// Ramzi's patch: via says whose switch it is. file: the mod reads switches.json, so the switch
+// works within 3 seconds. plugin: Claude Code's own (`claude plugin enable|disable`, kept in
+// settings.json enabledPlugins), which works for any installed plugin from the next chat.
+// plugin: its "<name>@<marketplace>" id when it is installed as a plugin.
+type Row = Mod & { switchable: boolean; chatOnly: boolean; via: 'file' | 'plugin' | 'none'; plugin?: string }
 
 const MODS: readonly Mod[] = [
   { name: 'cache-clock', title: 'Cache Clock', what: 'Counts down until the cache goes cold', pane: false, hide: true, ask: false, tip: '/cacheclock to show or hide' },
@@ -39,7 +93,7 @@ let sid = ''
 let lastRaw = ''
 let cache: { at: number; rows: Row[] } | null = null
 
-const NOT_SWITCHABLE = 'Not switchable yet. Ask Claude: add the /mods switch to this mod.'
+const NOT_SWITCHABLE = 'Not switchable: it is not installed as a plugin, so only removing its folder turns it off.'
 
 const switchesPath = ($: EngineInterface) => `${claudeDirOf($)}/mods/switches.json`
 const logPath = ($: EngineInterface) => `${claudeDirOf($)}/mods-logs/mods.log`
@@ -152,14 +206,15 @@ async function listDirs($: EngineInterface, dir: string) {
   }
 }
 
-// Plugins installed from a marketplace: ~/.claude/plugins/cache/<marketplace>/<plugin>/<version>, newest version name last.
+// Plugins installed from a marketplace: ~/.claude/plugins/cache/<marketplace>/<plugin>/<version>,
+// newest version name last, each with its "<plugin>@<marketplace>" id.
 async function cacheDirs($: EngineInterface) {
-  const out: string[] = []
+  const out: { dir: string; key: string }[] = []
   for (const market of await listDirs($, `${claudeDirOf($)}/plugins/cache`)) {
     for (const plugin of await listDirs($, market)) {
       const versions = (await listDirs($, plugin)).sort()
       const last = versions[versions.length - 1]
-      if (last) out.push(last)
+      if (last) out.push({ dir: last, key: `${plugin.split('/').pop()}@${market.split('/').pop()}` })
     }
   }
   return out
@@ -187,24 +242,22 @@ async function envDirs($: EngineInterface) {
 // plugins/installed_plugins.json. A plugin from a local-folder marketplace (say
 // ~/Downloads/benai-mods) loads straight from that folder, so its source folder is found
 // through known_marketplaces.json and the marketplace's own marketplace.json. Any other plugin
-// loads from its installPath. A plugin turned off in settings.json enabledPlugins is left out.
-async function installedDirs($: EngineInterface): Promise<string[]> {
+// loads from its installPath. Ramzi's patch: a plugin turned off in settings.json
+// enabledPlugins stays listed, Off, so it can be turned back on.
+async function installedDirs($: EngineInterface): Promise<{ dir: string; key: string }[]> {
   const base = `${claudeDirOf($)}/plugins`
   const plugins = parse(await readText($, `${base}/installed_plugins.json`)).plugins
   if (!plugins || typeof plugins !== 'object') return []
   const markets = parse(await readText($, `${base}/known_marketplaces.json`))
-  const enabled = parse(await readText($, `${claudeDirOf($)}/settings.json`)).enabledPlugins
-  const off = (key: string) => !!enabled && typeof enabled === 'object' && (enabled as Record<string, unknown>)[key] === false
   const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
-  const out: string[] = []
+  const out: { dir: string; key: string }[] = []
   for (const [key, entries] of Object.entries(plugins as Record<string, unknown>)) {
-    if (off(key)) continue
     const at = key.lastIndexOf('@')
     const name = at > 0 ? key.slice(0, at) : key
     const market = at > 0 ? key.slice(at + 1) : ''
     for (const x of Array.isArray(entries) ? entries : []) {
       const p = x && typeof x === 'object' ? (x as Record<string, unknown>).installPath : undefined
-      if (typeof p === 'string' && p) out.push(norm(p))
+      if (typeof p === 'string' && p) out.push({ dir: norm(p), key })
     }
     const m = market ? markets[market] : undefined
     const src = m && typeof m === 'object' ? (m as Record<string, unknown>).source : undefined
@@ -219,11 +272,42 @@ async function installedDirs($: EngineInterface): Promise<string[]> {
       const entry = p as Record<string, unknown>
       if (entry.name !== name || typeof entry.source !== 'string') continue
       const rel = entry.source.replace(/^\.\//, '').replace(/\/+$/, '')
-      if (entry.source.startsWith('./') || !pluginRoot) out.push(norm(`${root}/${rel}`))
-      else out.push(norm(`${root}/${pluginRoot}/${rel}`))
+      if (entry.source.startsWith('./') || !pluginRoot) out.push({ dir: norm(`${root}/${rel}`), key })
+      else out.push({ dir: norm(`${root}/${pluginRoot}/${rel}`), key })
     }
   }
-  return [...new Set(out)]
+  return out
+}
+
+// Claude Code's own switch for a plugin: false in settings.json enabledPlugins is off.
+async function readSettings($: EngineInterface) {
+  return parse(await readText($, `${claudeDirOf($)}/settings.json`))
+}
+function pluginOff(settings: Record<string, unknown>, key: string | undefined) {
+  const on = settings.enabledPlugins
+  return !!key && !!on && typeof on === 'object' && (on as Record<string, unknown>)[key] === false
+}
+
+// Turns a plugin on or off through `claude plugin enable|disable`, which writes settings.json
+// the way Claude Code does (a settings file that is a link stays a link). It applies from the
+// next chat. Returns true when it turned the plugin off.
+async function flipPlugin($: EngineInterface, key: string) {
+  const turnOff = !pluginOff(await readSettings($), key)
+  const args = ['plugin', turnOff ? 'disable' : 'enable', key]
+  let why = ''
+  for (const bin of ['claude', `${homeOf($)}/.local/bin/claude`]) {
+    try {
+      const ran = await $.process.run([bin, ...args], { timeoutMs: 60_000 })
+      if (ran.exitCode === 0) {
+        cache = null
+        return turnOff
+      }
+      why = (ran.stderr || ran.stdout || '').trim()
+    } catch (err) {
+      why = err instanceof Error ? err.message : String(err)
+    }
+  }
+  throw new Error(why || 'the claude command was not found')
 }
 
 function titleCase(name: string) {
@@ -281,6 +365,7 @@ async function inspect($: EngineInterface, dir: string, chatOnly: boolean): Prom
     hide: known?.hide ?? false,
     ask: known?.ask ?? false,
     switchable: source.includes('switches.json'),
+    via: source.includes('switches.json') ? 'file' : 'none',
     chatOnly,
   }
 }
@@ -289,18 +374,28 @@ async function inspect($: EngineInterface, dir: string, chatOnly: boolean): Prom
 async function scan($: EngineInterface): Promise<Row[]> {
   const base = claudeDirOf($)
   const found = new Map<string, Row>()
-  const dirs: [string, boolean][] = []
-  for (const d of await listDirs($, `${base}/mods`)) dirs.push([d, false])
-  for (const d of await envDirs($)) dirs.push([d, false])
-  for (const d of await installedDirs($)) dirs.push([d, false])
-  for (const d of await cacheDirs($)) dirs.push([d, false])
-  if (sid) for (const d of await listDirs($, `${base}/dev-mods/${sid}`)) dirs.push([d, true])
+  const installed = await installedDirs($)
+  const installedKeys = new Set(installed.map(x => x.key))
+  const dirs: { dir: string; chatOnly: boolean; key?: string }[] = []
+  for (const d of await listDirs($, `${base}/mods`)) dirs.push({ dir: d, chatOnly: false })
+  for (const d of await envDirs($)) dirs.push({ dir: d, chatOnly: false })
+  for (const x of installed) dirs.push({ dir: x.dir, chatOnly: false, key: x.key })
+  for (const x of await cacheDirs($)) dirs.push({ dir: x.dir, chatOnly: false, key: x.key })
+  if (sid) for (const d of await listDirs($, `${base}/dev-mods/${sid}`)) dirs.push({ dir: d, chatOnly: true })
   const seen = new Set<string>()
-  for (const [dir, chatOnly] of dirs) {
+  for (const { dir, chatOnly, key } of dirs) {
     if (seen.has(dir)) continue
     seen.add(dir)
     const row = await inspect($, dir, chatOnly)
-    if (row && !found.has(row.name)) found.set(row.name, row)
+    if (!row) continue
+    // Only a plugin Claude Code lists as installed has Claude Code's own switch.
+    const plugin = key && installedKeys.has(key) ? key : undefined
+    const prior = found.get(row.name)
+    if (prior) {
+      if (plugin && !prior.plugin) found.set(row.name, withVia({ ...prior, plugin }))
+      continue
+    }
+    found.set(row.name, withVia(plugin ? { ...row, plugin } : row))
   }
   // Ramzi's patch: a known mod gets a row only when it is installed, so the pane lists what
   // this machine runs, not the whole bundle.
@@ -308,10 +403,16 @@ async function scan($: EngineInterface): Promise<Row[]> {
     const hit = found.get(m.name)
     if (!hit) return []
     found.delete(m.name)
-    return [{ ...m, switchable: hit.switchable, chatOnly: hit.chatOnly }]
+    return [{ ...m, switchable: hit.switchable, chatOnly: hit.chatOnly, via: hit.via, ...(hit.plugin ? { plugin: hit.plugin } : {}) }]
   })
   const rest = [...found.values()].sort((a, b) => a.title.localeCompare(b.title))
   return [...rows, ...rest.filter(r => !r.chatOnly), ...rest.filter(r => r.chatOnly)]
+}
+
+// A mod reading switches.json keeps that switch; any other installed plugin gets Claude Code's.
+function withVia(row: Row): Row {
+  const via = row.via === 'file' ? 'file' : row.plugin ? 'plugin' : 'none'
+  return { ...row, via, switchable: via !== 'none' }
 }
 
 // The scan is kept for 10 seconds, so drawing stays fast.
@@ -323,7 +424,7 @@ async function getRows($: EngineInterface, force = false) {
   return rows
 }
 
-const sigOf = (rows: readonly Row[]) => rows.map(r => `${r.name}|${r.title}|${r.what}|${r.tip}|${r.switchable}|${r.chatOnly}`).join('\n')
+const sigOf = (rows: readonly Row[]) => rows.map(r => `${r.name}|${r.title}|${r.what}|${r.tip}|${r.via}|${r.chatOnly}`).join('\n')
 
 // While the pane is open, look again every 10 seconds and redraw when the list changed.
 async function scanPoll($: EngineInterface) {
@@ -377,67 +478,43 @@ export const register: Register = on => {
     return { text: 'Opened the Mods pane.' }
   })
 
-  // Presses come here, not to onPress: a closure lives for one drawing only.
+  // Presses come here, not to onPress: a closure lives for one drawing only. On the desktop
+  // app the switch and the eye are drawn, and a Client layer over each posts its press instead.
   on('ui.press', { plugin: 'mods', element: /^toggle-.+$/ }, async ($, e) => {
-    const name = e.element.slice('toggle-'.length)
-    const mod = (await getRows($)).find(m => m.name === name && m.switchable)
-    if (!mod) return { element: e.element }
-    try {
-      const nowOff = await flip($, name)
-      await $.state.set(NOTE, `${mod.title} is ${nowOff ? 'off' : 'on'} in every chat.`)
-    } catch (err) {
-      await log($, `toggle ${name}`, err)
-      await $.state.set(NOTE, failNote($, `Could not change ${mod.title}`, err))
-    }
+    await pressToggle($, e.element.slice('toggle-'.length))
     return { element: e.element }
   })
-
   on('ui.press', { plugin: 'mods', element: /^show-.+$/ }, async ($, e) => {
-    const name = e.element.slice('show-'.length)
-    const mod = (await getRows($)).find(m => m.name === name && m.hide && m.switchable)
-    if (!mod) return { element: e.element }
-    try {
-      if (isOff(await readSwitches($), name)) {
-        await $.state.set(NOTE, `${mod.title} is off. Turn it on first.`)
-        return { element: e.element }
-      }
-      const nowHidden = await flipHidden($, name)
-      if (!nowHidden && mod.ask) await askOpen($, name)
-      await $.state.set(NOTE, `${mod.title} is ${nowHidden ? 'hidden' : 'shown'} in every chat.`)
-    } catch (err) {
-      await log($, `show ${name}`, err)
-      await $.state.set(NOTE, failNote($, `Could not change ${mod.title}`, err))
-    }
+    await pressShow($, e.element.slice('show-'.length))
     return { element: e.element }
   })
-
-  // Open: for a side pane that is On and Shown, asks this chat to open it again.
   on('ui.press', { plugin: 'mods', element: /^open-.+$/ }, async ($, e) => {
-    const name = e.element.slice('open-'.length)
-    const mod = (await getRows($)).find(m => m.name === name && m.pane && m.switchable)
-    if (!mod) return { element: e.element }
-    try {
-      const json = await readSwitches($)
-      if (isOff(json, name) || isHidden(json, name)) {
-        await $.state.set(NOTE, `${mod.title} is ${isOff(json, name) ? 'off' : 'hidden'}. Turn it on and show it first.`)
-        return { element: e.element }
-      }
-      await askOpen($, name)
-      await $.state.set(NOTE, `${mod.title} opens in this chat within 3 seconds.`)
-    } catch (err) {
-      await log($, `open ${name}`, err)
-      await $.state.set(NOTE, failNote($, `Could not open ${mod.title}`, err))
-    }
+    await pressOpen($, e.element.slice('open-'.length))
     return { element: e.element }
+  })
+  on('ui.message', async ($, e, next) => {
+    const data = e.data as { press?: unknown } | null
+    if (e.requestId !== PANE || !data || typeof data !== 'object' || data.press !== true) return next(e)
+    const el = e.element
+    if (el.startsWith('toggle-')) await pressToggle($, el.slice('toggle-'.length))
+    else if (el.startsWith('show-')) await pressShow($, el.slice('show-'.length))
+    else return next(e)
+    $.ui.invalidate('ui.render')
+    return {}
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Text, Button } = elements
+    const Svg = 'Svg' in elements ? elements.Svg : undefined
+    const Client = 'Client' in elements ? elements.Client : undefined
+    const drawn = e.surface === 'desktop' && !!Svg && !!Client
     const noop = () => undefined
     const note = (await $.state.get(NOTE)).value ?? ''
     const json = await readSwitches($)
+    const settings = await readSettings($)
     const cols = Math.max(24, e.props.bodyColumns)
-    const left = Math.max(10, cols - BUTTONS_COLS)
+    const left = Math.max(10, cols - (drawn ? DRAWN_COLS : BUTTONS_COLS))
 
     let list: Row[] = []
     try {
@@ -447,10 +524,23 @@ export const register: Register = on => {
       list = []
     }
 
+    // A drawn picture with a Client layer over it: the layer takes the click. The picture's
+    // key carries its state, so a flip draws the new one.
+    const hitBox = (key: string, state: string, source: string, alt: string, width: number, height: number) =>
+      Svg && Client ? (
+        <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
+          <Svg key={`${key}-pic-${state}`} source={source} alt={alt} width={width} height={height} />
+          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+            <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
+          </Box>
+        </Box>
+      ) : null
+
     const rows = list.map(m => {
-      const off = m.switchable && isOff(json, m.name)
+      const off = m.via === 'file' ? isOff(json, m.name) : m.via === 'plugin' ? pluginOff(settings, m.plugin) : false
       const hidden = isHidden(json, m.name)
-      const width = m.switchable ? left : cols
+      const canHide = m.hide && m.via === 'file'
+      const width = m.switchable ? left : cols - (drawn ? 3 : 0)
       const about = (
         <Box flexDirection="column" width={width}>
           <Text bold dimColor={off} wrap="truncate-end">
@@ -466,6 +556,11 @@ export const register: Register = on => {
               {cut(m.tip, width)}
             </Text>
           ) : null}
+          {m.via === 'plugin' ? (
+            <Text dimColor italic wrap="truncate-end">
+              {cut('Switches from the next chat', width)}
+            </Text>
+          ) : null}
           {m.chatOnly ? (
             <Text dimColor italic wrap="truncate-end">
               This chat only
@@ -478,6 +573,34 @@ export const register: Register = on => {
           )}
         </Box>
       )
+      const openButton = m.pane && m.via === 'file' ? (
+        off || hidden ? (
+          <Text dimColor>Open</Text>
+        ) : (
+          <Button key={`open-${m.name}`} onPress={noop}>
+            Open
+          </Button>
+        )
+      ) : null
+
+      if (drawn) {
+        return (
+          <Box key={`row-${m.name}`} flexDirection="row" gap={1} marginTop={1}>
+            <Box flexShrink={0} width={2}>
+              {Svg ? <Svg key={`icon-${m.name}-${off ? 'off' : 'on'}`} source={iconSvg(iconOf(m.name), off ? DIM : INK, 16)} alt={`${m.title} icon`} width={16} height={16} /> : null}
+            </Box>
+            {about}
+            {m.switchable ? (
+              <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
+                {openButton}
+                {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-${off ? 'off' : 'on'}`, eyeSvg(!hidden, off), hidden ? `${m.title} hidden` : `${m.title} shown`, 30, 24) : null}
+                {hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 40, 24)}
+              </Box>
+            ) : null}
+          </Box>
+        )
+      }
+
       if (!m.switchable) {
         return (
           <Box key={`row-${m.name}`} flexDirection="row" marginTop={1}>
@@ -489,16 +612,8 @@ export const register: Register = on => {
         <Box key={`row-${m.name}`} flexDirection="row" justifyContent="space-between" gap={1} marginTop={1}>
           {about}
           <Box flexDirection="row" gap={1}>
-            {m.pane ? (
-              off || hidden ? (
-                <Text dimColor>Open</Text>
-              ) : (
-                <Button key={`open-${m.name}`} onPress={noop}>
-                  Open
-                </Button>
-              )
-            ) : null}
-            {m.hide ? (
+            {openButton}
+            {canHide ? (
               off ? (
                 <Text dimColor>{hidden ? 'Hidden' : 'Shown'}</Text>
               ) : (
@@ -528,10 +643,65 @@ export const register: Register = on => {
             Off means off in every chat. Hidden keeps it on but out of sight. Changes apply within 3 seconds.
           </Text>
           <Text dimColor wrap="wrap">
+            A mod without its own switch is switched by Claude Code, from the next chat.
+          </Text>
+          <Text dimColor wrap="wrap">
             New mods appear here by themselves.
           </Text>
         </Box>
       </Box>
     )
   })
+}
+
+async function pressToggle($: EngineInterface, name: string) {
+  const mod = (await getRows($)).find(m => m.name === name && m.switchable)
+  if (!mod) return
+  try {
+    if (mod.via === 'plugin' && mod.plugin) {
+      const nowOff = await flipPlugin($, mod.plugin)
+      await $.state.set(NOTE, `${mod.title} is ${nowOff ? 'off' : 'on'} from the next chat.`)
+      return
+    }
+    const nowOff = await flip($, name)
+    await $.state.set(NOTE, `${mod.title} is ${nowOff ? 'off' : 'on'} in every chat.`)
+  } catch (err) {
+    await log($, `toggle ${name}`, err)
+    await $.state.set(NOTE, failNote($, `Could not change ${mod.title}`, err))
+  }
+}
+
+async function pressShow($: EngineInterface, name: string) {
+  const mod = (await getRows($)).find(m => m.name === name && m.hide && m.via === 'file')
+  if (!mod) return
+  try {
+    if (isOff(await readSwitches($), name)) {
+      await $.state.set(NOTE, `${mod.title} is off. Turn it on first.`)
+      return
+    }
+    const nowHidden = await flipHidden($, name)
+    if (!nowHidden && mod.ask) await askOpen($, name)
+    await $.state.set(NOTE, `${mod.title} is ${nowHidden ? 'hidden' : 'shown'} in every chat.`)
+  } catch (err) {
+    await log($, `show ${name}`, err)
+    await $.state.set(NOTE, failNote($, `Could not change ${mod.title}`, err))
+  }
+}
+
+// Open: for a side pane that is On and Shown, asks this chat to open it again.
+async function pressOpen($: EngineInterface, name: string) {
+  const mod = (await getRows($)).find(m => m.name === name && m.pane && m.via === 'file')
+  if (!mod) return
+  try {
+    const json = await readSwitches($)
+    if (isOff(json, name) || isHidden(json, name)) {
+      await $.state.set(NOTE, `${mod.title} is ${isOff(json, name) ? 'off' : 'hidden'}. Turn it on and show it first.`)
+      return
+    }
+    await askOpen($, name)
+    await $.state.set(NOTE, `${mod.title} opens in this chat within 3 seconds.`)
+  } catch (err) {
+    await log($, `open ${name}`, err)
+    await $.state.set(NOTE, failNote($, `Could not open ${mod.title}`, err))
+  }
 }

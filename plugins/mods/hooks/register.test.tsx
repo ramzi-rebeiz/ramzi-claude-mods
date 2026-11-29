@@ -2,6 +2,14 @@ import { expect, mock, test } from 'claude-code/testing'
 
 const props = { title: 'Mods', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as never
 
+// Ramzi's patch: on the desktop app the switch and the eye are drawn, and a Client layer over
+// each takes the click; Open and the terminal keep their buttons.
+type View = { press: (q: { key: string }) => Promise<unknown>; post: (data: { press: true }, scope?: { in?: string }) => Promise<void> }
+async function hit(v: View, surface: string, key: string) {
+  if (surface === 'desktop' && !key.startsWith('open-')) await v.post({ press: true }, { in: key })
+  else await v.press({ key })
+}
+
 // The seven mods the pane knows by name, installed in a mods folder and each reading
 // switches.json: the pane draws a known mod's row only when it finds that mod installed.
 const KNOWN = ['cache-clock', 'handoff', 'screen-share', 'brain-dump', 'reflect', 'helper-desk', 'chat-inventory']
@@ -66,28 +74,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: '/screen-share to hide private data' }), 'tip under Screen-Share').toBeDefined()
 
     // Cache Clock: On to Off writes the whole file with its key set to false.
-    await v.press({ key: 'toggle-cache-clock' })
+    await hit(v as never, surface, 'toggle-cache-clock')
     const sw = find('/.claude/mods/switches.json') ?? ''
     expect(sw, 'switches.json written under the home folder').not.toBe('')
     expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock off').toEqual({ 'cache-clock': false })
     expect(await v.find({ text: 'Cache Clock is off in every chat.' }), 'note after the press').toBeDefined()
 
     // Helper Desk: Hide, then Show, which clears the flag and leaves the empty request file for this chat.
-    await v.press({ key: 'show-helper-desk' })
+    await hit(v as never, surface, 'show-helper-desk')
     expect(JSON.parse(files[sw] ?? '{}'), 'desk hidden').toEqual({ 'cache-clock': false, 'helper-desk:hidden': true })
     expect(find('/.claude/mods/.open-helper-desk-sid-123'), 'no request on Hide').toBeUndefined()
-    await v.press({ key: 'show-helper-desk' })
+    await hit(v as never, surface, 'show-helper-desk')
     expect(JSON.parse(files[sw] ?? '{}'), 'desk shown').toEqual({ 'cache-clock': false })
     const ask = find('/.claude/mods/.open-helper-desk-sid-123') ?? ''
     expect(ask, 'request file has the session id').not.toBe('')
     expect(files[ask], 'request file is empty').toBe('')
 
     // Off: Shown/Hidden cannot be pressed for that mod, and On brings the key back out.
-    await v.press({ key: 'toggle-helper-desk' })
+    await hit(v as never, surface, 'toggle-helper-desk')
     expect(await v.find({ key: 'show-helper-desk' }), 'no Shown/Hidden button while off').toBeUndefined()
     expect(await v.find({ key: 'show-cache-clock' }), 'nor for Cache Clock, which is off').toBeUndefined()
     expect(JSON.parse(files[sw] ?? '{}'), 'both off').toEqual({ 'cache-clock': false, 'helper-desk': false })
-    await v.press({ key: 'toggle-cache-clock' })
+    await hit(v as never, surface, 'toggle-cache-clock')
     expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock back on: key removed').toEqual({ 'helper-desk': false })
   })
 }
@@ -118,14 +126,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
-    await v.press({ key: 'show-cache-clock' })
+    await hit(v as never, surface, 'show-cache-clock')
     const sw = find('/.claude/mods/switches.json') ?? ''
     expect(JSON.parse(files[sw] ?? '{}'), 'hidden key set').toEqual({ 'cache-clock:hidden': true })
     expect(await v.find({ text: 'Cache Clock is hidden in every chat.' }), 'note says hidden').toBeDefined()
     expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
     expect(find('/.claude/mods/.open-cache-clock-sid-123'), 'a band mod needs no open request').toBeUndefined()
 
-    await v.press({ key: 'show-cache-clock' })
+    await hit(v as never, surface, 'show-cache-clock')
     expect(JSON.parse(files[sw] ?? '{}'), 'hidden key removed').toEqual({})
     expect(await v.find({ text: 'Cache Clock is shown in every chat.' }), 'note says shown').toBeDefined()
   })
@@ -162,19 +170,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
     expect(await v.find({ key: 'open-cache-clock' }), 'no Open on a band mod').toBeUndefined()
 
-    await v.press({ key: 'open-helper-desk' })
+    await hit(v as never, surface, 'open-helper-desk')
     const ask = find('/.claude/mods/.open-helper-desk-sid-123') ?? ''
     expect(ask, 'open request written').not.toBe('')
     expect(files[ask], 'request file is empty').toBe('')
     expect(await v.find({ text: 'Helper Desk opens in this chat within 3 seconds.' }), 'note').toBeDefined()
 
     // Hidden: Open cannot be pressed.
-    await v.press({ key: 'show-chat-inventory' })
+    await hit(v as never, surface, 'show-chat-inventory')
     expect(await v.find({ key: 'open-chat-inventory' }), 'no Open while hidden').toBeUndefined()
     // Off: Open cannot be pressed.
-    await v.press({ key: 'toggle-helper-desk' })
+    await hit(v as never, surface, 'toggle-helper-desk')
     expect(await v.find({ key: 'open-helper-desk' }), 'no Open while off').toBeUndefined()
-    await v.press({ key: 'show-chat-inventory' })
+    await hit(v as never, surface, 'show-chat-inventory')
     expect(await v.find({ key: 'open-chat-inventory' }), 'Open again on an On and Shown mod').toBeDefined()
   })
 }
@@ -265,7 +273,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // No switch in its source: a note and no toggle.
     expect(await v.find({ text: 'Plain Tool' }), 'plain-tool is listed').toBeDefined()
     expect(await v.find({ key: 'toggle-plain-tool' }), 'no toggle for plain-tool').toBeUndefined()
-    expect(await v.find({ text: 'Not switchable yet. Ask Claude: add the /mods switch to this mod.' }), 'the note').toBeDefined()
+    expect(await v.find({ text: 'Not switchable: it is not installed as a plugin, so only removing its folder turns it off.' }), 'the note').toBeDefined()
 
     // Not mods: a plain plugin, and the switchboard itself.
     expect(await v.find({ text: 'Not A Mod' }), 'no modules key, not a mod').toBeUndefined()
@@ -285,7 +293,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(order.slice(1), 'then A to Z, then this chat only').toEqual(['alpha-env', 'plain-tool', 'replay-theater', 'zeta-notes', 'brand-new'])
 
     // A found mod switches like a known one.
-    await v.press({ key: 'toggle-zeta-notes' })
+    await hit(v as never, surface, 'toggle-zeta-notes')
     const sw = Object.keys(files).find(k => k.endsWith('/.claude/mods/switches.json')) ?? ''
     expect(JSON.parse(files[sw] ?? '{}'), 'zeta-notes off').toEqual({ 'zeta-notes': false })
     expect(await v.find({ text: 'Zeta Notes is off in every chat.' }), 'note').toBeDefined()
@@ -330,11 +338,75 @@ for (const s of setups) {
     await $.command.run({ command: 'mods', args: '' } as never)
     await clock.settle()
     const v = await $.ui.mount({ plugin: 'mods', surface: 'terminal', component: 'Pane', requestId: 'mods', props })
-    await v.press({ key: 'toggle-cache-clock' })
+    await hit(v as never, 'terminal', 'toggle-cache-clock')
     // The test host is a Mac, where a D:/ path is read against the plugin folder; on Windows it is the D: drive.
     const at = Object.keys(files).find(k => k === s.want || k.endsWith(`/${s.want}`)) ?? ''
     expect(JSON.parse(files[at] ?? '{}'), `switches.json at ${s.want}; written: ${Object.keys(files).join(', ')}`).toEqual({ 'cache-clock': false })
     expect(await v.find({ text: 'Cache Clock is off in every chat.' }), 'no error note').toBeDefined()
     if ('OS' in s.env) expect(ran.some(a => a[0] === 'mkdir'), 'no mkdir on Windows').toBe(false)
+  })
+}
+
+// Ramzi's patch: a plugin with no switch of its own gets Claude Code's, through `claude plugin`.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`an installed plugin without its own switch is switched by Claude Code (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
+    const files: Record<string, string> = {
+      '/opt/p/plain-tool/.claude-plugin/plugin.json': JSON.stringify({ name: 'plain-tool', description: 'Does one plain thing' }),
+      '/opt/p/plain-tool/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
+      '/opt/p/plain-tool/hooks/register.ts': "await $.command.register({ name: 'plain' })",
+    }
+    const at = (end: string) => Object.keys(files).find(k => k === end || k.endsWith(end))
+    files['/home/tom/.claude/plugins/installed_plugins.json'] = JSON.stringify({ plugins: { 'plain-tool@market': [{ installPath: '/opt/p/plain-tool' }] } })
+    files['/home/tom/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'plain-tool@market': true } })
+    const ran: string[][] = []
+    on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
+    on('session.id', async () => ({ value: 'sid-7' }) as never)
+    on('command.register', async () => ({ value: undefined }) as never)
+    mock.clock(on, { now: new Date(2026, 10, 29, 12, 0).getTime() })
+    on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+    on('process.run', async ($, e) => {
+      const argv = (e as { argv: string[] }).argv
+      ran.push(argv)
+      if (argv[1] === 'plugin') {
+        const key = argv[3] ?? ''
+        const json = JSON.parse(files['/home/tom/.claude/settings.json'] ?? '{}') as { enabledPlugins: Record<string, boolean> }
+        json.enabledPlugins[key] = argv[2] === 'enable'
+        files['/home/tom/.claude/settings.json'] = JSON.stringify(json)
+      }
+      return { value: { exitCode: 0, stdout: argv[0] === 'uname' ? 'Linux\n' : '', stderr: '' } } as never
+    })
+    on('fs.exists', async ($, e) => ({ value: at((e as { path: string }).path) !== undefined }) as never)
+    on('fs.read', async ($, e) => {
+      const k = at((e as { path: string }).path)
+      if (k === undefined) throw new Error(`ENOENT ${(e as { path: string }).path}`)
+      return { value: files[k] } as never
+    })
+    on('fs.write', async ($, e) => {
+      const { path, text } = e as { path: string; text: string }
+      files[path] = text
+      return { value: undefined } as never
+    })
+    on('fs.list', async ($, e) => {
+      const path = ((e as { path?: string }).path ?? '').replace(/\/+$/, '')
+      if (path === '/opt/p/plain-tool/hooks') return { value: [{ name: 'register.ts', kind: 'file', size: 40, mtimeMs: 0, isLink: false }] } as never
+      return { value: [] } as never
+    })
+    mock.env(on, { HOME: '/home/tom' })
+
+    await $.session.start({ source: 'startup', cwd: '/work', surface, isInteractive: true } as never)
+    await $.command.run({ command: 'mods', args: '' } as never)
+    const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
+    expect(await v.find({ text: 'Plain Tool' }), 'listed').toBeDefined()
+    expect(await v.find({ text: 'Switches from the next chat' }), 'says when it applies').toBeDefined()
+    expect(await v.find({ key: 'toggle-plain-tool' }), 'it has a switch').toBeDefined()
+    if (surface === 'desktop') expect(await v.find({ type: 'Svg' }), 'the desktop draws it').toBeDefined()
+
+    await hit(v as never, surface, 'toggle-plain-tool')
+    const call = ran.find(a => a[1] === 'plugin')
+    expect(call?.slice(1), 'claude plugin disable').toEqual(['plugin', 'disable', 'plain-tool@market'])
+    expect(await v.find({ text: 'Plain Tool is off from the next chat.' }), 'note').toBeDefined()
+
+    await hit(v as never, surface, 'toggle-plain-tool')
+    expect(ran.filter(a => a[1] === 'plugin').map(a => a[2]), 'then enable').toEqual(['disable', 'enable'])
   })
 }
