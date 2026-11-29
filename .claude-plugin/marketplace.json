@@ -10,16 +10,13 @@
     {
       "name": "filetree",
       "description": "File tree of the session cwd with git status, lines changed, shimmer on files Claude touches and its git activity",
-      "source": {
-        "source": "url",
-        "url": "https://github.com/data-goblin/claude-code-filetree.git",
-        "sha": "3dadea65c425ecafd6d0ce832cfdd59e5534143f"
-      },
+      "source": "./plugins/filetree",
       "author": {
         "name": "Kurt Buhler"
       },
       "homepage": "https://github.com/data-goblin/claude-code-filetree",
-      "license": "MIT"
+      "license": "MIT",
+      "version": "0.10.0"
     },
     {
       "name": "helper-desk",
