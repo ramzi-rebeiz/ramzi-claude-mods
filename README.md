@@ -1,50 +1,45 @@
 # ramzi-claude-mods
 
-Ramzi Rebeiz's mods for Claude Code: plugins of function hooks that change what the Claude
-app shows while a session runs. Each mod is a folder here, and this repository is the
-marketplace they install from.
+The Claude Code mods Ramzi runs on every machine, as one plugin marketplace. His settings
+(`claude-user/ramzi.settings.json` in his config repo) name this marketplace once and enable
+each mod from it, so a machine with those settings installs all of them.
 
-## ramzi-panes
+## The mods
 
-One compact pane, Branches, with a collapse control (▾/▸) in its header and the engine's own
-close mark. The desktop app and the phone draw it.
+| Mod | Opens | What it does | Source |
+| --- | --- | --- | --- |
+| `filetree` | `/filetree` | an IDE-style tree of the session's folder with git status, line counts and a shimmer on the files Claude touches | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; linked, pinned to a commit |
+| `savvy-progress` | `/agents-info` | a progress bar above the prompt and a panel of running, finished and planned subagents | [JohnnyVizz/claude-kit, `plugins/savvy-progress`](https://github.com/JohnnyVizz/claude-kit/tree/main/plugins/savvy-progress), by johnnyvizz, MIT; linked, pinned to a commit |
+| `chat-inventory` | a side pane, *In this chat* | the to-do list, connectors, context files and skills this chat used | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/` |
+| `reflect` | by itself, after a correction | offers to save a correction as a rule in `~/.claude/CLAUDE.md` or a rules folder | Ben AI; copied in `plugins/` |
+| `mods` | `/mods` | a pane that lists every installed mod and turns each on or off | Ben AI; copied in `plugins/` |
 
-| Pane | Opens | Shows |
-| --- | --- | --- |
-| Branches | `/branches` | every git checkout the session can see, each local branch against origin's default branch: green fast-forward, amber behind (sync owed), red diverged from its upstream, grey merged. Press a repo for the lane graph. |
+## Where each one comes from
 
-The pane reads the repos again a moment after any Bash command that names git. ↻ rediscovers
-the repos.
-
-## Mods by others, installed beside it
-
-Ramzi's settings install these from their own authors' marketplaces, not from copies here, so
-each update comes from its author.
-
-| Mod | Source | Replaced |
-| --- | --- | --- |
-| `filetree` | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT | the Files pane (ramzi-panes 0.1.x) |
-| `savvy-progress` | [JohnnyVizz/claude-kit, `plugins/savvy-progress`](https://github.com/JohnnyVizz/claude-kit/tree/main/plugins/savvy-progress), by johnnyvizz, MIT | the Activity pane (ramzi-panes 0.1.x) |
+- **Linked mods** install from their authors' repositories at the commit in
+  `.claude-plugin/marketplace.json`. Take an update by reading the new commit's code, then
+  replacing that `sha`.
+- **Copied mods** are Ben AI's, unchanged from the `benai-mods` bundle of 2026-11-13, which has
+  no public repository and ships no licence; this repository is private for that reason. Take
+  an update by copying the new bundle's folder over the old one. On Linux, `reflect` opens files
+  through `xdg-open`, `wslview` or `gio`.
 
 ## Install
 
-At the prompt of a terminal session:
-
-```
-/plugin install ramzi-panes --marketplace ramzi-rebeiz/ramzi-claude-mods
-```
-
-From a shell (a cloud environment's setup script, say):
+On a machine without Ramzi's settings, from a shell:
 
 ```
 claude plugin marketplace add ramzi-rebeiz/ramzi-claude-mods
-claude plugin install ramzi-panes@ramzi-claude-mods
+claude plugin install filetree@ramzi-claude-mods
+claude plugin install savvy-progress@ramzi-claude-mods
+claude plugin install chat-inventory@ramzi-claude-mods
+claude plugin install reflect@ramzi-claude-mods
+claude plugin install mods@ramzi-claude-mods
 ```
 
-In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins,
-Add marketplace with `ramzi-rebeiz/ramzi-claude-mods`, then Add plugin.
+The repository is private, so the machine needs git access to Ramzi's GitHub account.
 
-## Working on a mod
+## Checking a change
 
-`claude plugin validate <mod>` reads the manifest and the hooks module the way the engine
-will; `claude plugin test <mod>` runs its `tests/*.test.tsx` against the engine itself.
+`claude plugin validate .` reads the marketplace; `claude plugin validate plugins/<mod>` and
+`claude plugin test plugins/<mod>` read and test a copied mod against the engine.

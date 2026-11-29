@@ -1,9 +1,0 @@
-{
-  "name": "ramzi-panes",
-  "version": "0.2.0",
-  "description": "One compact, collapsible pane: Branches, every repo's branches with a fast-forward verdict against origin's default branch, as a graph.",
-  "types": "./types/index.d.ts",
-  "author": {
-    "name": "Ramzi Rebeiz"
-  }
-}
