@@ -1510,6 +1510,8 @@ test("the switchboard's open and close requests open and close the tree, and the
   await clock.advance(3_100)
   expect(shown(), 'an open request opens the tree').toBe(true)
   expect(opens.at(-1)).toMatchObject({ id: 'file-tree' })
+  // Ramzi's patch: the eye opens the tree without taking focus, so the Mods tab stays in front.
+  expect((opens.at(-1) as { focus?: boolean }).focus, 'opened without focus').not.toBe(true)
   expect(has(ask('shown')), 'and writes the marker').toBe(true)
   expect(has(ask('open')), 'the request is used up').toBe(false)
 

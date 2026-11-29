@@ -70,11 +70,14 @@ export async function endAsks($: EngineInterface): Promise<void> {
 }
 
 // Opens the tree as a bare /filetree does: on the session's folder, following it.
-export async function openBare($: EngineInterface, focus: boolean): Promise<string> {
+// Ramzi's patch: opened from the switchboard's eye (fromEye), it never takes focus, so the person
+// stays on the Mods tab, as Ben AI's panes do when their eye opens them; Focus on open is for
+// /filetree only.
+export async function openBare($: EngineInterface, focus: boolean, fromEye = false): Promise<string> {
   settings.noDock = false
   const root = await cwdOf($)
   tree.follow = true
-  await reset($, root, settings.focusOnOpen || focus)
+  await reset($, root, !fromEye && (settings.focusOnOpen || focus))
   return root
 }
 
@@ -92,7 +95,7 @@ export async function serveAsks($: EngineInterface): Promise<void> {
   if (!sid || !base) return
   if (await there($, fileOf('open'))) {
     try {
-      await openBare($, false)
+      await openBare($, false, true)
       await markShown($, true)
     } finally {
       await remove($, fileOf('open'))
