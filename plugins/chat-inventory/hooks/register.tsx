@@ -9,7 +9,8 @@ import { LOGOS } from './logos'
 const PLUGIN = 'chat-inventory'
 const NAME = 'chat-inventory'
 const PANE = 'chat-inventory'
-const TITLE = 'In this chat'
+// Ramzi's patch: shown as Context Inventory, its tab Context; the plugin id stays chat-inventory.
+const TITLE = 'Context'
 const MAX_ROWS = 40
 const MAX_CALLS = 60
 // Context files show in a window this many rows tall; Up and Down move it.
@@ -645,11 +646,11 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'inventory' }, async $ => {
-    if (off) return { text: 'Chat Inventory is off. Turn it on with /mods.' }
+    if (off) return { text: 'Context Inventory is off. Turn it on with /mods.' }
     if (hidden) await setHidden($, false)
     await openPane($)
     void loadMemoryFiles($).catch(err => logError($, 'memory', err))
-    return { text: 'Opened the In this chat pane.' }
+    return { text: 'Opened the Context pane.' }
   })
 
   // A skill the person typed as a slash command.
@@ -706,7 +707,7 @@ export const register: Register = on => {
   on('ui.press', { plugin: 'chat-inventory', element: 'hide' }, async ($, e) => {
     await setHidden($, true)
     try {
-      $.ui.toast('Chat Inventory hidden. Type /inventory or open /mods to show it.')
+      $.ui.toast('Context Inventory hidden. Type /inventory or open /mods to show it.')
     } catch {
       // The toast is only a hint.
     }

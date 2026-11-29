@@ -65,7 +65,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
     expect(await v.find({ text: 'Cache Clock' }), 'first row').toBeDefined()
-    expect(await v.find({ text: 'Chat Inventory' }), 'last row').toBeDefined()
+    expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
     expect(await v.find({ text: /Off means off in every chat\. Hidden keeps it on but out of sight\. Changes apply within 3 seconds\./ }), 'footer').toBeDefined()
     expect(await v.find({ text: 'New mods appear here by themselves.' }), 'footer line on new mods').toBeDefined()
     expect(await v.find({ text: 'Helper Desk' }), 'Helper Desk keeps its name').toBeDefined()

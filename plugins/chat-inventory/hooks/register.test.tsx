@@ -67,7 +67,7 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
   return clock
 }
 
-const paneProps = { title: 'In this chat', isFocused: false, bodyColumns: 48, placement: 'dock' } as never
+const paneProps = { title: 'Context', isFocused: false, bodyColumns: 48, placement: 'dock' } as never
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`lists connectors, files and skills in the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -162,7 +162,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     expect(opened, 'no pane pops open while off').not.toContain('chat-inventory')
     const ran = (await $.command.run({ command: 'inventory', args: '' } as never)) as { text?: string }
-    expect(ran.text ?? '', 'the command says it is off').toContain('Chat Inventory is off')
+    expect(ran.text ?? '', 'the command says it is off').toContain('Context Inventory is off')
 
     const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
     expect(await ui.find({ text: /Connectors|Gmail|Skills/ }), 'nothing of its own').toBeUndefined()

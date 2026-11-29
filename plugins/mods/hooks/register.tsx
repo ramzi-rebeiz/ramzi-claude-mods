@@ -97,7 +97,7 @@ const MODS: readonly Mod[] = [
   { name: 'screen-share', title: 'Screen-Share Mode', what: 'Hides emails, phones and amounts on screen', hide: false, ask: false, tip: '/screen-share to hide private data' },
   { name: 'brain-dump', title: 'Brain-Dump Shaper', what: 'Turns long rambling prompts into clear briefs', hide: false, ask: false, tip: '' },
   { name: 'helper-desk', title: 'Helper Desk', what: 'Task progress bar above the prompt, plus a card per subagent', hide: true, ask: true, tip: '/helpers to open' },
-  { name: 'chat-inventory', title: 'Chat Inventory', what: 'Connectors, files and skills this chat used', hide: true, ask: true, tip: '/inventory to open' },
+  { name: 'chat-inventory', title: 'Context Inventory', what: 'Connectors, files and skills this chat used', hide: true, ask: true, tip: '/inventory to open' },
 ]
 
 // Module variables reset on a reload; the switches themselves live in the file.
