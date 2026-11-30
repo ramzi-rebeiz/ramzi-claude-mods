@@ -32,8 +32,7 @@ const SLOW_MS = 10_000
 const POLL_MS = 2000
 const SWITCH_MS = 3000
 const MAX_STEPS = 200
-// Columns the pet takes beside a card, and its picture's size in CSS pixels.
-const PET_W = 10
+// The pet's default picture size in CSS pixels (petSvg and petAnimSvg take the card's own).
 const PET_PX_W = 64
 const PET_PX_H = 34
 // Ramzi's patch: a compact card (the default) is four lines tall, so its pet is smaller.
@@ -1576,12 +1575,6 @@ export const register: Register = on => {
     return { text: helpers.length ? `${SHOWN} opened.` : `${SHOWN} opened. Cards show up when Claude starts a subagent.` }
   })
 
-  // Ramzi's patch: the header's Compact / Expand switches every card's size in this chat.
-  on('ui.press', { plugin: NAME, element: 'density' }, async ($, e) => {
-    const { value = { open: [], folded: [] } } = await $.state.get(VIEW)
-    await $.state.set(VIEW, { ...value, expanded: value.expanded !== true })
-    return { element: e.element }
-  })
 
   // Ramzi's patch: the tab's ✕ drops the marker too; openPane and closePane mark every other way.
   on('ui.close', async ($, e, next) => {
@@ -1797,8 +1790,8 @@ export const register: Register = on => {
     const { value: bandShown = true } = await $.state.get(BAND)
     const width = Math.max(32, e.props.bodyColumns)
     // Ramzi's patch: cards are compact unless the person expands them from the header.
-    const expanded = view.expanded === true
-    const petW = expanded ? PET_W : PET_W_C
+    // Ramzi's patch: every card is the compact one; an arrow beside its bar opens its step list.
+    const petW = PET_W_C
     // Inside a card: its border and padding take 4 columns, the pet petW more.
     const cw = width - 4 - petW
 
@@ -1830,7 +1823,7 @@ export const register: Register = on => {
       const frame = frameOf(hp)
       if (Svg) {
         // Ramzi's patch: a running pet walks and steps through its frames in CSS; a finished one stands.
-        const [pw, ph] = expanded ? [PET_PX_W, PET_PX_H] : [PET_PX_W_C, PET_PX_H_C]
+        const [pw, ph] = [PET_PX_W_C, PET_PX_H_C]
         const source = hp.phase === 'working' ? petAnimSvg(hp.hue, hp.seat, pw, ph) : petSvg(hp.hue, 0, pw, ph)
         return (
           <Box key={`pet-${hp.id}`} width={petW} flexShrink={0}>
@@ -1864,9 +1857,11 @@ export const register: Register = on => {
       // skips its last reports, so a finished one reads its full count, as its full bar does.
       const nn = pr ? `${hp.phase === 'done' ? pr.total : Math.min(pr.done, pr.total)}/${pr.total}` : ''
       const nnColor = hp.phase === 'done' ? GOOD : hp.phase === 'failed' ? BAD : undefined
-      // Ramzi's patch: expanded, a card lists its steps (stepsOf), not its tool calls.
-      const steps = expanded ? stepsOf(hp) : []
-      const nnCols = nn ? nn.length + 1 : 0
+      // Ramzi's patch: the arrow left of the bar opens the card's steps (stepsOf), not its tool calls.
+      const steps = stepsOf(hp)
+      const isOpen = view.open.includes(hp.id)
+      const arrowCols = 2
+      const nnCols = (nn ? nn.length + 1 : 0) + arrowCols
       const [b0, b1, b2, b3] = barParts(hp.phase, Math.max(6, cw - nnCols), clk.tick, hp.seat, pr)
       const barColor = hp.phase === 'failed' ? BAD : hue.color
       const barAlt = live ? (pr ? `Working: ${pr.done} of ${pr.total} steps done` : 'Working, no progress reported yet') : hp.phase === 'done' ? 'Done' : 'Stopped'
@@ -1883,13 +1878,15 @@ export const register: Register = on => {
             {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
             {fable ? <Text bold color={FABLE}>{`✦ ${hp.model || 'Fable'}`}</Text> : <Text dimColor>{hp.model || 'model not known yet'}</Text>}
             {hp.effort ? <Text dimColor>{` · ${hp.effort}`}</Text> : null}
-            {expanded && hp.type ? <Text dimColor>{` · ${hp.type}`}</Text> : null}
             <Text dimColor>{`   ${stats}`}</Text>
           </Text>
         </Box>
       )
       const barRowEl = (
-        <Box key={`bar-${hp.id}`} flexDirection="row" alignItems="center" width={cw} marginTop={expanded ? 1 : 0}>
+        <Box key={`bar-${hp.id}`} flexDirection="row" alignItems="center" width={cw}>
+          <Box width={arrowCols} flexShrink={0}>
+            {steps.length ? <Button key={`steps-${hp.id}`} plain dimColor label={isOpen ? '▾' : '▸'} onPress={() => undefined} /> : null}
+          </Box>
           {Svg ? (
             <Box flexShrink={1} overflow="hidden">
               <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
@@ -1914,7 +1911,7 @@ export const register: Register = on => {
       // the bar with n/n) and a blank line under it, so cards breathe apart. Expanded adds its recent
       // tool calls and the full list behind a toggle.
       return (
-        <Box key={`card-${hp.id}`} flexDirection="row" width={width} gap={0} marginBottom={last ? 0 : 1} paddingY={expanded ? 1 : 0}>
+        <Box key={`card-${hp.id}`} flexDirection="row" width={width} gap={0} marginBottom={last ? 0 : 1}>
           {pet(hp)}
           <Box flexDirection="column" width={cw}>
             <Box flexDirection="row" justifyContent="space-between" width={cw}>
@@ -1927,7 +1924,7 @@ export const register: Register = on => {
             </Box>
             {modelRow}
             {barRowEl}
-            {expanded && steps.length ? (
+            {isOpen && steps.length ? (
               <Box key={`list-${hp.id}`} flexDirection="column" width={cw} marginTop={1}>
                 {steps.map((st, i) => (
                   <Box key={`s-${hp.id}-${i}`} flexDirection="row" width={cw}>
@@ -2026,7 +2023,6 @@ export const register: Register = on => {
             {list.length ? `${list.length} subagent${list.length === 1 ? '' : 's'} in this chat` : 'No subagents yet'}
           </Text>
           {/* Ramzi's patch: no Hide here (the tab's ✕ closes the pane); this switches the cards' size. */}
-          {list.length ? <Button key="density" label={expanded ? 'Compact' : 'Expand'} dimColor onPress={() => undefined} /> : null}
         </Box>
         {tiles.length ? (
           <Box key="tiles" flexDirection="row" gap={1} width={width} marginBottom={1}>
