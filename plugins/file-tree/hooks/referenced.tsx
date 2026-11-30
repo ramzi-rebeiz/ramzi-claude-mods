@@ -58,7 +58,8 @@ const NAME_MAX = 32
 // Ramzi's patch: a chip is a button, a rounded outline with no fill, as tall as the eye buttons (20
 // px). A Box border takes a row above and below on the desktop and a Box cannot round its corners, so
 // the whole chip (outline, the tree's icon, the name) is one picture. Its width comes from the name's
-// estimated width, and `textLength` fits the name to it exactly, so the outline always hugs the text.
+// estimated width, and `textLength` fits the name to it by its letter spacing alone (never by widening
+// the letters), so the outline always hugs the text.
 // The rounded outline, its grey under the pointer, the eye and the text widths are drawn.ts's, the same
 // file the Mods pane and the Tasks band draw theirs with.
 const CHIP_PX = BUTTON_PX
@@ -77,7 +78,7 @@ function chipSvg(label: string, icon: string | null, over: boolean): { source: s
   const pic = icon ? `<g transform="translate(7 4)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner(icon)}</g>` : ''
   const source = svg(
     width,
-    `<style>.t{fill:#3f3f46}@media (prefers-color-scheme: dark){.t{fill:#d4d4d8}}</style>${outline(width, over)}${pic}<text class="t" x="${x}" y="14" font-family="${FONT}" font-size="${FONT_PX}" textLength="${tw}" lengthAdjust="spacingAndGlyphs">${xml(label)}</text>`,
+    `<style>.t{fill:#3f3f46}@media (prefers-color-scheme: dark){.t{fill:#d4d4d8}}</style>${outline(width, over)}${pic}<text class="t" x="${x}" y="14" font-family="${FONT}" font-size="${FONT_PX}" textLength="${tw}" lengthAdjust="spacing">${xml(label)}</text>`,
   )
   return { source, width }
 }

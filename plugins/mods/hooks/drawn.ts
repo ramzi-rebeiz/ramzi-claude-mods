@@ -29,7 +29,15 @@ export function eyeSvg(shown: boolean, over: boolean, w = EYE_PX, extra = ''): s
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${BUTTON_PX}" viewBox="0 0 ${w} ${BUTTON_PX}">${outline(w, over)}<g transform="translate(6 3) scale(0.5833)" fill="none" stroke="${EYE_INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? EYE_ON : EYE_OFF}</g>${extra}</svg>`
 }
 
-// A rough width in px of `s` in the system sans at `size` px: narrow punctuation, wide capitals.
+// The width of each printable ASCII character, space to ~, in thousandths of an em: Helvetica's, which
+// Arial and Liberation Sans share, measured in Chrome. A rough three-width guess overshot lowercase
+// names by about a quarter, and the chips' textLength then stretched their letters.
+const ASCII_EM = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584]
+// The desktop's system sans (San Francisco, Segoe UI) sets a little wider than Helvetica, so the
+// estimate errs that way: a picture's spare pixel is invisible, a short one squeezes the letters.
+const SYSTEM_SANS = 1.05
+
+// The width in px of `s` in the system sans at `size` px; a character outside ASCII counts as a digit.
 export function textPx(s: string, size: number): number {
-  return [...s].reduce((n, ch) => n + (/[\s.,:;'|!il1()[\]]/.test(ch) ? 0.3 : /[A-Zmw@%]/.test(ch) ? 0.72 : 0.56) * size, 0)
+  return [...s].reduce((n, ch) => n + (ASCII_EM[ch.charCodeAt(0) - 32] ?? 556), 0) / 1000 * size * SYSTEM_SANS
 }
