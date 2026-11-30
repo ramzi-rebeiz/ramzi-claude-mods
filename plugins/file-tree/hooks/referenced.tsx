@@ -56,15 +56,45 @@ export async function setStripHidden($: EngineInterface, hidden: boolean): Promi
 const CHIPS = 5
 const PAGE = 6
 const NAME_MAX = 32
-// A chip is one text row tall: its pictures are CHIP_PX high, the caps draw its rounded ends in the
-// picture itself, since a Box border takes a row above and below on the desktop.
-const CHIP_PX = 18
-const CAP_PX = 6
+// Ramzi's patch: a chip is a button, a rounded outline with no fill, as tall as the eye buttons (20
+// px). A Box border takes a row above and below on the desktop and a Box cannot round its corners, so
+// the whole chip (outline, the tree's icon, the name) is one picture. Its width comes from the name's
+// estimated width, and `textLength` fits the name to it exactly, so the outline always hugs the text.
+const CHIP_PX = 20
 const ICON_PX = 20
-const FIELD = 'fill="#808080" fill-opacity="0.102"'
 const svg = (w: number, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${CHIP_PX}" viewBox="0 0 ${w} ${CHIP_PX}">${body}</svg>`
-const capSvg = (side: 'left' | 'right') => svg(CAP_PX, `<path ${FIELD} d="${side === 'left' ? 'M6 0V18A6 6 0 0 1 0 12V6A6 6 0 0 1 6 0Z' : 'M0 0A6 6 0 0 1 6 6V12A6 6 0 0 1 0 18Z'}"/>`)
 const blankSvg = (w: number) => svg(w, '')
+const OUTLINE = '#80808080'
+// The grey a button takes under the pointer, inside its rounded outline (never a Box's square one).
+const HOVER_FILL = '#8080802e'
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"
+const FONT_PX = 12
+// The same rough widths the Tasks band uses for its title.
+const textPx = (s: string) => [...s].reduce((n, ch) => n + (/[\s.,:;'|!il1()[\]]/.test(ch) ? 0.3 : /[A-Zmw@%]/.test(ch) ? 0.72 : 0.56) * FONT_PX, 0)
+const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const inner = (source: string) => source.replace(/^<svg[^>]*>|<\/svg>$/g, '')
+// A chip: an optional 12 px icon, then the label, in a rounded outline; `over` fills it grey.
+function chipSvg(label: string, icon: string | null, over: boolean): { source: string; width: number } {
+  const tw = Math.max(4, Math.ceil(textPx(label)))
+  const x = icon ? 24 : 9
+  const width = x + tw + 9
+  const pic = icon ? `<g transform="translate(7 4)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner(icon)}</g>` : ''
+  const source = svg(
+    width,
+    `<style>.t{fill:#3f3f46}@media (prefers-color-scheme: dark){.t{fill:#d4d4d8}}</style><rect x="0.5" y="0.5" width="${width - 1}" height="${CHIP_PX - 1}" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="${OUTLINE}"/>${pic}<text class="t" x="${x}" y="14" font-family="${FONT}" font-size="${FONT_PX}" textLength="${tw}" lengthAdjust="spacingAndGlyphs">${xml(label)}</text>`,
+  )
+  return { source, width }
+}
+// An icon button: a 14 px icon in a 24 px rounded outline.
+const ICON_BTN_PX = 24
+const iconButtonSvg = (icon: string, over: boolean) =>
+  svg(ICON_BTN_PX, `<rect x="0.5" y="0.5" width="${ICON_BTN_PX - 1}" height="${CHIP_PX - 1}" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="${OUTLINE}"/><g transform="translate(5 3)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner(icon)}</g>`)
+// The eye the Tasks band hides its bar with (Lucide's eye in a 26 px rounded outline), so both of the
+// band's hide buttons look alike; `over` is its grey under the pointer.
+const EYE_PX = 26
+const EYE_ON = '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
+const eyeSvg = (over: boolean) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${EYE_PX}" height="${CHIP_PX}" viewBox="0 0 ${EYE_PX} ${CHIP_PX}"><rect x="0.5" y="0.5" width="${EYE_PX - 1}" height="${CHIP_PX - 1}" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="${OUTLINE}"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${EYE_ON}</g></svg>`
 // An icon of `size` (an svg.ts picture, whose strokes take their width from its frame) centred in a
 // picture as tall as a chip.
 const centred = (source: string, w: number, size: number) =>
@@ -159,8 +189,8 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
     )
     // A tooltip in the theme's inverse colours, over what sits beside the control on its own row: the
     // band clips anything drawn above or below it.
-    const tip = (text: string, side: { left: number } | { right: number }) => (
-      <Box position="absolute" top={0} {...side} width={[...text].length + 2} display="none" hover={{ display: 'flex' }} backgroundColor="text" paddingX={1}>
+    const tip = (text: string, side: { left: number } | { right: number }, scope?: string) => (
+      <Box position="absolute" top={0} {...side} width={[...text].length + 2} display="none" hover={scope ? { display: 'flex', scope } : { display: 'flex' }} backgroundColor="text" paddingX={1}>
         <Text color="inverseText" size="footnote" wrap="truncate-end">{text}</Text>
       </Box>
     )
@@ -182,23 +212,51 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
         </Box>
       )
     }
-    const control = (key: string, body: RenderElement, hint: string, side: { left: number } | { right: number } = { right: 0 }) => (
-      <Box key={`referenced-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center" hover={{ backgroundColor: DESK.hover }}>
-        {body}
+    // A drawn button: its picture, the same picture filled grey revealed under the pointer (hidden and
+    // unkeyed, as a hover reveal must be), then its click layer, which paints over both.
+    const drawnButton = (key: string, source: string, over: string, alt: string, width: number, hint: string, side: { left: number } | { right: number }) => (
+      <Box key={`referenced-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
+        <Svg key={`referenced-${key}-pic`} source={source} alt={alt} width={width} height={CHIP_PX} />
+        <Box position="absolute" top={0} left={0} display="none" hover={{ display: 'flex' }}>
+          <Svg source={over} alt="" width={width} height={CHIP_PX} />
+        </Box>
         {layer(key)}
         {tip(hint, side)}
       </Box>
     )
+    // A chip: the tree's icon and the name in one outlined picture. Under the pointer the icon's spot
+    // (a hover group, scoped per chip) reveals the chip filled grey with an ✕ for its icon; a click
+    // there unselects the entry in the tree and drops it from the strip.
+    const chip = (id: string, i: number) => {
+      const n = node(id)
+      const name = cut(n.name)
+      const dir = n.kind === 'dir'
+      const plain = chipSvg(name, iconSvg(nodeIcon(n, false), dir ? DESK.accent : DESK.muted, 12), false)
+      const over = chipSvg(name, iconSvg('x', lighten(DESK.muted, 0.15), 12), true)
+      const scope = `ref-chip-${i}`
+      return (
+        <Box key={`referenced:${id}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
+          <Svg key={`referenced-chip:${id}`} source={plain.source} alt={`${dir ? 'folder' : 'file'} ${id}`} width={plain.width} height={CHIP_PX} />
+          <Box position="absolute" top={0} left={0} display="none" hover={{ display: 'flex', scope }}>
+            <Svg source={over.source} alt={`unselect ${id}`} width={over.width} height={CHIP_PX} />
+          </Box>
+          <Box key={`referenced-icon:${id}`} position="absolute" top={0} left={0} bottom={0} width={3} hover={{ scope }}>
+            <Client key={`${DROP}${id}`} module="./button.tsx" props={{ id: `${DROP}${id}`, label: '', dim: false } satisfies ButtonProps} width="100%" height="100%" />
+          </Box>
+          {tip('unselect', { left: 3 }, scope)}
+        </Box>
+      )
+    }
     const word = (text: string) => <Text dimColor size="footnote">{text}</Text>
-    const pic = (key: string, source: string, alt: string) => <Svg key={key} source={centred(source, ICON_PX, 14)} alt={alt} width={ICON_PX} height={CHIP_PX} />
+    const iconButton = (key: string, icon: string, alt: string, hint: string) => drawnButton(key, iconButtonSvg(icon, false), iconButtonSvg(icon, true), alt, ICON_BTN_PX, hint, { right: 3 })
     const popup = strip.open && rest.length ? (
       <Box key="referenced-popup" flexDirection="column" backgroundColor={DESK.field} paddingX={1}>
         <Box flexDirection="row" alignItems="center" columnGap={1}>
           {word(rest.length > PAGE ? `${strip.top + 1}–${strip.top + rows.length} of ${rest.length} more` : `${rest.length} more`)}
           <Box flexGrow={1} />
-          {rest.length > PAGE ? control(UP, pic('referenced-up-pic', lucide(CHEVRON_UP, strip.top ? DESK.muted : DESK.edge), 'previous entries'), 'previous', { right: 3 }) : null}
-          {rest.length > PAGE ? control(DOWN, pic('referenced-down-pic', iconSvg('chevron-down', strip.top + PAGE < rest.length ? DESK.muted : DESK.edge, 14), 'next entries'), 'next', { right: 3 }) : null}
-          {control(CLOSE, pic('referenced-close-pic', iconSvg('x', DESK.muted, 14), 'close the list'), 'close', { right: 3 })}
+          {rest.length > PAGE ? iconButton(UP, lucide(CHEVRON_UP, strip.top ? DESK.muted : DESK.edge), 'previous entries', 'previous') : null}
+          {rest.length > PAGE ? iconButton(DOWN, iconSvg('chevron-down', strip.top + PAGE < rest.length ? DESK.muted : DESK.edge, 14), 'next entries', 'next') : null}
+          {iconButton(CLOSE, iconSvg('x', DESK.muted, 14), 'close the list', 'close')}
         </Box>
         {rows.map(id => (
           <Box key={`referenced-row:${id}`} flexDirection="row" alignItems="center">
@@ -213,25 +271,16 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
     ) : null
     return (
       <Box key="file-tree-referenced" flexDirection="column" rowGap="xs">
+        {/* Ramzi's patch: the hide eye leads the strip, as it leads the Tasks bar below it. */}
         <Box flexDirection="row" alignItems="flex-start" columnGap={1}>
+          {drawnButton(HIDE, eyeSvg(false), eyeSvg(true), 'hide this strip', EYE_PX, 'hide this strip; the eye left of Name in the file tree shows it again', { left: 0 })}
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap="xs" flexGrow={1} flexShrink={1}>
             <Svg key="referenced-clip" source={centred(lucide(CLIP, DESK.muted), 14, 14)} alt="the file tree's selection" width={14} height={CHIP_PX} />
-            {shown.map(id => {
-              const n = node(id)
-              return (
-                <Box key={`referenced:${id}`} flexDirection="row" alignItems="center" flexShrink={0}>
-                  <Svg key={`referenced-cap-l:${id}`} source={capSvg('left')} alt="" width={CAP_PX} height={CHIP_PX} />
-                  <Box flexDirection="row" alignItems="center" backgroundColor={DESK.field}>
-                    {unselect(id, n)}
-                    <Text key={`referenced-name:${id}`} size="footnote">{cut(n.name)}</Text>
-                  </Box>
-                  <Svg key={`referenced-cap-r:${id}`} source={capSvg('right')} alt="" width={CAP_PX} height={CHIP_PX} />
-                </Box>
-              )
-            })}
-            {rest.length ? control(MORE, word(more(rest.length)), strip.open ? 'hide the list' : `list the other ${rest.length}`, { left: 0 }) : null}
+            {shown.map(chip)}
+            {rest.length
+              ? (({ source, width }) => drawnButton(MORE, source, chipSvg(more(rest.length), null, true).source, more(rest.length), width, strip.open ? 'hide the list' : `list the other ${rest.length}`, { left: 0 }))(chipSvg(more(rest.length), null, false))
+              : null}
           </Box>
-          {control(HIDE, pic('referenced-eye', iconSvg('eye', DESK.muted, 14), 'hide this strip'), 'hide this strip; the eye left of Name in the file tree shows it again', { right: 3 })}
         </Box>
         {popup}
       </Box>
@@ -265,6 +314,8 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
   return (
     <Box key="file-tree-referenced" flexDirection="column">
       <Box flexDirection="row" height={1} overflow="hidden">
+        <Button key={HIDE} plain label={eye} onPress={() => void setStripHidden($, true)} />
+        <Text>{'  '}</Text>
         <Text dimColor>{head}</Text>
         {chips.map(c => (
           <Box key={`referenced:${c.id}`} flexShrink={0} flexDirection="row">
@@ -279,9 +330,6 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
         ))}
         {hidden ? <Text>{'  '}</Text> : null}
         {hidden ? <Button key={MORE} plain label={more(hidden)} onPress={() => toggleMore($)} /> : null}
-        <Box flexGrow={1} />
-        <Text>{'  '}</Text>
-        <Button key={HIDE} plain label={eye} onPress={() => void setStripHidden($, true)} />
       </Box>
       {strip.open && list.length ? (
         <Box key="referenced-popup" flexDirection="column">

@@ -267,13 +267,6 @@ export function lineSvg(color: string, h: number): string {
   return `<svg xmlns="${NS}" width="4000" height="${h}"><rect width="4000" height="${h}" fill="${color}"/></svg>`
 }
 
-// Ramzi's patch: an opaque strip in the pane's own background, light or dark as the app is, for
-// the search bar while it stays at the top of a scrolled tree. The desktop draws pictures as images,
-// which follow the app's colour scheme; #191919 is the Code tab's dark pane, sampled from a screenshot.
-export function backdropSvg(h: number): string {
-  return `<svg xmlns="${NS}" width="4000" height="${h}"><style>rect{fill:#ffffff}@media (prefers-color-scheme: dark){rect{fill:#191919}}</style><rect width="4000" height="${h}"/></svg>`
-}
-
 export function barSvg(color: string): string {
   return `<svg xmlns="${NS}" width="2" height="${ROW_PX}"><rect width="2" height="${ROW_PX}" fill="${color}"/></svg>`
 }

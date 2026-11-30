@@ -601,7 +601,7 @@ test('long trees scroll: wheel, scrollbar drag, and a click does not jump the vi
   await ui.unmount()
 })
 
-test('desktop: a long tree draws every row and leaves the wheel to the app', { timeoutMs: 20_000 }, async ($, on) => {
+test('desktop: a long tree draws a window of rows and moves it on the wheel itself, so the pane never scrolls', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/big'
   const names = Array.from({ length: 60 }, (_, i): [string, 'file'] => [`f${String(i).padStart(2, '0')}.txt`, 'file'])
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k', TMPDIR: '/tmp/' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, [])
@@ -614,15 +614,16 @@ test('desktop: a long tree draws every row and leaves the wheel to the app', { t
   await clock.settle()
   const rowsOf = async () => deskRows(await ui.drawn())
   let p = await rowsOf()
-  expect(p.length).toBe(60)
-  expect(p.at(-1)).toBe(`${root}/f59.txt`)
-  const wheel = { component: 'Pane', requestId: 'file-tree', by: 1, offset: 1, bodyRows: 20, contentRows: 64, origin: { kind: 'person' } } satisfies UiScrollInput
+  // Until fit.tsx has measured, the window takes the cells under the chrome (tests/scroll.test.tsx has the measured window).
+  expect(p.length).toBeLessThan(20)
+  expect(p[0]).toBe(`${root}/f00.txt`)
+  expect(p).not.toContain(`${root}/f59.txt`)
+  const wheel = { component: 'Pane', requestId: 'file-tree', by: 1, offset: 1, bodyRows: 20, contentRows: 20, origin: { kind: 'person' } } satisfies UiScrollInput
   expect(await $.ui.scroll(wheel)).toEqual({})
-  expect(appScrolls).toEqual([1])
+  expect(appScrolls).toEqual([])
   await clock.settle()
   p = await rowsOf()
-  expect(p.length).toBe(60)
-  expect(p[0]).toBe(`${root}/f00.txt`)
+  expect(p[0]).toBe(`${root}/f01.txt`)
   await ui.unmount()
 })
 
@@ -2336,7 +2337,7 @@ for (const [theme, palette, fill, label] of [
   })
 }
 
-test('size column: the toggle swaps dates for sizes, folders are sized with du, an edit re-sizes its folders', { timeoutMs: 20_000 }, async ($, on) => {
+test('size column: the toggle swaps dates for sizes, folders are sized with du, an edit re-sizes its folders', { timeoutMs: 20_000, options: { column: 'date' } }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, {
@@ -3654,7 +3655,7 @@ test('m sorts each level by the value column once every value on that level is k
   await ui.unmount()
 })
 
-test('folder dates come from one walk per folder that also dates every folder below it', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+test('folder dates come from one walk per folder that also dates every folder below it', { timeoutMs: 20_000, options: { glyphs: 'plain', column: 'date' } }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, {
@@ -3838,7 +3839,7 @@ test('z with zoxide installed merges its scored folders, including ones outside 
   await ui.unmount()
 })
 
-test('a folder date scan cut short by a write is redone, so the date still appears', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+test('a folder date scan cut short by a write is redone, so the date still appears', { timeoutMs: 20_000, options: { glyphs: 'plain', column: 'date' } }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, {
     ...ICON_WORLD(root),
@@ -4046,7 +4047,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
-test('a folder date walk that the engine aborts is retried, so the date still appears', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+test('a folder date walk that the engine aborts is retried, so the date still appears', { timeoutMs: 20_000, options: { glyphs: 'plain', column: 'date' } }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, {
     ...ICON_WORLD(root),
@@ -4163,7 +4164,9 @@ test('desktop: in a 1000-row tree End and a reveal at row 900 both draw their ta
   await clock.settle()
   let tree = await ui.drawn()
   expect(deskRows(tree)).toContain(`${root}/f0999.txt`)
-  expect(JSON.stringify(tree)).toContain('rows above')
+  // The window holds the rows at the end only; no note counts the rows above it.
+  expect(deskRows(tree)).not.toContain(`${root}/f0000.txt`)
+  expect(JSON.stringify(tree)).not.toContain('rows above')
   await ui.post({ key: 'home' }, { in: `hit:${root}/f0999.txt` })
   await clock.settle()
   await $.tool.call({ tool: 'Read', file_path: `${root}/f0900.txt` })
@@ -4648,7 +4651,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
   // A desktop control is a click layer under its key; a terminal one a Button pressed by it.
   const hit = (band: Band, key: string) => (surface === 'desktop' ? band.pointer({ type: 'up', x: 0, y: 0, in: key }) : band.press({ key }))
 
-  test(`a chip's icon unselects its entry, its name stays plain text, and the chip is one row tall, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+  test(`a chip is a rounded outline with the tree's icon, whose ✕ unselects its entry, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
     const root = '/home/k/proj'
     const clock = world(on, RANGE_WORLD(root), [])
     await $.session.start({ cwd: root, surface, isInteractive: true })
@@ -4667,20 +4670,23 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const props = propsOf(chip) as Record<string, unknown>
       expect(props.borderStyle, 'no border, which takes a row above and below').toBeUndefined()
       expect(props.paddingY ?? props.padding, 'no vertical padding').toBeUndefined()
-      expect(svgs(chip).every(s => !s.source.includes('height="') || s.source.includes('height="18"')), 'every picture of the chip is one text row, 18 px, tall').toBe(true)
-      const icon = search(chip, n => isKeyed(n, 'Box', `referenced-icon:${root}/b.txt`))
-      expect(icon, 'the icon sits in a keyed Box of its own').toBeDefined()
-      const reveal = search(icon, n => has(n, 'type') && n.type === 'Box' && (propsOf(n) as { display?: string }).display === 'none')
-      expect(has(reveal, 'hover') ? reveal.hover : undefined, 'an ✕ revealed while the pointer is on the icon').toEqual({ display: 'flex' })
+      // Ramzi's patch: the chip is a button, one rounded-outline picture as tall as the eye buttons (20 px)
+      // holding the tree's icon and the name; no Box fill, whose corners are square.
+      expect(props.backgroundColor, 'no Box fill').toBeUndefined()
+      const pics = svgs(chip)
+      expect(pics.every(s => s.source.includes('height="20"')), 'every picture of the chip is 20 px tall').toBe(true)
+      const plain = pics.find(s => s.alt === `file ${root}/b.txt`)
+      expect(plain?.source, 'a rounded outline with no fill').toMatch(/rx="6" fill="none" stroke=/)
+      expect(plain?.source, 'the name in the picture, fitted to its outline').toMatch(/textLength="\d+"[^>]*>b\.txt</)
+      // Under the pointer the icon's spot reveals the chip filled grey with an ✕: a hover group per chip.
+      const reveal = search(chip, n => has(n, 'type') && n.type === 'Box' && (propsOf(n) as { display?: string }).display === 'none' && svgs(n).some(s => s.alt === `unselect ${root}/b.txt`))
+      const scope = has(reveal, 'hover') && has(reveal.hover, 'scope') ? String(reveal.hover.scope) : ''
+      expect(scope, 'revealed by a hover group').not.toBe('')
       expect(keyOf(reveal), 'the hidden Box is never keyed').toBe('')
-      expect(svgs(reveal).map(s => s.alt)).toEqual([`unselect ${root}/b.txt`])
-      const moved = search(icon, n => has(n, 'type') && n.type === 'Box' && has(n, 'hover') && has(n.hover, 'top'))
-      expect(svgs(moved).map(s => s.alt), 'the icon moves out of sight under the pointer').toEqual([`file ${root}/b.txt`])
+      expect(svgs(reveal)[0]?.source, 'filled grey inside the rounded outline').toMatch(/rx="6" fill="#8080802e"/)
+      const icon = search(chip, n => isKeyed(n, 'Box', `referenced-icon:${root}/b.txt`))
+      expect(has(icon, 'hover') ? icon.hover : undefined, 'the icon spot lights the group').toEqual({ scope })
       expect(search(icon, n => isKeyed(n, 'Client', `ref-drop:${root}/b.txt`)), 'with a click layer over it').toBeDefined()
-      expect(JSON.stringify(icon)).not.toContain('"b.txt"')
-      const name = search(chip, n => has(n, 'type') && n.type === 'Text' && kids(n).includes('b.txt'))
-      expect(name, 'the name is plain text beside it, to select and copy').toBeDefined()
-      expect(search(icon, n => n === name), 'outside the icon and its click layer').toBeUndefined()
     } else {
       expect(JSON.stringify(search(tree, n => has(n, 'type') && n.type === 'Box' && keyOf(n) === 'file-tree-referenced'))).toContain('"height":1')
       expect((await (band as unknown as { find: (q: { key: string }) => Promise<{ props: Record<string, unknown> } | undefined> }).find({ key: `ref-drop:${root}/b.txt` }))?.props.label, 'a × before each name').toBe('×')
@@ -6137,7 +6143,8 @@ test('desktop (#63): a long root with 300 open files stays under the page caps, 
   await clock.settle()
   const text = withinPage(await ui.drawn())
   expect(text).toContain('m001.sql')
-  expect(text).toContain('more rows, collapse folders or use search')
+  // The window draws the rows that fit; the rest wait for the wheel.
+  expect(text).not.toContain('m300.sql')
   for (const id of [`${root}/migrations/m002.sql`, `${root}/migrations/m005.sql`]) {
     await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: `hit:${id}` })
     await ui.pointer({ type: 'up', x: 0, y: 0, button: 'left', in: `hit:${id}` })
@@ -6152,7 +6159,9 @@ test('desktop (#63): a short root with 5000 files in one folder stays under the 
   const root = '/home/k/huge'
   const names = Array.from({ length: 5000 }, (_, i): [string, 'file'] => [`f${i}.txt`, 'file'])
   const { ui } = await deskPane($, on, root, { [root]: names })
-  expect(withinPage(await ui.drawn())).toContain('more rows, collapse folders or use search')
+  const tree = await ui.drawn()
+  withinPage(tree)
+  expect(deskRows(tree).length).toBeLessThan(40)
   await ui.unmount()
 })
 
@@ -6304,7 +6313,8 @@ test('jump mode opens on the 10 most recently visited folders, newest first, ran
   await ui.unmount()
 })
 
-const tallBoxes = (tree: unknown) => every(tree, n => has(n, 'type') && n.type === 'Box' && has(propsOf(n), 'height') && typeof (propsOf(n) as { height?: unknown }).height === 'number' && ((propsOf(n) as { height: number }).height > 2))
+// The pane's own box is the body's height on purpose (the tree is a window in it), so it is left out.
+const tallBoxes = (tree: unknown) => every(tree, n => n !== tree && has(n, 'type') && n.type === 'Box' && has(propsOf(n), 'height') && typeof (propsOf(n) as { height?: unknown }).height === 'number' && ((propsOf(n) as { height: number }).height > 2))
 
 test('desktop: no row in the tree, the jump list or its empty note is drawn taller than two lines', { timeoutMs: 30_000 }, async ($, on) => {
   const root = '/home/k/proj'
@@ -6431,7 +6441,7 @@ test('an older jump listing still forgetting a missing folder never overwrites t
 })
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`${surface}: jump mode in an empty root dates each remembered folder under a plain Last accessed header that sorts nothing`, { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+  test(`${surface}: jump mode in an empty root dates each remembered folder under a plain Last accessed header that sorts nothing`, { timeoutMs: 20_000, options: { glyphs: 'plain', column: 'date' } }, async ($, on) => {
     const root = '/home/k/empty'
     const at = 1_799_990_000_000
     on('state.get', (_$, e, next) => (e.key === 'visits' ? { value: { value: { '/home/k/kept': { n: 3, at } }, version: 1 } } : next(e)))
@@ -6562,7 +6572,7 @@ for (const [os, a, tmp] of [['linux', '/home/k/a', '/tmp/x/repo'], ['win32', 'C:
   })
 }
 
-test('the Date format and Clock settings reach the date column', { timeoutMs: 20_000, options: { dates: 'day-month', clock: '12h' } }, async ($, on) => {
+test('the Date format and Clock settings reach the date column', { timeoutMs: 20_000, options: { dates: 'day-month', clock: '12h', column: 'date' } }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['README.md', 'file']] }, status: '', numstat: '' }, [])
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })

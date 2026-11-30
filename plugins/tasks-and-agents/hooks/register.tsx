@@ -1415,7 +1415,9 @@ ${fillW > 0 ? `<rect width="${fillW}" height="${H}" fill="url(#${S}g)"/>` : ''}
 // kept for it beyond the band's own; `tick` moves the terminal shimmer (0 holds it still).
 type BarEls = Pick<Elements['terminal'], 'Box' | 'Text'> & { Svg: Elements['desktop']['Svg'] | null }
 
-function barRow(els: BarEls, p: BandPlan, cols: number, tick: number, extra: unknown, reserve: number, where: string) {
+// `extra` is the eye button: drawn before the bar when `lead` (the band above the prompt, where
+// Ramzi wants the hide eye on the left), after it otherwise; `extraPx` is its width on the desktop.
+function barRow(els: BarEls, p: BandPlan, cols: number, tick: number, extra: unknown, reserve: number, where: string, lead = false, extraPx = 56) {
   const { Box, Text, Svg } = els
   const n = p.steps.length
   const done = doneCount(p.steps)
@@ -1426,12 +1428,14 @@ function barRow(els: BarEls, p: BandPlan, cols: number, tick: number, extra: unk
   const line = now ? `Now: ${now.text}` : done === n ? 'All steps done' : nextUp ? `Next: ${nextUp.text}` : ''
   const w = cols || BAR_FALLBACK
   if (Svg) {
-    // About 8 CSS pixels a column; the rest is the dismiss button and its gap.
-    const px = Math.max(180, Math.min(1600, (cols || 100) * 8 - 56 - reserve * 8))
+    // The desktop draws about 8.6 CSS pixels a column (as the card bars measure it); the picture
+    // fills the row but for the eye and a column's gap, so its % lands at the row's right edge.
+    const px = Math.max(180, Math.min(2400, Math.floor((cols || 100) * 8.6) - extraPx - 12))
     const row = (
       <Box key="plan-row" flexDirection="row" alignItems="center" gap={1}>
+        {lead ? (extra as never) : null}
         <Svg key="plan-svg" source={bandSvg(p, px, where)} alt={`${p.title}: ${label}, ${pct}`} width={px} height={BAND_H} />
-        {extra as never}
+        {lead ? null : (extra as never)}
       </Box>
     )
     return { row, w, line }
@@ -2114,7 +2118,7 @@ export const register: Register = on => {
       )
     if (!Svg) terminalBand = true
     const tick = Svg ? 0 : (await $.state.get(SHIM)).value ?? 0
-    const { row, w, line } = barRow({ Box, Text, Svg }, p, cols, tick, dismiss, 0, 'band')
+    const { row, w, line } = barRow({ Box, Text, Svg }, p, cols, tick, dismiss, 0, 'band', true, eyeChipW(false))
     return (
       <Box flexDirection="column">
         {rest as never}

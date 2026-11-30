@@ -367,7 +367,16 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (power.off || ui.nativeScroll) return next(e)
+    if (power.off) return next(e)
+    // Ramzi's patch: the desktop tree's window is the plugin's (layout.ts), so the pane itself never
+    // moves and the search bar above it stays put; a tick moves the window by the rows it asks for.
+    if (ui.deskWindow) {
+      const t = await get($)
+      const to = Math.max(0, Math.min(ui.view.max, (t.scroll ?? ui.view.from) + e.by))
+      if (to !== t.scroll) await patch($, () => ({ scroll: to }))
+      return {}
+    }
+    if (ui.nativeScroll) return next(e)
     const t = await get($)
     if (t.preview) {
       await scrollPreview($, Math.sign(e.by) * Math.max(3, Math.abs(e.by)))
@@ -472,6 +481,27 @@ export const register: Register = (on, options) => {
       return {}
     }
     return (await bandMessage($, e.element, e.data)) ? {} : next(e)
+  })
+
+  // Ramzi's patch: fit.tsx's two probes, the desktop window's height and its rows' height, in cells. A
+  // row's height is taken from the most rows measured yet, so a cell's rounding cannot flip the window
+  // between two sizes, unless it moved by a tenth, which is a new font size.
+  on('ui.message', { requestId: PANE, element: /^fit(-rows)?$/ }, async ($, e, next) => {
+    if (power.off) return next(e)
+    const rows = has(e.data, 'rows') && typeof e.data.rows === 'number' ? e.data.rows : 0
+    const count = has(e.data, 'count') && typeof e.data.count === 'number' ? e.data.count : 0
+    const fit = ui.fit
+    if (e.element === 'fit' && rows > 0 && rows !== fit.room) {
+      fit.room = rows
+      void $.ui.invalidate('ui.render')
+    } else if (e.element === 'fit-rows' && rows > 0 && count > 0) {
+      const cells = rows / count
+      if ((count >= fit.count && cells !== fit.rowCells) || Math.abs(cells - fit.rowCells) > fit.rowCells / 10) {
+        ui.fit = { ...fit, rowCells: cells, count }
+        void $.ui.invalidate('ui.render')
+      }
+    }
+    return {}
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {

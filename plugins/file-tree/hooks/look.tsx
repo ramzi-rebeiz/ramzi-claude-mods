@@ -90,6 +90,8 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const selBg = selectionOn(theme.selection, theme.bg, light)
   const rowColors = { activeBg: selBg, hoverBg: settings.palette.hover ?? (theme.selection.startsWith('#') ? faint(theme.selection) : ''), tones: light ? LIGHT_SHIMMER : SHIMMER }
   ui.nativeScroll = e.surface === 'desktop'
+  // The preview returns before layout.ts sets it again, and its pane scrolls natively.
+  ui.deskWindow = false
   const accentInk = ink(theme.accent, DESK.accent)
   const accentText = desk ? 'suggestion' : accentInk
   const mutedInk = ink(theme.muted, DESK.muted)

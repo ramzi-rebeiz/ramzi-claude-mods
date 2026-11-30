@@ -86,10 +86,15 @@ function rig(on: On, files: Record<string, string>) {
   return { agents, statuses, opened, closed, ran, clock, toasts, prompts, up }
 }
 
+/** The band's bar picture: the eye button now draws before it, so it is found by its alt ("…: Tasks n/m, pct"). */
+async function planSvg(v: { findAll: (q: object) => Promise<unknown[]> }): Promise<{ props: { alt?: string; source?: string } } | undefined> {
+  return ((await v.findAll({ type: 'Svg' })) as { props: { alt?: string; source?: string } }[]).find(s => /Tasks \d+\/\d+/.test(String(s.props.alt)))
+}
+
 /** What the band says: the drawing's alt text on desktop, every text in the terminal. */
 async function bandSays(v: { find: (q: object) => Promise<unknown>; findAll: (q: object) => Promise<unknown[]> }, surface: 'desktop' | 'terminal') {
   if (surface === 'desktop') {
-    const svg = (await v.find({ type: 'Svg' })) as { props: { alt?: string } } | undefined
+    const svg = await planSvg(v)
     return svg ? String(svg.props.alt) : ''
   }
   return ((await v.findAll({ type: 'Text' })) as { text: string }[]).map(t => t.text).join(' ')
@@ -681,7 +686,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(says, 'percent').toContain('50%')
     expect(await v.find({ type: 'Text', text: /^Now: Build the slides$/ }), 'current step under the bar').toBeDefined()
     if (surface === 'desktop') {
-      const svg = String((await v.find({ type: 'Svg' }))!.props.source)
+      const svg = String((await planSvg(v))!.props.source)
       expect(svg, 'purple gradient').toContain('#6d28d9')
       // Ramzi's patch: the band draws sparkle squares and their twinkle, like a card bar. Names are scoped per drawing.
       expect(svg, 'sparkles twinkle above the chat').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
@@ -963,7 +968,7 @@ test('two drawings never share an SVG id, and every url(#…) points into its ow
   const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps(60) })
   const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props(60) })
   const sources = [
-    String((await band.find({ type: 'Svg' }))!.props.source),
+    String((await planSvg(band))!.props.source),
     ...(await pane.findAll({ type: 'Svg' })).map(s => String(s.props.source)).filter(src => src.includes('<defs>')),
   ]
   expect(sources.length, 'the band, the pane bar and two card bars').toBe(4)
@@ -1001,6 +1006,25 @@ test('in the desktop app, where the engine describes its task-list tool, nothing
 })
 
 // Ramzi's patch: the band above the chat animates as the pane's bar does: sweep, sparkles and the step glow.
+// Ramzi's patch: the hide eye leads the band's bar row, and the bar fills the rest of the row so its %
+// sits at the right edge (about 8.6 px a column, less the 26 px eye and a gap).
+test('the band draws its hide eye first and stretches the bar to the right edge', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items: [{ content: 'Draft', status: 'completed' }, { content: 'Ship', status: 'pending' }] })
+  await clock.settle()
+  const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps(100) })
+  const svgs = (await band.findAll({ type: 'Svg' })).map(s => ({ alt: String(s.props.alt), width: Number(s.props.width) }))
+  const eye = svgs.findIndex(s => s.alt === 'hide this bar from the chat')
+  const bar = svgs.findIndex(s => /Tasks \d+\/\d+/.test(s.alt))
+  expect(eye, 'the eye is drawn').toBeGreaterThanOrEqual(0)
+  expect(eye < bar, 'the eye comes before the bar').toBe(true)
+  expect(svgs[bar]!.width, 'the bar fills the row').toBe(Math.floor(100 * 8.6) - 26 - 12)
+})
+
 test('the bar above the chat sweeps, sparkles and glows, as the pane bar does', { timeoutMs: 30000 }, async ($, on) => {
   const files: Record<string, string> = {}
   const { clock } = rig(on, files)
@@ -1010,7 +1034,7 @@ test('the bar above the chat sweeps, sparkles and glows, as the pane bar does', 
   await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items: [{ content: 'Draft', status: 'completed' }, { content: 'Review', status: 'in_progress' }, { content: 'Ship', status: 'pending' }] })
   await clock.settle()
   const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps() })
-  const bandSrc = String((await band.findAll({ type: 'Svg' }))[0]?.props.source ?? '')
+  const bandSrc = String((await planSvg(band))?.props.source ?? '')
   expect(bandSrc, 'band drawn').toMatch(/<svg/)
   const bandLive = bandSrc.replace(/@media[^}]*\}\}/g, '')
   expect(bandLive, 'band draws the sweep').toMatch(/-sh\{animation:/)
@@ -1078,7 +1102,7 @@ test('the band SVG, the pane bar and a card bar all hold sparkle rects', { timeo
   await clock.settle()
   const sparkle = /<rect class="hd[0-9a-z]+-s[0-3]"[^>]*width="1\.6"/
   const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps(80) })
-  const bandSrc = String((await band.find({ type: 'Svg' }))!.props.source)
+  const bandSrc = String((await planSvg(band))!.props.source)
   expect(bandSrc, 'sparkle squares above the chat').toMatch(sparkle)
   expect(bandSrc, 'the twinkle keyframes').toMatch(/@keyframes hd[0-9a-z]+-tw\{/)
   expect(bandSrc, 'the step glow animates').toMatch(/\.hd[0-9a-z]+-lv\{animation:/)

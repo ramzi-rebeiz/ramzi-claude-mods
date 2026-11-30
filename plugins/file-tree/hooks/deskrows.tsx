@@ -7,6 +7,7 @@ import { nodeIcon, ink, DESK, DESK_GIT, barSvg, ROW_PX, rowSvg, STEP_PX, GAP_PX,
 import { clean, weigh, shortPath } from './util'
 import type { RowsProps } from './rows'
 import type { HitProps } from './hit'
+import type { FitProps } from './fit'
 import { zjump, grep, ui, settings } from './state'
 import { type GrepHit, grepId } from './grep'
 import { dirname } from './tree'
@@ -86,7 +87,8 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
       nodes += n
       return true
     }
-    const focusAt = Math.min(drawn.length - 1, Math.max(0, at - from - deskFrom))
+    // The window's rows fill from its top edge; a long tree drawn whole grows around the cursor.
+    const focusAt = ui.deskWindow ? 0 : Math.min(drawn.length - 1, Math.max(0, at - from - deskFrom))
     let lo = focusAt
     let hi = focusAt - 1
     let down = true
@@ -192,10 +194,23 @@ export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
     const menu = menuRow(p.n.id, p.r.depth)
     if (menu) out.push(menu)
   }
-  if (deskStart > 0) out.unshift(<Text key="above" {...mutedText}>{`  … ${deskStart} rows above, collapse folders or use search`}</Text>)
+  const window = ui.deskWindow
+  if (deskStart > 0 && !window) out.unshift(<Text key="above" {...mutedText}>{`  … ${deskStart} rows above, collapse folders or use search`}</Text>)
   const rootMenu = menuRow(ROOT_PRESS, -1)
   if (rootMenu) out.unshift(rootMenu)
   const below = shown.length - deskStart - deskParts.length
-  if (below > 0) out.push(<Text key="more" {...mutedText}>{`  … ${below} more rows, collapse folders or use search`}</Text>)
-  return <Box key="tree" flexDirection="column">{out}</Box>
+  if (below > 0 && !window) out.push(<Text key="more" {...mutedText}>{`  … ${below} more rows, collapse folders or use search`}</Text>)
+  if (!window) return <Box key="tree" flexDirection="column">{out}</Box>
+  // Ramzi's patch: in the desktop window a probe under the rows tells the hooks how tall a row is in
+  // cells (each row and menu line is one 24 px row); first, so the rows and their hit layers paint over it.
+  return (
+    <Box key="tree" position="relative" flexDirection="column" flexShrink={0}>
+      {rows.length ? (
+        <Box key="fit-rows-box" position="absolute" top={0} left={0} right={0} bottom={0}>
+          <Client key="fit-rows" module="./fit.tsx" props={{ count: out.length } satisfies FitProps} width="100%" height="100%" />
+        </Box>
+      ) : null}
+      {out}
+    </Box>
+  )
 }
