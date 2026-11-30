@@ -146,8 +146,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await spawn('Read the research notes', 'Explore', 'haiku', 1)
     await spawn('Find invoice threads', 'general-purpose', 'opus', 2)
     await clock.settle()
-    // Ramzi's patch: the pane no longer opens by itself when helpers start.
-    expect(opened, 'pane stays closed until asked').not.toContain('tasks-agents')
+    // Ramzi's patch: the pane opens once, at the session's start; helpers starting open nothing more.
+    expect(opened.filter(id => id === 'tasks-agents').length, 'opened at the start, not again by the helpers').toBe(1)
 
     await callTool({ tool: 'Read', tool_use_id: 'c1', file_path: '/Users/test/vault/research.md', agentId: 'agent-a1' } as never)
     await callTool({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'c2', query: 'invoice', agentId: 'agent-a2' } as never)
@@ -628,15 +628,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
   })
 
-  test(`nothing opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  // Ramzi's patch: the pane opens at a session's start, as every mod's pane does; nothing else opens it
+  // by itself, and a request left from before the start opens nothing more.
+  test(`it opens at the start and nothing else opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     // A hidden flag from before, which nothing reads any more, and a request left from before the start.
     const files: Record<string, string> = { '*/.claude/mods/switches.json': JSON.stringify({ 'tasks-and-agents:hidden': true }), [ask('open')]: '' }
     const { opened, closed, clock, up } = rig(on, files)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
     await clock.advance(3_100)
-    expect(opened, 'a request from before the start opens nothing').not.toContain('tasks-agents')
+    expect(opened.filter(id => id === 'tasks-agents').length, 'opened at the start; a request from before it opens nothing more').toBe(1)
     expect(ask('open') in files, 'and is dropped').toBe(false)
+    files[ask('close')] = ''
+    await clock.advance(3_100)
+    expect(shown(files), 'a close request closes it').toBe(false)
 
     files[ask('open')] = ''
     await clock.advance(3_100)
@@ -659,7 +664,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     up.delete('tasks-agents')
     await clock.advance(3_100)
     expect(shown(files), 'the ✕ drops the marker').toBe(false)
-    expect(opened.filter(id => id === 'tasks-agents').length, 'and nothing reopens it').toBe(2)
+    expect(opened.filter(id => id === 'tasks-agents').length, 'and nothing reopens it').toBe(3)
   })
 
   test(`the plan tool writes the plan file and draws "2 of 4" (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

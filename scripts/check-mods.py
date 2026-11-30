@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check every mod in this marketplace against the contract in CLAUDE.md (Mods-1 to Mods-4).
+"""Check every mod in this marketplace against the contract in CLAUDE.md (Mods-1 to Mods-4, and Mods-8's shared files).
 
     python3 scripts/check-mods.py              before a push (the .githooks/pre-push hook runs it)
     python3 scripts/check-mods.py --installed  after a release, also checks the copies agree (Mods-5)
@@ -72,6 +72,14 @@ for entry in market['plugins']:
     # Mods-6: it has tests.
     if not list(plugin.glob('hooks/*.test.*')) and not list(plugin.glob('tests/*.test.*')):
         fail(f'{name}: no tests')
+
+# Mods-8: a file copied into several mods (each mod installs on its own, so none can import another's)
+# stays byte-identical in every mod that has it. File Tree's hit.tsx is its own, a row's click layer.
+SHARED = {'hooks/platform.ts': (), 'hooks/connectors.ts': (), 'hooks/hit.tsx': ('file-tree',)}
+for rel, own in SHARED.items():
+    copies = {p.parent.parent.name: p.read_bytes() for p in sorted((ROOT / 'plugins').glob(f'*/{rel}')) if p.parent.parent.name not in own}
+    if len(set(copies.values())) > 1:
+        fail(f'{rel} differs between {", ".join(copies)}: change one copy, then copy it to the others')
 
 if '--installed' in sys.argv:
     # Mods-5: this clone, GitHub, Claude Code's marketplace clone and the installed versions agree.

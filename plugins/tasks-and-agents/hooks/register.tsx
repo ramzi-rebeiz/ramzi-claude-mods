@@ -620,8 +620,8 @@ async function addHelper($: EngineInterface, id: string, description: string, ty
   })
   seats += 1
   await publish($)
-  // Ramzi's patch: the pane no longer opens by itself when helpers start; the person opens it
-  // from /mods or /tasks-agents, since only the switchboard opens on its own.
+  // Ramzi's patch: a helper starting opens nothing; the pane opens at a session's start, or from /mods
+  // or /tasks-agents.
 }
 
 /** A loop whose spawn this mod missed (a reload, a race): take it from $.agent.list(). */
@@ -1551,6 +1551,8 @@ export const register: Register = on => {
     await readSwitch($)
     // Ramzi's patch: no request from before a reload is answered, and the marker follows the pane.
     await startPane($, NAME, PANE, sessionId).catch(err => log($, `pane start: ${String(err)}`))
+    // Ramzi's patch: every mod's pane opens at a session's start; switched off, this one stays shut.
+    if (!off) void openPane($).catch(err => log($, `open at start: ${String(err)}`))
     await loadPlan($)
     switcher ??= $.clock.every(SWITCH_MS, () => {
       void switchPoll($).catch(err => log($, `switch: ${String(err)}`))

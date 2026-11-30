@@ -12,10 +12,10 @@ checks before each push; `CLAUDE.md` also holds Ramzi's standing style preferenc
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
-| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.19.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.4) |
-| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.3) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.5) |
+| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.20.0) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.16.0) |
+| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.7.0) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.7.0) |
 
 ## Renamed ids
 
@@ -83,6 +83,14 @@ machine that installed the old ids must uninstall them and install the new ones.
     the root as the next message's reference. In a narrow pane the header keeps its buttons: the
     name is cut at its start and what does not fit folds behind ⋯, whose list presses them.
     Tooltips wrap within the pane instead of running past its left edge.
+    0.20.0 (2026-11-29): the desktop tree scrolls again: the pane is one row past the body, since
+    the app sends no wheel to a pane with nothing to scroll, and the window guesses short until
+    `fit.tsx` measures. `hooks/entry.ts` decides an entry's state, icon and colour for tree rows
+    and chips alike, so a repo's chip shows the GitHub logo. The strip's controls redraw grey under
+    the pointer (and a chip's icon as an ✕), with no tooltip and no laid-over copy, which drew
+    offset in the band. The folder name above the tree takes a selected row's tint (`rowTint`).
+    The header fits its buttons in pixels, so they fold behind ⋯ only when truly out of room. It
+    opens at a session's start (Ramzi's settings no longer turn `start` off).
   - Its id is `file-tree` (upstream's is `filetree`), in its manifest, `$.state` keys, pane id
     and option keys; the command stays `/filetree`.
   - It runs on Windows and Linux only, as Ben AI's mods do (below): the third system's
@@ -108,6 +116,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     0.6.4 (2026-11-29): File Tree's tip names its shorter prompt note (about 20-40 tokens).
     0.6.5 (2026-11-29): the eyes and switches grey under the pointer inside their rounded shape; a
     Box's hover background had square corners that stuck out past it.
+    0.7.0 (2026-11-29): the eyes and switches redraw grey under the pointer (`hit.tsx` reports it,
+    the same file as Tasks and Agents'); the eye is the same 26×20 picture as every other mod's.
   - `mods` 0.5.10 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
@@ -136,6 +146,9 @@ machine that installed the old ids must uninstall them and install the new ones.
     0.6.2: no Hide button; the tab's ✕ closes the pane.
     0.6.3 (2026-11-29): Context files draws every file and the pane's own scroll moves through
     them; the 10-row window and its Up and Down buttons are gone.
+    0.7.0 (2026-11-29): Context files scroll in their own 15-row window, with a thin scroll bar at
+    its right; a hover Client (`over.tsx`) tells the pane's `ui.scroll` the wheel is over it. The
+    auto-loaded files come first. The pane opens at a session's start.
   - `tasks-and-agents` 0.8.0 (Ben AI's `helper-desk`, command `/tasks-agents`, his `/helpers`)
     is shown as Tasks and Agents, its tab Tasks. It follows the Claude
     desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by
@@ -201,6 +214,9 @@ machine that installed the old ids must uninstall them and install the new ones.
     Box's hover background had square corners that stuck out past it.
     0.15.4 (2026-11-29): the bar above the chat leads with its hide eye and stretches to the row's
     right edge, its % at the far right (sized at 8.6 px a column, as the card bars are).
+    0.16.0 (2026-11-29): the pane opens at a session's start. The eyes redraw grey under the pointer
+    (`hit.tsx` reports it), with no laid-over copy, which drew as an oval above the band's eye. The
+    band's % keeps 12 px off the right edge.
 
 ## Install
 

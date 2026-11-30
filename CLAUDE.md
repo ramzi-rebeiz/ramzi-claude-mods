@@ -17,9 +17,10 @@ seconds. Off, every hook passes through untouched, timers stop, nothing is added
 reads (tools it registers go behind ToolSearch through a `tool.describe` hook), and its pane
 closes. Never rely on `claude plugin disable`, which applies only from the next chat.
 
-**Mods-2. Switch on opens the pane.** The Mods pane leaves the same open request its eye
-leaves when it switches a pane mod on; the mod serves it on its next poll. Nothing else opens a
-pane by itself, except the Mods pane at a session's start.
+**Mods-2. Open every mod's pane at a session's start, and again when it is switched on.** At the
+start each pane mod opens its own pane unless it is switched off (Mods-1). Switched on later, the
+Mods pane leaves the same open request its eye leaves, and the mod serves it on its next poll.
+Nothing else opens a pane by itself: no subagent, tool call or selection.
 
 **Mods-3. Audit a mod's token cost before it ships.** Every mod but `mods` has an entry in the
 `AI` table of `plugins/mods/hooks/register.tsx`: whether it makes Claude spend tokens (the crab
@@ -48,6 +49,17 @@ the report which behaviour was not checked in the app.
 
 **Mods-7. Build every control, layout and picture as [style-guide.md](style-guide.md) says, and add
 a pattern there once Ramzi settles on it.** It holds his preferences and the patterns that meet
-them: buttons drawn as rounded outlines, hover grey inside the outline, tooltips that wrap within
-the pane, controls that fold behind ⋯ instead of vanishing, one code path per action. Read it
-before drawing anything, so a new mod looks and behaves like the others.
+them: buttons drawn as rounded outlines, hover grey by redraw inside the outline, tooltips that
+wrap within the pane, controls that fold behind ⋯ instead of vanishing. Read it before drawing
+anything, so a new mod looks and behaves like the others.
+
+## One logic per feature
+
+**Mods-8. Give every feature that must behave the same in two places one code path, and hunt for
+the copies whenever you touch one.** Two controls that do one thing call one function (File Tree's
+folder name and its rows both run `clickEntry`); two places that draw one thing ask one function
+how (a tree row and a chip both take their icon from `entry.ts`). Before finishing a change, grep
+for the decision it changed (an icon choice, a colour, what counts as selected, an SVG, a constant)
+and fold any other copy into the one you changed. A file that several mods need lives as a copy in
+each, since no mod can import another's, and stays byte-identical: change one copy, copy it to the
+others, and `scripts/check-mods.py` fails the push when they differ (its `SHARED` list names them).

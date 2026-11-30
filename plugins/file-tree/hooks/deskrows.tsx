@@ -26,7 +26,7 @@ const DESK_SHIMMER_MAX = 4
 const DESK_ROW_CHARS = 40
 
 export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
-  const { e, t, Box, Text, Client, Svg, desk, theme, tones, rowColors, accentInk, accentText, mutedInk, deskCur, deskCursor, deskHover, tint, at, from, grepping, drawn, deskFrom, rowParts, tailCols, grepNote } = c
+  const { e, t, Box, Text, Client, Svg, desk, theme, tones, rowColors, accentInk, accentText, mutedInk, rowTint, tint, at, from, grepping, drawn, deskFrom, rowParts, tailCols, grepNote } = c
   const editInk = (k: Edit) => (k === 'D' ? ink(theme.urgent, DESK.urgent) : ink(settings.palette.git[k], DESK_GIT[k] ?? DESK.accent))
   const deskRow = (p: ReturnType<typeof rowParts>, deskShimmer: boolean) => {
     const r = p.r
@@ -50,7 +50,7 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
     ) : null
     const tight = p.isLink || Boolean(mark)
     return (
-      <Box key={`row:${n.id}`} position="relative" flexDirection="row" alignItems="center" backgroundColor={n.id === t.cursor && !p.isPicked ? deskCursor : p.isPicked ? deskCur : undefined} hover={{ backgroundColor: n.id === t.cursor && !p.isPicked ? deskCursor : p.isPicked ? deskCur : deskHover }}>
+      <Box key={`row:${n.id}`} position="relative" flexDirection="row" alignItems="center" {...rowTint(n.id === t.cursor, p.isPicked)}>
         {n.id === t.cursor && (e.props.isFocused || !p.isPicked) && Svg ? <Box key={`bar:${n.id}`} position="absolute" top={0} left={0} bottom={0}><Svg key={`bar-svg:${n.id}`} source={barSvg(accentInk)} alt="cursor" width={2} height={ROW_PX} /></Box> : null}
         {Svg ? <Svg key={`icon:${n.id}`} source={rowSvg(r.depth, n.kind === 'dir' ? (r.open ? 'open' : 'closed') : null, icon, iconInk)} alt={`${p.isGuard ? 'guarded ' : ''}${n.kind === 'dir' ? 'folder' : n.kind === 'link' ? 'link' : 'file'} ${n.name}`} width={r.depth * STEP_PX + STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : null}
         <Box flexGrow={tight ? 0 : 1} flexShrink={1} overflow="hidden">{name}</Box>

@@ -60,7 +60,7 @@ declare module 'claude-code' {
       off: boolean
       /** Sections the person closed with the header arrow: connectors, files, skills. Ramzi's patch: no To-do any more. */
       folded: string[]
-      /** First context file row shown in the 10-row window. */
+      /** First context file row shown in the 15-row window. */
       fileTop: number
     }
   }

@@ -12,6 +12,14 @@ import { clickEntry } from './messages'
 import { inside } from './tree'
 
 const NAME_MIN = 12
+// Ramzi's patch: on the desktop the fit is worked in pixels, since whole columns overstated both the
+// 24 px icons and the proportional name and folded buttons away while there was room. The name keeps
+// at most NAME_MIN_PX before it is cut; COL_PX is the desktop's width of a column.
+const COL_PX = 8.6
+const NAME_MIN_PX = 70
+const NAME_CHAR_PX = 7
+const ICON_PX = 24
+const GAP_PX_HEAD = 8
 // Header buttons folded behind ⋯ first when the pane is narrow, least needed first.
 const DROP_ORDER = ['autocollapse', 'size', 'collapse', 'shimmer', 'refresh', 'split', 'hidden', 'cwd', 'up', 'unselect', 'outside', 'edits']
 
@@ -50,13 +58,18 @@ export function toolbarOf(c: Look & Layout) {
   const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
   // Ramzi's patch: the buttons never all vanish. The folder name keeps NAME_MIN columns (cut at its start
   // past that), and what does not fit goes, least needed first, behind a ⋯ button that lists it below.
-  const toolRoom = e.props.bodyColumns - Math.min(header.length, NAME_MIN) - 4
+  const nameIconPx = STEP_PX * 2 + GAP_PX
+  const toolRoom = desk
+    ? e.props.bodyColumns * COL_PX - nameIconPx - Math.min(header.length * NAME_CHAR_PX, NAME_MIN_PX) - GAP_PX_HEAD
+    : e.props.bodyColumns - Math.min(header.length, NAME_MIN) - 4
   type ToolButton = { id: string; label: string; dim: boolean; hint: string; icon: IconName; count?: number }
+  // In columns (the terminal, and a tooltip's room); the desktop's fit uses fitWidth, in pixels.
   const toolWidth = (list: ToolButton[], gap: number) => list.reduce((w, b) => w + (desk ? DESK_ICON_COLS + (b.count ? String(b.count).length + 1 : 0) : [...b.label].length), 0) + gap * Math.max(0, list.length - 1) + 1
+  const fitWidth = (list: ToolButton[]) => (desk ? list.reduce((w, b) => w + ICON_PX + (b.count ? (String(b.count).length + 1) * NAME_CHAR_PX : 0), 0) : toolWidth(list, 1))
   const more: ToolButton = { id: 'more', label: unicode ? '⋯' : '\u{ea7c}', dim: !ui.moreOpen, hint: ui.moreOpen ? 'hide the other buttons' : 'more buttons', icon: 'ellipsis' }
   let fitted: ToolButton[] = buttons
   for (const drop of DROP_ORDER) {
-    if (toolWidth(fitted.length < buttons.length ? [...fitted, more] : fitted, 1) <= toolRoom) break
+    if (fitWidth(fitted.length < buttons.length ? [...fitted, more] : fitted) <= toolRoom) break
     fitted = fitted.filter(b => b.id !== drop)
   }
   const overflow = buttons.filter(b => !fitted.includes(b))
@@ -98,14 +111,14 @@ export function moreList(c: Look & Toolbar) {
   )
 }
 
-export function headerBar($: EngineInterface, c: Look & Toolbar) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, header } = c
+export function headerBar($: EngineInterface, c: Look & Layout & Toolbar) {
+  const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, header, rowTint, inSet } = c
   return (
     desk && Svg ? (
       <Box key="head" flexDirection="row" alignItems="center">
         {/* Ramzi's patch: hovering the folder's name or icon shows its full path, from the filesystem's root. */}
         <Box key="head-name" flexDirection="row" alignItems="center" flexShrink={1} position="relative">
-        <Box flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" position="relative">
+        <Box flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" position="relative" {...rowTint(t.cursor === t.root, inSet.has(t.root))}>
           <Svg key="root-icon" source={rowSvg(0, null, t.top === t.root ? 'github' : 'folder-open', e.props.isFocused ? accentInk : mutedInk)} alt="root folder" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
           {e.props.isFocused ? <Text bold color={accentText} wrap="truncate-start">{header}</Text> : <Text {...mutedText} wrap="truncate-start">{header}</Text>}
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>

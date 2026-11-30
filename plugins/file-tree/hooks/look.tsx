@@ -140,6 +140,13 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const deskCur = e.props.isFocused ? deskSel : deskHover
   const deskCursor = settings.palette.theme.accent ? `${accentInk}1f` : DESK.cursor
   const jumpSel = settings.palette.jump ? `${settings.palette.jump}1f` : DESK.jumpSel
+  // Ramzi's patch: how a desktop entry is tinted, for a tree row and the folder name above the tree
+  // alike, so a click on either greys it the same way: the cursor's tint, the selection's grey once
+  // picked, and the hover grey under the pointer.
+  const rowTint = (isCursor: boolean, isPicked: boolean) => {
+    const on = isCursor && !isPicked ? deskCursor : isPicked ? deskCur : undefined
+    return { backgroundColor: on, hover: { backgroundColor: on ?? deskHover } }
+  }
   const button = (b: ButtonProps & { icon?: IconName; hint?: string; count?: number; room?: number }) => desk && Svg && b.icon ? (
     <Box key={`tool-${b.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
       <Svg key={`tool-icon-${b.id}${b.id === 'refresh' ? `-${ui.reloading ? 'spin' : ui.reloadSpin}` : ''}`} source={toolSvg(b.icon, glow(b.id === 'outside' ? ink(warnColor, DESK_GIT.M ?? DESK.accent) : b.dim && !(b.id === 'refresh' && ui.reloading) ? mutedInk : accentInk, b.id), b.id === 'refresh' && ui.reloading ? SPIN_MS : 0)} alt={`${WORDS[b.id] ?? b.id} button`} width={24} height={24} />
@@ -159,7 +166,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const room = e.props.bodyColumns - title - buttons.reduce((w, b) => w + (desk ? DESK_ICON_COLS : b.label.length + 1), 0) - 2
     return text.length <= room ? <Text color={tint} wrap="truncate-end">{`${text} `}</Text> : null
   }
-  return { e, unicode, elements, Box, Text, Button, Input, Client, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, glow, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, button, hint, tip }
+  return { e, unicode, elements, Box, Text, Button, Input, Client, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, glow, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, button, hint, tip }
 }
 
 export type Look = Awaited<ReturnType<typeof lookOf>>

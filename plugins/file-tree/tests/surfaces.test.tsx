@@ -766,6 +766,12 @@ test('desktop: k on the first row never moves onto the root, and a click on the 
   expect(await selected($), 'the root is the selection now').toContain(root)
   expect(await selected($), 'and the row is not').not.toContain(`${root}/a.ts`)
   expect(await noteIds($), 'the note names the root').toEqual([root])
+  // The folder name takes the tint a selected row takes (rowTint in look.tsx), so a click reads the same.
+  const head = search(await ui.drawn(), n => isKeyed(n, 'Box', 'head-name'))
+  const tinted = every(head, n => has(n, 'type') && n.type === 'Box' && typeof (propsOf(n) as { backgroundColor?: unknown }).backgroundColor === 'string')
+  expect(tinted.length, 'the name is tinted as a selected row').toBeGreaterThan(0)
+  const rowBg = (propsOf(search(await ui.drawn(), n => isKeyed(n, 'Box', `row:${root}/b.ts`))) as { hover?: { backgroundColor?: string } }).hover?.backgroundColor
+  expect((propsOf(tinted[0]) as { backgroundColor?: string }).backgroundColor, 'with the selection grey').not.toBe(rowBg)
   await ui.unmount()
 })
 
@@ -6726,6 +6732,8 @@ test('open with preview on desktop: the file is drawn by the pane itself, with n
   await ui.unmount()
 })
 
+// Ramzi's patch: the desktop fits its toolbar in pixels (a 24 px icon, about 7 px a name letter), so it
+// keeps more buttons than the column count did; 27 columns still folds auto-collapse but keeps shimmer.
 test('desktop: a narrow pane drops toolbar buttons in the same order as the terminal, and the Clawd shimmer button outlasts auto-collapse, size and fold', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, ICON_WORLD(root), [])
@@ -6737,7 +6745,7 @@ test('desktop: a narrow pane drops toolbar buttons in the same order as the term
   expect(shown).not.toContain('"key":"button-autocollapse"')
   expect(shown).toContain('"key":"button-up"')
   await ui.unmount()
-  const mid = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(37) })
+  const mid = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(27) })
   await clock.settle()
   const kept = JSON.stringify(await mid.drawn())
   expect(kept).not.toContain('"key":"button-autocollapse"')
