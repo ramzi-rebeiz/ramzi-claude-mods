@@ -29,8 +29,8 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   set, draw every control a click layer would take as a Button (its glyph or word, the pictures
   around it kept), pressed by its key through the same function the layer's message calls, and let
   its look under the pointer fall back to the Button's own. An eye or a switch drawn so names what
-  its press does ("Show pane", "Hide bar", "Turn off"), never a state ("Open", "◉", "On"), which there
-  read as a state, not as a control. One helper per mod decides: `clientOf`
+  its press does ("Show pane", "Hide bar", "Turn off"), never a state ("Open", "◉", "On"), which reads
+  as a label rather than a control. One helper per mod decides: `clientOf`
   in `platform.ts`, File Tree's `clicksOf` in `state.ts`. Keep a click layer spelled
   `<Client module="./x.tsx">`: the engine finds the surface modules by reading that off the source.
 - **Paint order is the order drawn** (there is no z-index; a later absolute Box paints over an
