@@ -1326,13 +1326,20 @@ test('a cloud session draws no Client, and the arrow, the pane eye and the band 
   expect((await pane.find({ key: 'steps-agent-a1' }))?.text, 'open').toBe('▾')
   expect(await pane.find({ key: 's-agent-a1-0' }), 'its steps show').toBeDefined()
 
-  // The band's eye hides the band; the pane's eye-and-chat Button brings it back.
-  expect(await band.find({ key: 'band-hide', type: 'Button' }), 'the band eye is a Button').toBeDefined()
+  // The band's eye hides the band; the pane's eye-and-chat Button brings it back. Ramzi's patch: each
+  // Button says what its press does (bandWord), never a state glyph.
+  expect((await band.find({ key: 'band-hide', type: 'Button' }))?.text, 'the band eye is a Hide bar Button').toBe('Hide bar')
+  expect((await pane.find({ key: 'band-toggle', type: 'Button' }))?.text, 'shown: the pane eye offers to hide it').toBe('Hide from chat')
   await band.press({ key: 'band-hide' })
   expect(await band.find({ key: 'plan-band' }), 'band hidden').toBeUndefined()
-  expect((await pane.find({ key: 'band-toggle', type: 'Button' }))?.text, 'the pane eye says hidden').toBe('◌ chat')
+  expect((await pane.find({ key: 'band-toggle', type: 'Button' }))?.text, 'hidden: the pane eye offers to show it').toBe('Show in chat')
   await pane.press({ key: 'band-toggle' })
   expect(await band.find({ key: 'plan-band' }), 'band back').toBeDefined()
+  expect((await pane.find({ key: 'band-toggle', type: 'Button' }))?.text, 'shown again').toBe('Hide from chat')
+  await pane.press({ key: 'band-toggle' })
+  expect(await band.find({ key: 'plan-band' }), 'the pane eye hides it too').toBeUndefined()
+  await pane.press({ key: 'band-toggle' })
+  expect(await band.find({ key: 'plan-band' }), 'and brings it back').toBeDefined()
 })
 
 // Ramzi's patch: switches.json is read through platform.ts's readSwitches, as every mod reads it; for

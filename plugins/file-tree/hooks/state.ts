@@ -216,6 +216,9 @@ type Ui = {
   nativeScroll: boolean
   // Ramzi's patch: the ⋯ list of the header buttons that do not fit is open.
   moreOpen: boolean
+  // Ramzi's patch: a cloud session's "Select several" is on: a plain press on a row adds or drops it, as
+  // ctrl+click does, since a cloud Button's press carries no modifier.
+  several: boolean
   hintRoot: string
   hintUntil: number
   reloading: number
@@ -237,6 +240,7 @@ export const ui: Ui = {
   view: { from: 0, max: 0 },
   nativeScroll: false,
   moreOpen: false,
+  several: false,
   hintRoot: '',
   hintUntil: 0,
   reloading: 0,

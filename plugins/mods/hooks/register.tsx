@@ -1,4 +1,4 @@
-import type { EngineInterface, Register, RenderElement } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 import { BUTTON_PX, COL_PX, EYE_OFF, EYE_ON, EYE_PX, eyeSvg, HOVER_FILL } from './drawn'
 import { appendLog, claudeDirOf, clientOf, expandHome, findPaths, homeOf, isWin, loadCloud, logPath, MODS_FRONT_MS, paneFile, readSwitches as readFile, removeIfThere, switchesText, writeEmpty, writeSwitches } from './platform'
 
@@ -35,6 +35,19 @@ const GOOD = '#16a34a'
 const SWITCH_PX = 36
 const DRAWN_EYE_COLS = Math.ceil(EYE_PX / COL_PX)
 const DRAWN_SWITCH_COLS = Math.ceil(SWITCH_PX / COL_PX)
+// Ramzi's patch: a cloud session's eye and switch are Buttons that say what a press does: a state word
+// there ("Open", "On") read as a state, where the desktop shows an icon (first cloud test, 2026-11-30).
+// `on`: the pane is open in this chat, the mod is shown, or it is switched on. The one wording for both.
+type Control = 'pane' | 'hide' | 'switch'
+function actionWord(control: Control, on: boolean): string {
+  if (control === 'pane') return on ? 'Hide pane' : 'Show pane'
+  if (control === 'hide') return on ? 'Hide' : 'Show'
+  return on ? 'Turn off' : 'Turn on'
+}
+// Each slot holds its longest word and the Button's `[ ` and ` ]`, so every row's Buttons line up.
+const wordCols = (controls: Control[]) => Math.max(...controls.flatMap(c => [actionWord(c, true), actionWord(c, false)]).map(w => w.length)) + 4
+const CLOUD_EYE_COLS = wordCols(['pane', 'hide'])
+const CLOUD_SWITCH_COLS = wordCols(['switch'])
 // The icon (2) and the gaps either side of the text (2), before the controls.
 const DRAWN_ICON_COLS = 2 + 2
 const INK = '#9ca3af'
@@ -584,8 +597,8 @@ export const register: Register = on => {
     // Client layer can take their click, and are Buttons in a cloud session, which has none.
     const drawn = e.surface === 'desktop' && !!Svg
     const layered = drawn && !!Client
-    const eyeCols = layered ? DRAWN_EYE_COLS : EYE_COLS
-    const switchCols = layered ? DRAWN_SWITCH_COLS : SWITCH_COLS
+    const eyeCols = layered ? DRAWN_EYE_COLS : drawn ? CLOUD_EYE_COLS : EYE_COLS
+    const switchCols = layered ? DRAWN_SWITCH_COLS : drawn ? CLOUD_SWITCH_COLS : SWITCH_COLS
     const noop = () => undefined
     const note = (await $.state.get(NOTE)).value ?? ''
     const json = await readSwitches($)
@@ -610,8 +623,8 @@ export const register: Register = on => {
     // holds the room and both looks lie in layers laid out as it is, so they never drift apart (a copy
     // laid over the in-flow picture drew as an oval above the band's eye). The keys carry the state, so
     // a flip draws the new pictures.
-    // Without a Client layer it is the Button the terminal draws, holding the same word.
-    const hitBox = (key: string, state: string, draw: (over: boolean) => string, alt: string, width: number, height: number, word: RenderElement) =>
+    // Without a Client layer (a cloud session) it is a Button saying what a press does (actionWord).
+    const hitBox = (key: string, state: string, draw: (over: boolean) => string, alt: string, width: number, height: number, word: string) =>
       Svg && Client ? (
         <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
           <Box {...LAYER} {...HERE} hover={AWAY}>
@@ -626,9 +639,7 @@ export const register: Register = on => {
           </Box>
         </Box>
       ) : (
-        <Button key={key} onPress={noop}>
-          {word}
-        </Button>
+        <Button key={key} label={word} onPress={noop} />
       )
 
     const versions = await installedVersions($).catch(() => ({}) as Record<string, string>)
@@ -640,7 +651,7 @@ export const register: Register = on => {
       const canHide = !panel && m.hide && m.via === 'file'
       const up = eyes.get(m.name) === true
       const controls = m.switchable || panel
-      // What the eye's and the switch's Buttons say, drawn or not.
+      // What the terminal's eye and switch Buttons say.
       const eyeWord = canHide ? hidden ? <Text dimColor>Hidden</Text> : <Text color={GOOD}>Shown</Text> : up ? <Text color={GOOD}>Open</Text> : <Text dimColor>Closed</Text>
       const switchWord = off ? <Text dimColor>Off</Text> : <Text color={GOOD}>On</Text>
       const width = controls ? left : cols - (drawn ? 3 : 0)
@@ -717,11 +728,11 @@ export const register: Register = on => {
             {controls ? (
               <Box flexDirection="row" alignItems="center" flexShrink={0} width={eyeCols + switchCols}>
                 <Box flexShrink={0} width={eyeCols} flexDirection="row" justifyContent="flex-end">
-                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, EYE_PX, BUTTON_PX, eyeWord) : null}
-                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, EYE_PX, BUTTON_PX, eyeWord) : null}
+                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, EYE_PX, BUTTON_PX, actionWord('hide', !hidden)) : null}
+                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, EYE_PX, BUTTON_PX, actionWord('pane', up)) : null}
                 </Box>
                 <Box flexShrink={0} width={switchCols} flexDirection="row" justifyContent="flex-end">
-                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, SWITCH_PX, BUTTON_PX, switchWord) : null}
+                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, SWITCH_PX, BUTTON_PX, actionWord('switch', !off)) : null}
                 </Box>
               </Box>
             ) : null}
