@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { claudeDirOf, findPaths, homeOf, isWin, mkdirs, paneFile, removeIfThere, writeEmpty } from './platform'
+import { claudeDirOf, findPaths, homeOf, isWin, mkdirs, MODS_FRONT_MS, paneFile, removeIfThere, writeEmpty } from './platform'
 
 // The Mods pane: one row per knowledge-work mod, with an On/Off switch that works
 // in every chat (switches.json). Mods that draw something also get Shown/Hidden,
@@ -75,6 +75,13 @@ const iconOf = (name: string) => ICON_OF[name] ?? 'box'
 const PANE_MODS = new Set(['tasks-and-agents', 'context-inventory', 'file-tree'])
 // A press shows its outcome at once and holds it while its request waits this long for the mod;
 // after that, or once the mod took the request, the marker says.
+// The pane's footer, one sentence a line.
+const FOOTER = [
+  'Off means off in every chat.',
+  "An eye opens or closes its mod's pane in this chat.",
+  'Changes apply within 3 seconds.',
+  'New mods appear here by themselves.',
+]
 const ASK_MS = 10_000
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
@@ -534,9 +541,15 @@ export const register: Register = on => {
       asked.clear()
       await $.command.register({ name: 'mods', description: 'Open the Mods pane: turn each mod on or off, or show or hide it, in every chat', immediate: true })
       lastRaw = await readRaw($)
-      // Ramzi's patch: the switchboard is the one pane that opens at a session's start; every other
-      // mod's pane opens from here (its eye) or its own command.
+      // Ramzi's patch: the Mods pane opens first at a session's start (the left-most tab); the others
+      // open PANE_START_DELAY_MS later; then it comes to the front, still open, so it is the one shown.
       void $.ui.open({ id: PANE, title: TITLE }).catch(err => log($, 'open at start', err))
+      $.clock.after(MODS_FRONT_MS, () => {
+        void (async () => {
+          if (!(await $.ui.panes().catch(() => [])).some(p => p.id === PANE)) return
+          await $.ui.open({ id: PANE, title: TITLE, focus: true })
+        })().catch(err => log($, 'front at start', err))
+      })
       $.clock.every(POLL_MS, () => {
         void poll($).catch(err => log($, 'poll', err))
       })
@@ -771,12 +784,12 @@ export const register: Register = on => {
               {note}
             </Text>
           ) : null}
-          <Text dimColor wrap="wrap">
-            Off means off in every chat. An eye opens or closes its mod's pane in this chat. Changes apply within 3 seconds.
-          </Text>
-          <Text dimColor wrap="wrap">
-            New mods appear here by themselves.
-          </Text>
+          {/* Ramzi's patch: one sentence a line. */}
+          {FOOTER.map(line => (
+            <Text key={`foot-${line}`} dimColor wrap="wrap">
+              {line}
+            </Text>
+          ))}
         </Box>
       </Box>
     )

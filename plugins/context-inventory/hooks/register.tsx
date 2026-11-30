@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import { claudeDirOf, endPane, findPaths, markPane, mkdirs, servePane, startPane } from './platform'
+import { claudeDirOf, endPane, findPaths, markPane, mkdirs, PANE_START_DELAY_MS, servePane, startPane } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, ConnectorRow, FileRow, Inventory, SkillRow } from '../types'
@@ -14,16 +14,10 @@ const PANE = 'context-inventory'
 const TITLE = 'Context'
 const MAX_ROWS = 40
 const MAX_CALLS = 60
-// Ramzi's patch: Context files is a window this many rows tall, moved by the wheel over it.
-const FILE_ROWS = 15
-// The desktop draws a row 24 CSS px tall; the scroll bar's picture is sized from it.
-const ROW_PX = 24
-// The scroll bar's track in the picture's px, which the bar's presses are measured against too.
-const TRACK_PX = FILE_ROWS * ROW_PX
-// A wheel tick moves the files window this many rows, as the app's own scroll does (File Tree's too).
-const ROWS_A_TICK = 3
-// The element the pane is held by: the first section's top lands on the row under the spare one.
-const HOLD_KEY = 'connectors'
+// Ramzi's patch: Context files show in a window this many rows tall (10 in 0.6.2); Up and Down
+// move it.
+const FILE_WINDOW = 15
+const FILE_STEP = 5
 // Ramzi's patch: the To-do section moved to tasks-and-agents' Tasks pane, so it is gone from here.
 const SECTIONS = ['connectors', 'files', 'skills'] as const
 const OFF_LINE = 'Turned off. Open /mods to turn it on.'
@@ -76,13 +70,6 @@ let seq = 0
 // Ramzi's patch: the pane opens at a session's start while the mod is on (Ben AI's opened it the
 // first time the chat used something), and from /mods or /context-inventory.
 let off = false
-// Whether the pointer is over the Context files window, as over.tsx reports it.
-let overFiles = false
-// The scroll bar press under way, by the number over.tsx gave it, and where on the thumb it holds
-// (a fraction of the track); null between presses.
-let drag: { n: number; grab: number } | null = null
-// When the pane was last asked onto its held offset: a burst of renders asks once.
-let heldAt = 0
 // Ramzi's patch: Ben AI's "context-inventory:hidden" (in every chat) is gone; the pane opens and
 // closes per chat, and the switchboard's eye follows its marker (markPane in platform.ts).
 let switchTimer: unknown
@@ -439,71 +426,7 @@ const newest = <T extends { seq: number }>(rows: T[]) => [...rows].sort((a, b) =
 const fileOrder = (rows: FileRow[]) => [...rows.filter(f => f.auto).sort((a, b) => a.seq - b.seq), ...newest(rows.filter(f => !f.auto))]
 
 /** The Context files window's last top row; 0 when every file fits. */
-const fileMax = (count: number) => Math.max(0, count - FILE_ROWS)
-
-/** Where the scroll bar's thumb sits along a track `span` long, and how long it is. */
-function thumbOf(span: number, least: number, total: number, top: number) {
-  const size = Math.min(span, Math.max(least, Math.round((span * FILE_ROWS) / total)))
-  const max = fileMax(total)
-  return { start: max ? Math.round(((span - size) * top) / max) : 0, size }
-}
-
-/** The window's top row that puts the thumb's top at `start`, a fraction of the track. */
-function topAt(start: number, total: number) {
-  const free = 1 - thumbOf(TRACK_PX, ROW_PX, total, 0).size / TRACK_PX
-  const max = fileMax(total)
-  return free > 0 ? Math.round(Math.max(0, Math.min(1, start / free)) * max) : 0
-}
-
-/**
- * A scroll bar press, as over.tsx reports it: `from` where it went down and `at` where the pointer is,
- * each a fraction of the track. Down on the thumb, the thumb holds that spot; down on the track, the
- * thumb jumps to centre there. Either way it then follows the pointer until the button comes up.
- */
-function barTop(press: { n: number; from: number; at: number; done?: boolean }, total: number, top: number): number {
-  if (drag?.n !== press.n) {
-    const { start, size } = thumbOf(TRACK_PX, ROW_PX, total, top)
-    const [s, z] = [start / TRACK_PX, size / TRACK_PX]
-    drag = { n: press.n, grab: press.from >= s && press.from <= s + z ? press.from - s : z / 2 }
-  }
-  const to = topAt(press.at - drag.grab, total)
-  if (press.done) drag = null
-  return to
-}
-
-/** The rows a wheel tick moves the files window: three a tick, at least one, signed. */
-const ticks = (by: number) => (by === 0 ? 0 : Math.sign(by) * Math.max(1, Math.round(Math.abs(by) * ROWS_A_TICK)))
-
-/**
- * Where a move the hook passes on may take the pane while the files window shows: never onto the spare
- * row above the top or the one past the end, so the pane can always move both ways and the app, which
- * sends the wheel to ui.scroll only then, always sends it.
- */
-function heldOffset(e: { offset: number; contentRows: number; bodyRows: number }) {
-  const end = e.contentRows - e.bodyRows
-  return end < 2 ? e.offset : Math.max(1, Math.min(end - 1, e.offset))
-}
-
-/** Brings a pane showing its spare top row (a new pane starts at 0) down onto the row under it. */
-function holdPane($: EngineInterface) {
-  if (Date.now() - heldAt < 300) return
-  heldAt = Date.now()
-  $.clock.after(0, () => {
-    void $.ui.scroll({ to: { key: HOLD_KEY }, in: PANE, block: 'start' }).catch(() => undefined)
-  })
-}
-
-/** The desktop's scroll bar: a thin rounded grey thumb on a fainter track, as tall as the window. */
-function barSvg(total: number, top: number): string {
-  const h = TRACK_PX
-  const { start, size } = thumbOf(h, ROW_PX, total, top)
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 6 ${h}" width="6" height="${h}">` +
-    `<rect x="1" y="0" width="4" height="${h}" rx="2" fill="#8080801f"/>` +
-    `<rect x="0.5" y="${start + 1}" width="5" height="${size - 2}" rx="2.5" fill="#80808099"/>` +
-    '</svg>'
-  )
-}
+const fileMax = (count: number) => Math.max(0, count - FILE_WINDOW)
 
 /** A logo tile with its call count in a corner badge. */
 function badgeSvg(key: string, name: string, count: number): string {
@@ -533,6 +456,11 @@ async function toggleSection($: EngineInterface, id: string) {
   await update($, foldedAtom, cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
 }
 
+async function moveFiles($: EngineInterface, by: number) {
+  const last = fileMax((await read($, inv)).files.length)
+  await update($, fileTopAtom, cur => Math.min(last, Math.max(0, Math.min(cur, last) + by)))
+}
+
 // Every key a connector can carry, so each press has its own handler.
 const KNOWN_KEYS = [...new Set([...Object.keys(LOGOS), ...[...CONNECTOR_NAMES, ...Object.values(GWS), ...Object.values(CLI_NAME), 'Google Workspace'].map(slug)])]
 
@@ -545,7 +473,10 @@ export const register: Register = on => {
     await startPane($, NAME, PANE, await $.session.id().catch(() => '')).catch(err => logError($, 'pane start', err))
     await readSwitch($)
     // Ramzi's patch: every mod's pane opens at a session's start; switched off, this one stays shut.
-    if (!off) void openPane($).catch(err => logError($, 'open at start', err))
+    // After the Mods pane, whose tab is the left-most (PANE_START_DELAY_MS, platform.ts).
+    $.clock.after(PANE_START_DELAY_MS, () => {
+      if (!off) void openPane($).catch(err => logError($, 'open at start', err))
+    })
     if (!switchTimer)
       switchTimer = $.clock.every(3000, () => {
         void readSwitch($)
@@ -603,6 +534,14 @@ export const register: Register = on => {
       return { element: e.element }
     })
   }
+  on('ui.press', { plugin: 'context-inventory', element: 'files-up' }, async ($, e) => {
+    await moveFiles($, -FILE_STEP)
+    return { element: e.element }
+  })
+  on('ui.press', { plugin: 'context-inventory', element: 'files-down' }, async ($, e) => {
+    await moveFiles($, FILE_STEP)
+    return { element: e.element }
+  })
 
   // Ramzi's patch: the tab's ✕ drops the marker too; openPane and closePane mark every other way.
   on('ui.close', async ($, e, next) => {
@@ -621,45 +560,6 @@ export const register: Register = on => {
     if (!e.element.startsWith('c:') || KNOWN_KEYS.includes(key)) return next(e)
     await togglePress($, e.element)
     return { element: e.element }
-  })
-
-  // Ramzi's patch: over.tsx says when the pointer enters or leaves the Context files window, and
-  // reports a press on its scroll bar (`bar`), which moves the window to the pointer.
-  on('ui.message', { requestId: PANE, element: 'files-over' }, async ($, e, next) => {
-    if (off) return next(e)
-    const data = (e.data && typeof e.data === 'object' ? e.data : {}) as { over?: unknown; bar?: { n: number; from: number; at: number; done?: boolean } }
-    overFiles = data.over === true
-    const press = data.bar
-    if (press && typeof press.n === 'number' && typeof press.from === 'number' && typeof press.at === 'number') {
-      const total = (await read($, inv)).files.length
-      const top = Math.min(await read($, fileTopAtom), fileMax(total))
-      const to = fileMax(total) ? barTop(press, total, top) : top
-      if (to !== top) {
-        await update($, fileTopAtom, () => to)
-        void $.ui.invalidate('ui.render')
-      }
-    }
-    return {}
-  })
-
-  // Ramzi's patch: while the Context files window shows, a wheel tick over it moves the window three
-  // rows a tick, clamped at both ends, and keeps the pane where it is; every other move passes on,
-  // held off the pane's spare rows (heldOffset). The app sends the wheel here only where the pane
-  // itself could move, hence the spare rows (ui.render) and the hold.
-  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (off) return next(e)
-    const max = fileMax((await read($, inv)).files.length)
-    if (!max || (await read($, foldedAtom)).includes('files')) return next(e)
-    // Over the window it is the window's, whether or not the engine names the cell: the hover layer
-    // is the one witness of where the window is (over.tsx), and a scroll key there moves it too.
-    if (!overFiles || e.origin.kind !== 'person') return next({ ...e, offset: heldOffset(e) })
-    const top = Math.min(await read($, fileTopAtom), max)
-    const to = Math.max(0, Math.min(max, top + ticks(e.by)))
-    if (to !== top) {
-      await update($, fileTopAtom, () => to)
-      void $.ui.invalidate('ui.render')
-    }
-    return {}
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -787,52 +687,31 @@ export const register: Register = on => {
     }
     const readCount = files.filter(f => !f.auto).length
     const readLine = row('fread', <Text dimColor>Files read</Text>, <Text dimColor>{String(readCount)}</Text>)
-    // Ramzi's patch: past FILE_ROWS files the list is a window of its own, with a scroll bar on its
-    // right edge, that the wheel over it (the ui.scroll hook) and a press or drag on the bar (the
-    // files-over message) move. A Box cannot scroll inside a pane,
-    // so the plugin slices the rows itself; 0.6.2's Up and Down buttons were clumsy, and 0.6.3's whole
-    // list made the pane long.
-    const fileTop = Math.min(await read($, fileTopAtom), fileMax(files.length))
-    const windowed = fileMax(files.length) > 0
-    if (!windowed || folded.includes('files')) overFiles = false
-    const Client = 'Client' in els ? els.Client : undefined
-    const rowsW = inner - 2
-    let fileBody: unknown = none
-    if (files.length && !windowed) fileBody = [readLine, ...files.map(f => fileRow(f, inner))]
-    else if (files.length) {
-      const { start, size } = thumbOf(FILE_ROWS, 1, files.length, fileTop)
-      const last = Math.min(files.length, fileTop + FILE_ROWS)
-      const bar = Svg ? (
-        <Svg source={barSvg(files.length, fileTop)} alt={`Scroll bar: files ${fileTop + 1} to ${last} of ${files.length}`} width={6} height={FILE_ROWS * ROW_PX} />
-      ) : (
-        Array.from({ length: FILE_ROWS }, (_, i) => {
-          const lit = i >= start && i < start + size
-          return (
-            <Text key={`b${i}`} dimColor={!lit}>
-              {lit ? '┃' : '│'}
-            </Text>
-          )
-        })
-      )
-      fileBody = [
-        readLine,
-        <Box key="files-window" position="relative" flexDirection="row" width={inner} flexShrink={0}>
-          <Box key="files-rows" flexDirection="column" width={rowsW} flexShrink={0}>
-            {files.slice(fileTop, last).map(f => fileRow(f, rowsW))}
-          </Box>
-          <Box key="files-bar" flexDirection="column" alignItems="center" width={1} marginLeft={1} flexShrink={0}>
-            {bar as never}
-          </Box>
-          {/* Last, so it paints over the rows and the bar and hears the pointer over all of them:
-              the hover that routes the wheel, and the bar's presses and drags (over.tsx). */}
-          {Client ? (
-            <Box key="files-over-box" position="absolute" top={0} left={0} right={0} bottom={0}>
-              <Client key="files-over" module="./over.tsx" width="100%" height="100%" />
-            </Box>
-          ) : null}
-        </Box>,
-      ]
-    }
+    // Ramzi's patch: a pane has one scroll, the app's, and nothing inside it scrolls by itself, so past
+    // FILE_WINDOW files the plugin slices the rows and Up and Down page them. 0.7.0 and 0.8.0's window moved
+    // by the wheel needed spare rows and a hold that made the pane jump, and drew a bar where nothing
+    // could scroll.
+    const top = Math.min(await read($, fileTopAtom), fileMax(files.length))
+    const shown = files.slice(top, top + FILE_WINDOW)
+    const atTop = top === 0
+    const atEnd = top + FILE_WINDOW >= files.length
+    const fileBody = !files.length
+      ? none
+      : !fileMax(files.length)
+        ? [readLine, ...files.map(f => fileRow(f, inner))]
+        : [
+            readLine,
+            <Box key="fwin" flexDirection="column" width={inner} height={FILE_WINDOW} overflow="hidden" flexShrink={0}>
+              {shown.map(f => fileRow(f, inner))}
+            </Box>,
+            <Box key="fnav" flexDirection="row" justifyContent="space-between" width={inner} gap={1}>
+              <Text dimColor wrap="truncate-end">{`${top + 1} to ${top + shown.length} of ${files.length}`}</Text>
+              <Box flexDirection="row" gap={1} flexShrink={0}>
+                {atTop ? <Text dimColor>▴ Up</Text> : <Button key="files-up" plain onPress={() => undefined}>▴ Up</Button>}
+                {atEnd ? <Text dimColor>▾ Down</Text> : <Button key="files-down" plain onPress={() => undefined}>▾ Down</Button>}
+              </Box>
+            </Box>,
+          ]
 
     const skills = newest(list.skills)
     const skillBody = skills.length
@@ -852,25 +731,14 @@ export const register: Register = on => {
         )
       : none
 
-    // Ramzi's patch: the app sends the wheel to ui.scroll only where the pane itself could move, so
-    // while the files window shows, a spare row sits above the top and another past the end, the pane
-    // is at least two rows taller than its body, and it is held on the row under the top one (and off
-    // the last, heldOffset): it can always move both ways, so the wheel over the window always
-    // arrives. File Tree learned it: a pane exactly the body's height got no wheel at all, one with a
-    // spare row only at the end got it downward only.
-    const spare = windowed && !folded.includes('files')
-    const scroll = e.props.scroll
-    if (spare && scroll && scroll.offset < 1) holdPane($)
-    const tall = spare && scroll && scroll.bodyRows > 0 ? { minHeight: scroll.bodyRows + 2 } : {}
+    // Ramzi's patch: exactly as tall as its sections, so the app's own pane scroll bar shows only when
+    // they overflow the body.
     return (
-      <Box flexDirection="column" width={width} {...tall}>
-        {spare ? <Box key="scroll-slack-top" height={1} flexShrink={0} /> : null}
+      <Box flexDirection="column" width={width}>
         {/* Ramzi's patch: no Hide button; the tab's ✕ closes the pane. */}
         {section('connectors', 'Connectors', String(conns.length), connectorBody)}
         {section('files', 'Context files', String(files.length), fileBody)}
         {section('skills', 'Skills', String(skills.length), skillBody)}
-        {spare ? <Box key="scroll-slack-fill" flexGrow={1} /> : null}
-        {spare ? <Box key="scroll-slack" height={1} flexShrink={0} /> : null}
       </Box>
     )
   })

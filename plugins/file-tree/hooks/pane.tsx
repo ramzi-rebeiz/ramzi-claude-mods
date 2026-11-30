@@ -16,8 +16,6 @@ import { branchRow, gitHint } from './branch'
 import { searchBar } from './searchbar'
 import type { RowsProps } from './rows'
 import { grepId, type GrepHit } from './grep'
-import type { FitProps } from './fit'
-import { DESK_SLACK, holdPane } from './deskscroll'
 
 const JUMP_BLUR_MS = 400
 
@@ -56,27 +54,14 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
   const d = { ...s, ...deskRowsOf(s) }
   const split = await peekPane($, d)
   const f = { ...d, ...footerOf($, d) }
-  const { t, Box, Text, Client, desk, ground, rowColors, room, grepping, inSet, specs, bar, headerRow, headerRule, overlay, keyRows, deskShortcuts, flush } = f
+  const { t, Box, Text, Client, desk, ground, rowColors, room, grepping, inSet, specs, bar, headerRow, headerRule, overlay, keyRows, deskShortcuts } = f
   const bodyRows = Math.max(1, e.props.scroll?.bodyRows ?? 1)
-  // Ramzi's patch: the app sends the wheel to ui.scroll only while the pane itself could move that way:
-  // a pane exactly the body's height got no wheel at all (0.19.0), and one with a spare row only at the
-  // end got it downward only, a row a tick (0.20.0). So a spare row sits above the top and another past
-  // the end, and the pane is held on the one above (DESK_SLACK, register.tsx), where both ways move.
-  if (ui.deskWindow) holdPane($, e.props.scroll?.offset ?? 0)
-  // Ramzi's patch: on the desktop the pane is exactly the body's height and the tree a window under the
-  // search bar and headings, which the plugin moves itself (register.tsx, ui.scroll), so the bar and
-  // headings stay put with nothing laid over them. A probe behind the window measures it (fit.tsx).
-  const tree = ui.deskWindow ? (
-    <Box key="tree-window" position="relative" flexGrow={1} flexShrink={1} minHeight={0} overflow="hidden" flexDirection="column" justifyContent={flush ? 'flex-end' : 'flex-start'}>
-      <Box key="fit-box" position="absolute" top={0} left={0} right={0} bottom={0}>
-        <Client key="fit" module="./fit.tsx" props={{} satisfies FitProps} width="100%" height="100%" />
-      </Box>
-      {deskTree(f)}
-    </Box>
-  ) : desk ? (overlay ? deskShortcuts() : deskTree(f)) : null
+  // Ramzi's patch: on the desktop the whole pane scrolls natively, header and tree together, as
+  // upstream drew it. The app gives a pane one scroll; a tree window the plugin moved itself (0.19 to
+  // 0.21) redrew on every wheel tick and was never smooth.
+  const tree = desk ? (overlay ? deskShortcuts() : deskTree(f)) : null
   return (
-    <Box flexDirection="column" {...(ui.deskWindow ? { height: bodyRows + 2 * DESK_SLACK } : { minHeight: bodyRows })} backgroundColor={ground}>
-      {ui.deskWindow ? <Box key="scroll-slack-top" height={DESK_SLACK} flexShrink={0} /> : null}
+    <Box flexDirection="column" minHeight={bodyRows} backgroundColor={ground}>
       {headerBar($, f)}
       {moreList(f)}
       {settings.splitAt === 'top' ? split : null}
@@ -93,12 +78,11 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
           props={overlay ? { rows: keyRows.slice(ui.shortcutsTop, ui.shortcutsTop + room), active: '', ...rowColors, pointer: machine.pointer } satisfies RowsProps : { rows: specs, active: zjump.on ? (zjump.rows[zjump.sel] ?? "") : grepping ? (grep.rows[grep.sel] ? grepId(grep.rows[grep.sel] as GrepHit) : '') : inSet.has(t.cursor) ? t.cursor : '', ...rowColors, pointer: machine.pointer, ...(bar ? { bar } : {}) } satisfies RowsProps}
         />
       )}
-      {ui.deskWindow ? null : <Box flexGrow={1} />}
+      <Box flexGrow={1} />
       {settings.splitAt === 'bottom' ? split : null}
       {activityRow(f)}
       {footerBar($, f)}
       {hotkeys($, f)}
-      {ui.deskWindow ? <Box key="scroll-slack" height={DESK_SLACK} flexShrink={0} /> : null}
     </Box>
   )
 }

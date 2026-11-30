@@ -1,5 +1,5 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
-import { claudeDirOf, endPane, findPaths, markPane, mkdirs, servePane, startPane } from './platform'
+import { claudeDirOf, endPane, findPaths, markPane, mkdirs, PANE_START_DELAY_MS, servePane, startPane } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { type Usage, usageTotal, costOf, contextOf, isFable, fmtTokens, fmtCost } from './usage'
@@ -75,25 +75,42 @@ const eyeChipSvg = (open: boolean, label: boolean, over = false) => {
 const EYE_LAYER = { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center' } as const
 const EYE_HERE = { top: 0, bottom: 0 }
 const EYE_AWAY = { top: -999, bottom: 999 }
+// The two looks of a drawn control, swapped by the nearest keyed Box's hover (this mod's one way to
+// draw a hover look): a blank picture holds the room, the plain and the lit pictures lie in layers.
+function twoPics(els: Pick<Elements['desktop'], 'Box' | 'Svg'>, state: string, plain: string, lit: string, w: number, tall: number, alt: string) {
+  const { Box, Svg } = els
+  return [
+    <Box key={`${state}-plain`} {...EYE_LAYER} {...EYE_HERE} hover={EYE_AWAY}>
+      <Svg key={`${state}-pic`} source={plain} alt={alt} width={w} height={tall} />
+    </Box>,
+    <Box key={`${state}-over`} {...EYE_LAYER} {...EYE_AWAY} hover={EYE_HERE}>
+      <Svg key={`${state}-lit`} source={lit} alt={alt} width={w} height={tall} />
+    </Box>,
+    <Svg key={`${state}-room`} source={`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${tall}" viewBox="0 0 ${w} ${tall}"/>`} alt={alt} width={w} height={tall} />,
+  ]
+}
 function eyeChip(els: Pick<Elements['desktop'], 'Box' | 'Svg' | 'Client'>, key: string, open: boolean, label: boolean, alt: string) {
-  const { Box, Svg, Client } = els
+  const { Box, Client } = els
   const w = eyeChipW(label)
   const state = `${key}-${open ? 'open' : 'shut'}`
   return (
     <Box key={`${key}-box`} position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
-      <Box {...EYE_LAYER} {...EYE_HERE} hover={EYE_AWAY}>
-        <Svg key={`${state}-pic`} source={eyeChipSvg(open, label)} alt={alt} width={w} height={EYE_CHIP_H} />
-      </Box>
-      <Box {...EYE_LAYER} {...EYE_AWAY} hover={EYE_HERE}>
-        <Svg key={`${state}-lit`} source={eyeChipSvg(open, label, true)} alt={alt} width={w} height={EYE_CHIP_H} />
-      </Box>
-      <Svg key={`${key}-room`} source={`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${EYE_CHIP_H}" viewBox="0 0 ${w} ${EYE_CHIP_H}"/>`} alt={alt} width={w} height={EYE_CHIP_H} />
+      {twoPics(els, state, eyeChipSvg(open, label), eyeChipSvg(open, label, true), w, EYE_CHIP_H, alt)}
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
       </Box>
     </Box>
   )
 }
+// Ramzi's patch: a card's arrow, a real chevron (the text glyph drew as a one-pixel sliver), bold in
+// the card's colour; grey under the pointer anywhere on the bar, which opens the steps as it does.
+const ARROW_PX = 14
+const CHEVRON_RIGHT = 'm9 18 6-6-6-6'
+const CHEVRON_DOWN = 'm6 9 6 6 6-6'
+const arrowSvg = (open: boolean, color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${ARROW_PX}" height="${ARROW_PX}" viewBox="0 0 24 24"><path d="${open ? CHEVRON_DOWN : CHEVRON_RIGHT}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+// The thin line that parts the Finished cards from the ones above them.
+const dividerSvg = (w: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="1" viewBox="0 0 ${w} 1"><rect width="${w}" height="1" fill="#80808059"/></svg>`
 // The task bar is a purple gradient, light at the start and deep at the head (after Johnny's Savvy Progress).
 const P_LIGHT = '#c4b5fd'
 const P_MID = '#8b5cf6'
@@ -1577,7 +1594,10 @@ export const register: Register = on => {
     // Ramzi's patch: no request from before a reload is answered, and the marker follows the pane.
     await startPane($, NAME, PANE, sessionId).catch(err => log($, `pane start: ${String(err)}`))
     // Ramzi's patch: every mod's pane opens at a session's start; switched off, this one stays shut.
-    if (!off) void openPane($).catch(err => log($, `open at start: ${String(err)}`))
+    // After the Mods pane, whose tab is the left-most (PANE_START_DELAY_MS, platform.ts).
+    $.clock.after(PANE_START_DELAY_MS, () => {
+      if (!off) void openPane($).catch(err => log($, `open at start: ${String(err)}`))
+    })
     await loadPlan($)
     switcher ??= $.clock.every(SWITCH_MS, () => {
       void switchPoll($).catch(err => log($, `switch: ${String(err)}`))
@@ -1928,18 +1948,14 @@ export const register: Register = on => {
       )
       const barRowEl = (
         <Box key={`bar-${hp.id}`} flexDirection="row" alignItems="center" width={cw}>
-          {/* Ramzi's patch: the arrow in the card's colour, bold, so it reads as a control. */}
-          <Box width={arrowCols} flexShrink={0}>
-            {steps.length ? (
-              <Button key={`steps-${hp.id}`} plain label={isOpen ? '▾' : '▸'} onPress={() => undefined}>
-                <Text bold color={hue.color}>{isOpen ? '▾' : '▸'}</Text>
-              </Button>
-            ) : null}
-          </Box>
           {Svg ? (
-            // Ramzi's patch: the whole bar opens and closes the steps as the arrow does, and greys under
-            // the pointer; a picture takes no press, so a click layer (hit.tsx) lies over it.
-            <Box key={`bar-box-${hp.id}`} position="relative" flexShrink={1} overflow="hidden" {...(steps.length ? { hover: { backgroundColor: '#8080802e' } } : {})}>
+            // Ramzi's patch: the arrow and the bar are one control: the whole of it opens and closes the
+            // steps, greys under the pointer and greys the arrow with it; a picture takes no press, so a
+            // click layer (hit.tsx) lies over both.
+            <Box key={`bar-box-${hp.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" {...(steps.length ? { hover: { backgroundColor: '#8080802e' } } : {})}>
+              <Box position="relative" width={arrowCols} flexShrink={0} flexDirection="row" alignItems="center">
+                {steps.length ? twoPics({ Box, Svg }, `arrow-${hp.id}-${isOpen ? 'open' : 'shut'}`, arrowSvg(isOpen, hue.color), arrowSvg(isOpen, '#8a8a8f'), ARROW_PX, ARROW_PX, isOpen ? 'hide steps' : 'show steps') : null}
+              </Box>
               <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
               {steps.length && Client ? (
                 <Box position="absolute" top={0} left={0} right={0} bottom={0}>
@@ -1948,12 +1964,22 @@ export const register: Register = on => {
               ) : null}
             </Box>
           ) : (
+            <Box flexDirection="row">
+            {/* The terminal's arrow, a Button pressed by its key. */}
+            <Box width={arrowCols} flexShrink={0}>
+              {steps.length ? (
+                <Button key={`steps-${hp.id}`} plain label={isOpen ? '▾' : '▸'} onPress={() => undefined}>
+                  <Text bold color={hue.color}>{isOpen ? '▾' : '▸'}</Text>
+                </Button>
+              ) : null}
+            </Box>
             <Text wrap="truncate-end">
               {b0 ? <Text dimColor>{b0}</Text> : null}
               {b1 ? <Text color={barColor}>{b1}</Text> : null}
               {b2 ? <Text color={barColor}>{b2}</Text> : null}
               {b3 ? <Text dimColor>{b3}</Text> : null}
             </Text>
+            </Box>
           )}
           {nn ? (
             <Box flexShrink={0} marginLeft={1}>
@@ -2004,8 +2030,11 @@ export const register: Register = on => {
     const group = (id: string, title: string, members: Helper[]) => {
       if (!members.length) return null
       const folded = view.folded.includes(id)
+      // Ramzi's patch: a thin line right above the Finished heading parts those cards from the ones above.
+      const line = id === 'finished' && Svg ? <Svg key={`grp-line-${id}`} source={dividerSvg(Math.floor(width * 8.6))} alt="" width={Math.floor(width * 8.6)} height={1} /> : null
       return (
         <Box key={`grp-${id}`} flexDirection="column" width={width} marginTop={1}>
+          {line}
           <Button key={`group-${id}`} plain dimColor label={`${folded ? '▸' : '▾'} ${title} · ${members.length}`} onPress={() => undefined} />
           {folded ? null : members.map((hp, i) => card(hp, i === members.length - 1))}
         </Box>

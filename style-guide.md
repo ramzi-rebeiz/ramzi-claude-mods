@@ -63,23 +63,14 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 - **A bar fills its row.** A progress bar runs nearly to the row's right edge, with its % at the far
   right, kept off the edge by about the gap between the bar and the %.
 - **Sizes.** The desktop draws about 8.6 CSS px a column and 24 px a row. `bodyColumns`,
-  `bodyRows` and scroll offsets count code-font cells. Size a picture from the columns at 8.6 px,
-  and measure rows with a Client (File Tree's `fit.tsx`) when they must fit exactly; until it has
-  measured, guess short (a row is about 1.4 cells), since an over-count puts the last rows past the
-  end of the scroll.
-- **A list scrolls in its own window of rows**, moved by the plugin, so a header above it stays put
-  and a section can scroll apart from the pane. The app sends the wheel to `ui.scroll` only in a
-  direction the pane itself could move (exactly the body's height got no wheel, File Tree 0.19.0;
-  one spare row at the end got it downward only, 0.20.0). So draw a blank row above the top and
-  one past the end, hold the pane on the row under the top blank one (`$.ui.scroll` to the first
-  row's key once it is elsewhere, and every tick handed on with that offset), and move the window
-  three rows a tick. Never lay a copy of the header over the scrolled pane (File Tree 0.17's stuck
-  copy trailed the scroll). File Tree's `deskscroll.ts` and Context Inventory's Context files are
-  the two that do it.
-- **A section's window** (Context files, 15 rows) draws a thin rounded scroll bar at its right that
-  a press or a drag moves. A Client never hears the wheel, so a hover Client over the section
-  reports enter, leave and presses on the bar, and the pane's `ui.scroll` moves the window only
-  while the pointer is over it.
+  `bodyRows` and scroll offsets count code-font cells (a 24 px row is about 1.4 of them). Size a
+  picture from the columns at 8.6 px.
+- **A pane has one scroll, the app's own**, and nothing inside a pane scrolls by itself. So a long
+  section pages with Up and Down buttons (Context Inventory's Context files, 15 rows a page), and a
+  pane never draws spare rows or a scroll bar of its own: it is exactly as tall as its content, so
+  the app's scroll bar shows only when the content overflows the body. File Tree scrolls the whole
+  pane natively, header included: a window of rows moved by the plugin on `ui.scroll` redraws the
+  pane on every tick and was never smooth (File Tree 0.19 to 0.21).
 - **Quiet headings** ("Running · 1", "▾ Finished · 3"), never bright full-width bars.
 
 ## Colour, motion and words

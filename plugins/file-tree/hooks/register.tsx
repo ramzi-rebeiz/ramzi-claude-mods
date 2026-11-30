@@ -17,7 +17,7 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
-import { deskScroll } from './deskscroll'
+import { PANE_START_DELAY_MS } from './consts'
 import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
 import { grepOn } from './grep'
 import { scrollSplit, scrollPreview } from './preview'
@@ -118,7 +118,9 @@ async function boot($: EngineInterface, opening: boolean): Promise<void> {
     await setActivities($, cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${a.kind} interrupted` } : a)))
     if (!machine.startCwd) machine.startCwd = await cwdOf($)
     const cwd = await startOf($)
-    const shown = !t.root || t.nodes.length === 0 || (tree.follow && t.root !== cwd) ? reset($, cwd, false, ready) : ready.then(() => (settings.noDock ? undefined : openPane($, t.root)))
+    // Ramzi's patch: the pane opens after the Mods pane, whose tab is the left-most (PANE_START_DELAY_MS).
+    const opening = Promise.all([ready, new Promise<void>(r => $.clock.after(PANE_START_DELAY_MS, () => r()))]).then(() => undefined)
+    const shown = !t.root || t.nodes.length === 0 || (tree.follow && t.root !== cwd) ? reset($, cwd, false, opening) : opening.then(() => (settings.noDock ? undefined : openPane($, t.root)))
     await ready
     if (!power.off) startTimers($)
     await shown
@@ -370,9 +372,6 @@ export const register: Register = (on, options) => {
 
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (power.off) return next(e)
-    // Ramzi's patch: the desktop tree's window is the plugin's (deskscroll.ts), so the search bar and
-    // headings above it never move.
-    if (ui.deskWindow) return deskScroll($, e, next)
     if (ui.nativeScroll) return next(e)
     const t = await get($)
     if (t.preview) {
@@ -478,27 +477,6 @@ export const register: Register = (on, options) => {
       return {}
     }
     return (await bandMessage($, e.element, e.data)) ? {} : next(e)
-  })
-
-  // Ramzi's patch: fit.tsx's two probes, the desktop window's height and its rows' height, in cells. A
-  // row's height is taken from the most rows measured yet, so a cell's rounding cannot flip the window
-  // between two sizes, unless it moved by a tenth, which is a new font size.
-  on('ui.message', { requestId: PANE, element: /^fit(-rows)?$/ }, async ($, e, next) => {
-    if (power.off) return next(e)
-    const rows = has(e.data, 'rows') && typeof e.data.rows === 'number' ? e.data.rows : 0
-    const count = has(e.data, 'count') && typeof e.data.count === 'number' ? e.data.count : 0
-    const fit = ui.fit
-    if (e.element === 'fit' && rows > 0 && rows !== fit.room) {
-      fit.room = rows
-      void $.ui.invalidate('ui.render')
-    } else if (e.element === 'fit-rows' && rows > 0 && count > 0) {
-      const cells = rows / count
-      if ((count >= fit.count && cells !== fit.rowCells) || Math.abs(cells - fit.rowCells) > fit.rowCells / 10) {
-        ui.fit = { ...fit, rowCells: cells, count }
-        void $.ui.invalidate('ui.render')
-      }
-    }
-    return {}
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {

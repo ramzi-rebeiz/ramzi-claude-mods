@@ -78,7 +78,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const opened: string[] = []
     const clock = setup(on, {}, opened, [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
+    // The pane opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+    await clock.advance(1000)
 
     // A loose signature: the full tool-input union is too heavy for tsc here.
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
@@ -261,7 +262,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const up = new Set<string>()
     const clock = setup(on, files, opened, [], up)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
+    // The pane opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+    await clock.advance(1000)
     expect(MARK in files, 'open at start, marked').toBe(true)
     // The tab's ✕, then the next poll.
     up.delete('context-inventory')
@@ -337,134 +339,52 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /offer\.md/ }), 'open again').toBeDefined()
   })
 
-  // Ramzi's patch: past 15 files Context files is a window of its own, with a scroll bar, that the
-  // wheel over it moves; the pane scrolls everywhere else. No Up or Down buttons.
-  test(`20 read files draw a 15-row window with a scroll bar, auto files first (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  // Ramzi's patch: past 15 files Context files show 15 rows at a time, paged by Up and Down (10 in
+  // 0.6.2), auto-loaded files first; nothing in the pane scrolls by itself.
+  test(`context files show 15 rows at a time with Up and Down, auto files first (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { ui } = await withFiles($, on, surface, 20)
-    // CLAUDE.md, loaded at start, then the 20 read, newest first.
+    // CLAUDE.md, loaded at start, then the 20 read, newest first: 21 in all, 15 shown.
     expect(await fileRows(ui), 'the first 15 of 21').toEqual(['CLAUDE.md', ...notes(20, 7)])
-    expect(await ui.find({ key: 'files-bar' }), 'a scroll bar').toBeDefined()
-    expect(await ui.find({ key: 'files-over' }), 'a hover layer over the window').toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^Files read$/ }), 'the Files read line stays above').toBeDefined()
-    if (surface === 'desktop') {
-      const pic = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).startsWith('Scroll bar'))
-      expect(String(pic?.props.alt), 'the bar says where the window is').toBe('Scroll bar: files 1 to 15 of 21')
-      expect(String(pic?.props.source), 'a rounded thumb').toMatch(/<rect[^>]*rx="2\.5"/)
-    } else {
-      expect((await ui.findAll({ type: 'Text', text: /^┃$/ })).length, 'a thumb in the bar').toBeGreaterThan(0)
-    }
-    expect(await ui.find({ text: /▴ Up|▾ Down/ }), 'no paging controls').toBeUndefined()
-    expect(await ui.find({ key: 'files-down' }), 'no Down button').toBeUndefined()
+    expect(await ui.find({ text: /^1 to 15 of 21$/ }), 'where the window is').toBeDefined()
+    expect(await ui.find({ key: 'files-up' }), 'no Up at the top').toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^▴ Up$/ }), 'a dimmed Up instead').toBeDefined()
+
+    await ui.press({ key: 'files-down' })
+    expect(await ui.find({ text: /^6 to 20 of 21$/ }), 'down five').toBeDefined()
+    expect(await fileRows(ui), 'the rows moved').toEqual(notes(16, 2))
+
+    await ui.press({ key: 'files-down' })
+    expect(await ui.find({ text: /^7 to 21 of 21$/ }), 'clamped at the end').toBeDefined()
+    expect(await fileRows(ui), 'the oldest in view').toEqual(notes(15, 1))
+    expect(await ui.find({ key: 'files-down' }), 'no Down at the end').toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^▾ Down$/ }), 'a dimmed Down instead').toBeDefined()
+
+    await ui.press({ key: 'files-up' })
+    expect(await ui.find({ text: /^2 to 16 of 21$/ }), 'up five').toBeDefined()
+    await ui.press({ key: 'files-up' })
+    expect(await ui.find({ text: /^1 to 15 of 21$/ }), 'back at the top').toBeDefined()
+    expect(await fileRows(ui), 'auto file first again').toEqual(['CLAUDE.md', ...notes(20, 7)])
   })
 
-  // Ramzi's patch: the app sends the wheel only where the pane itself could move, so while the window
-  // shows the pane has a spare row above the top and one past the end, and is held between them.
-  test(`while the window shows, the pane has a spare row at each end and is held off the top one (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const { ui, clock, passed } = await withFiles($, on, surface, 20, 0)
-    const tree = (await ui.drawn()) as Node
-    const keys = keysOf(tree)
-    expect(keys[0], 'the spare row above comes first').toBe('scroll-slack-top')
-    expect(keys[keys.length - 1], 'the spare row past the end comes last').toBe('scroll-slack')
-    expect(tree.props?.minHeight, 'two rows taller than the body').toBe(22)
-    // The hold's own $.ui.scroll has no implementation under test (File Tree's neither); the move the
-    // engine raises for it, a plugin's, lands on the row under the spare one whatever it resolved to.
-    await clock.settle()
-    await $.ui.scroll({ ...wheel(0), offset: 0, origin: { kind: 'plugin', name: 'context-inventory' }, pointer: undefined })
-    expect(passed, 'the hold lands under the spare row').toEqual([{ by: 0, offset: 1, origin: 'plugin' }])
-    // Held, the wheel over the window arrives both ways and is the window's.
-    await ui.pointer({ type: 'enter', x: 3, y: 2, in: 'files-over' })
-    await clock.settle()
-    expect(await $.ui.scroll({ ...wheel(-1), offset: 0 }), 'up from the held pane').toEqual({})
-    expect(await $.ui.scroll({ ...wheel(1), offset: 2 }), 'down from the held pane').toEqual({})
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'the window moved down three rows (up was clamped at the top)').toBe('note18.md')
-    expect(passed.length, 'the pane itself never moved').toBe(1)
-  })
-
-  test(`a wheel over the files window moves it three rows a tick, both ways, clamped, and keeps the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const { ui, clock, passed } = await withFiles($, on, surface, 20)
-    await ui.pointer({ type: 'enter', x: 3, y: 2, in: 'files-over' })
-    await clock.settle()
-    expect(await $.ui.scroll(wheel(1)), 'the plugin took it').toEqual({})
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'down three rows').toBe('note18.md')
-    expect(await $.ui.scroll(wheel(-1)), 'and up').toEqual({})
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'back up three rows').toBe('CLAUDE.md')
-    await $.ui.scroll(wheel(-1))
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'stops at the top').toBe('CLAUDE.md')
-    await $.ui.scroll(wheel(1))
-    await $.ui.scroll(wheel(1))
-    await $.ui.scroll(wheel(1))
-    await clock.settle()
-    expect(await fileRows(ui), 'stops at the end').toEqual(notes(15, 1))
-    if (surface === 'desktop') {
-      const pic = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).startsWith('Scroll bar'))
-      expect(String(pic?.props.alt), 'the bar follows').toBe('Scroll bar: files 7 to 21 of 21')
-    }
-    expect(passed, 'the pane never moved').toEqual([])
-  })
-
-  test(`a wheel or key off the files window scrolls the pane, never onto a spare row (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const { ui, clock, passed } = await withFiles($, on, surface, 20)
-    await $.ui.scroll(wheel(2))
-    expect(passed.map(p => p.by), 'never over it: passed on').toEqual([2])
-    await ui.pointer({ type: 'enter', x: 3, y: 2, in: 'files-over' })
-    await ui.pointer({ type: 'leave', x: 3, y: 2, in: 'files-over' })
-    await clock.settle()
-    await $.ui.scroll({ ...wheel(-1), offset: 0 })
-    await $.ui.scroll({ ...wheel(1), offset: 40 })
-    await $.ui.scroll({ ...wheel(3), pointer: undefined })
-    expect(passed.map(p => p.offset), 'left it: passed on, kept off the spare rows at 0 and 40').toEqual([2, 1, 39, 3])
-    expect((await fileRows(ui))[0], 'the window stayed').toBe('CLAUDE.md')
-  })
-
-  test(`a press on the scroll bar's track moves the window there, and a drag moves it with the pointer (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const { ui, clock, passed } = await withFiles($, on, surface, 20)
-    await ui.resize({ columns: 44, rows: 15, in: 'files-over' })
-    await clock.settle()
-    const bar = 43
-    // A press on the rows is no bar press.
-    await ui.pointer({ type: 'down', x: 3, y: 14, button: 'left', in: 'files-over' })
-    await ui.pointer({ type: 'up', x: 3, y: 14, button: 'left', in: 'files-over' })
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'a press on the rows leaves the window').toBe('CLAUDE.md')
-    // Down on the track below the thumb: the thumb centres there, at the end.
-    await ui.pointer({ type: 'down', x: bar, y: 14, button: 'left', in: 'files-over' })
-    await clock.settle()
-    expect(await fileRows(ui), 'the track press pages to the end').toEqual(notes(15, 1))
-    // Dragged to the top, then let go halfway.
-    await ui.pointer({ type: 'move', x: bar, y: 0, button: 'left', in: 'files-over' })
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'dragged to the top').toBe('CLAUDE.md')
-    await ui.pointer({ type: 'up', x: bar, y: 7, button: 'left', in: 'files-over' })
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'let go halfway').toBe('note18.md')
-    // Down on the thumb itself: it holds that spot, so nothing jumps; a drag down moves to the end.
-    await ui.pointer({ type: 'down', x: bar, y: 7, button: 'left', in: 'files-over' })
-    await clock.settle()
-    expect((await fileRows(ui))[0], 'a press on the thumb does not jump').toBe('note18.md')
-    await ui.pointer({ type: 'move', x: bar, y: 30, button: 'left', in: 'files-over' })
-    await ui.pointer({ type: 'up', x: bar, y: 30, button: 'left', in: 'files-over' })
-    await clock.settle()
-    expect(await fileRows(ui), 'dragged past the bottom, stops at the end').toEqual(notes(15, 1))
-    if (surface === 'desktop') {
-      const pic = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).startsWith('Scroll bar'))
-      expect(String(pic?.props.alt), 'the bar follows').toBe('Scroll bar: files 7 to 21 of 21')
-    }
-    expect(passed, 'the pane never moved').toEqual([])
-  })
-
-  test(`15 files or fewer are drawn whole, with no window, no bar and no spare rows (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const { ui, clock, passed } = await withFiles($, on, surface, 14, 0)
+  test(`15 files or fewer are drawn whole, with no Up or Down (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { ui } = await withFiles($, on, surface, 14)
     expect(await fileRows(ui), 'all 15').toEqual(['CLAUDE.md', ...notes(14, 1)])
-    expect(await ui.find({ key: 'files-bar' }), 'no scroll bar').toBeUndefined()
-    expect(await ui.find({ key: 'files-over' }), 'no window').toBeUndefined()
-    expect(await ui.find({ key: 'scroll-slack-top' }), 'no spare row').toBeUndefined()
-    await clock.settle()
-    await $.ui.scroll({ ...wheel(1), offset: 0 })
-    expect(passed, 'no hold, and the wheel passes on as asked').toEqual([{ by: 1, offset: 0, origin: 'person' }])
+    expect(await ui.find({ key: 'fnav' }), 'no nav row').toBeUndefined()
+    expect(await ui.find({ text: /▴ Up|▾ Down/ }), 'no paging controls').toBeUndefined()
+  })
+
+  // Ramzi's patch: a pane has one scroll, the app's, so the pane is exactly as tall as its sections:
+  // no spare rows, no minimum height, no scroll bar or hover layer of its own.
+  test(`the pane's root holds only its sections, with no spare rows (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { ui } = await withFiles($, on, surface, 20)
+    const tree = (await ui.drawn()) as Node
+    expect(keysOf(tree), 'the three sections and nothing above or below').toEqual(['connectors', 'files', 'skills'])
+    expect(tree.props?.minHeight, 'no minimum height').toBeUndefined()
+    expect(tree.props?.height, 'no fixed height').toBeUndefined()
+    expect(await ui.find({ key: 'files-bar' }), 'no drawn scroll bar').toBeUndefined()
+    expect(await ui.find({ key: 'files-over' }), 'no hover layer').toBeUndefined()
+    expect((await ui.findAll({ type: 'Svg' })).some(s => String(s.props.alt).startsWith('Scroll bar')), 'no scroll bar picture').toBe(false)
   })
 }
 
@@ -485,25 +405,18 @@ async function fileRows(ui: { drawn: () => Promise<unknown> }): Promise<string[]
 const keysOf = (tree: Node) => [tree.children ?? []].flat().map(c => String((c as Node)?.props?.key ?? ''))
 /** note<from>.md down to note<to>.md. */
 const notes = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => `note${from - i}.md`)
-const wheel = (by: number) =>
-  ({ component: 'Pane', requestId: 'context-inventory', by, offset: Math.max(0, by), bodyRows: 20, contentRows: 60, origin: { kind: 'person' }, pointer: { row: 12, column: 6 } }) as const
 
-/**
- * A chat that read `count` files, its pane mounted at `offset` (held, 1, unless a test says); `passed`
- * hears every move the plugin passes on.
- */
-async function withFiles($: Parameters<NonNullable<Parameters<typeof test>[2]>>[0], on: On, surface: 'desktop' | 'terminal', count: number, offset = 1) {
+/** A chat that read `count` files, its pane mounted at the top of a 20-row body. */
+async function withFiles($: Parameters<NonNullable<Parameters<typeof test>[2]>>[0], on: On, surface: 'desktop' | 'terminal', count: number) {
   const clock = setup(on, {}, [], [])
-  const passed: { by: number; offset: number; origin: string }[] = []
-  on('ui.scroll', async (_$, e) => (passed.push({ by: e.by, offset: e.offset, origin: e.origin.kind }), {}) as never)
   await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
   await clock.settle()
   const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
   for (let i = 1; i <= count; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
   await clock.settle()
-  const props = { ...(paneProps as object), scroll: { offset, bodyRows: 20 } } as never
+  const props = { ...(paneProps as object), scroll: { offset: 0, bodyRows: 20 } } as never
   const ui = await $.ui.mount({ plugin: 'context-inventory', surface, component: 'Pane', requestId: 'context-inventory', props })
-  return { ui, clock, passed }
+  return { ui, clock }
 }
 
 // Ramzi's patch: the To-do section moved to tasks-and-agents' Tasks pane; plan calls draw nothing here.

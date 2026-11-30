@@ -94,6 +94,13 @@ export async function removeFile($: EngineInterface, path: string) {
 // every pane mod. The eye asks with an empty .open-<id>-<sid> or .close-<id>-<sid> in <config>/mods;
 // the mod answers on its next poll and keeps .shown-<id>-<sid> there exactly while its pane is open
 // in that chat, which the eye reads.
+// Ramzi's patch: the start order of the mods' panes. The Mods pane opens at once, so its tab is the
+// left-most; every other mod opens its pane this long after its start; then the Mods pane brings
+// itself to the front, so it is the one shown when a session starts. File Tree, which has no copy of
+// this file yet, keeps the same delay in its consts.ts.
+export const PANE_START_DELAY_MS = 800
+export const MODS_FRONT_MS = 2500
+
 export type PaneFile = 'open' | 'close' | 'shown'
 export function paneFile($: EngineInterface, kind: PaneFile, id: string, sid: string) {
   return `${claudeDirOf($)}/mods/.${kind}-${id}-${sid}`

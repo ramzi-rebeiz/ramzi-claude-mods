@@ -23,10 +23,10 @@ const rootIconSvg = (icon: IconName, color: string) =>
 const COL_PX = 8.6
 const NAME_CHAR_PX = 8
 // Ramzi's patch: the folder name is cut by its own length, never by the buttons beside it: up to
-// "ramzi_rebeiz" and two letters more it shows whole, past that it keeps its end after an ellipsis.
+// "ramzi_rebeiz" and two letters more it shows whole, past that it keeps its start, an ellipsis at the end.
 // The toolbar yields to it, folding buttons behind ⋯.
 const NAME_MAX = 14
-const nameShown = (name: string) => ([...name].length > NAME_MAX ? `…${[...name].slice(-(NAME_MAX - 1)).join('')}` : name)
+const nameShown = (name: string) => ([...name].length > NAME_MAX ? `${[...name].slice(0, NAME_MAX - 1).join("")}…` : name)
 const ICON_PX = 24
 const GAP_PX_HEAD = 8
 // Header buttons folded behind ⋯ first when the pane is narrow, least needed first.

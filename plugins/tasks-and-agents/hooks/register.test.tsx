@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { PANE_START_DELAY_MS } from './platform'
 
 /** The `on` a test body is handed. */
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
@@ -104,6 +105,19 @@ function nodeOf(tree: unknown, match: (n: Node) => boolean): Node | undefined {
   }
   return undefined
 }
+// Ramzi's patch: on the desktop a card's arrow is a chevron picture inside the bar's click layer, and the
+// whole bar is the control; on the terminal the arrow is a Button keyed steps-<id>.
+async function toggleSteps(v: { press: (q: { key: string }) => Promise<unknown>; post: (d: { press: true }, w: { in: string }) => Promise<unknown> }, surface: string, id: string) {
+  if (surface === 'desktop') await v.post({ press: true }, { in: `bar-steps-${id}` })
+  else await v.press({ key: `steps-${id}` })
+}
+// '▸' closed, '▾' open, '' no arrow: the terminal Button's text, or the desktop chevron's alt in the card's bar.
+async function arrowOf(v: { find: (q: { key: string }) => Promise<{ text?: string } | undefined>; drawn: () => Promise<unknown> }, surface: string, id: string): Promise<string> {
+  if (surface !== 'desktop') return (await v.find({ key: `steps-${id}` }))?.text ?? ''
+  const bar = nodeOf(await v.drawn(), n => n.props?.key === `bar-box-${id}`)
+  const alt = String(nodeOf(bar, n => n.type === 'Svg' && /steps$/.test(String(n.props?.alt)))?.props?.alt ?? '')
+  return alt === 'show steps' ? '▸' : alt === 'hide steps' ? '▾' : ''
+}
 async function expectTwoLooks(v: { drawn: () => Promise<unknown> }, key: string) {
   const box = nodeOf(await v.drawn(), n => n.props?.key === key)
   expect(box?.hover, 'no square hover background').toBeUndefined()
@@ -165,6 +179,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`two helpers get live cards, then both are done (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { agents, statuses, opened, clock } = rig(on, {})
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    // The pane opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+    await clock.advance(1000)
     // A plain signature: the connector-typed one is too deep for tsc.
     const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
 
@@ -200,6 +216,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.turn.complete({ answer: 'Found it.', agentId: 'agent-a1', reason: 'answer', durationMs: 4000, isAborted: false, turnId: 't1', usage } as never)
     await clock.settle()
     expect((await v.find({ key: 'group-finished' }))?.text ?? '', 'Finished heading with its count').toBe('▾ Finished · 1')
+    // Ramzi's patch: a thin line right above the Finished heading parts those cards from the ones above.
+    if (surface === 'desktop') {
+      const grp = nodeOf(await v.drawn(), n => n.props?.key === 'grp-finished')
+      const kids = (grp?.children ?? []).filter(isNode)
+      expect(kids[0]?.type, 'a line first').toBe('Svg')
+      expect(kids[0]?.props?.height, 'one pixel tall').toBe(1)
+      expect(kids[1]?.props?.key, 'then the heading').toBe('group-finished')
+    }
     expect(await v.find({ text: /^Subagent tokens$/ }), 'subagent tokens tile from usage').toBeDefined()
     expect(await v.find({ text: /34k · ≈\$[\d.]+ · \d+:\d\d/ }), 'card numbers: tokens, cost, time').toBeDefined()
     expect(await v.find({ text: /ctx/ }), 'no context percentage').toBeUndefined()
@@ -377,8 +401,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await row('s-agent-a1-0'), 'closed lists no steps').toBeUndefined()
     expect(await row('s-agent-a2-0'), 'closed lists no steps, step reports either').toBeUndefined()
 
-    await v.press({ key: 'steps-agent-a1' })
-    await v.press({ key: 'steps-agent-a2' })
+    await toggleSteps(v, surface, 'agent-a1')
+    await toggleSteps(v, surface, 'agent-a2')
     expect(await v.find({ text: /Reading pre-outline\.md/ }), 'no live tool call').toBeUndefined()
     expect(await v.find({ text: /pre-outline\.md/ }), 'no tool call at all').toBeUndefined()
     expect(await v.find({ text: /^File read$/ }), 'no kind tag').toBeUndefined()
@@ -387,8 +411,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // Step reports only: four steps, the note names the one under way, the rest read Step N.
     expect(await marks('agent-a2'), 'names from the notes, an unreached step reads Step N').toEqual(['✓Step 1', '●Drafting the hook', '○Step 3', '○Step 4'])
 
-    await v.press({ key: 'steps-agent-a1' })
-    await v.press({ key: 'steps-agent-a2' })
+    await toggleSteps(v, surface, 'agent-a1')
+    await toggleSteps(v, surface, 'agent-a2')
     expect(await row('s-agent-a1-0'), 'closed again, no steps').toBeUndefined()
     expect(await row('s-agent-a2-0'), 'closed again, no steps').toBeUndefined()
   })
@@ -520,7 +544,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     expect(await v.find({ text: /Draft the page/ }), 'the step under way is not drawn while the arrow is closed').toBeUndefined()
-    await v.press({ key: 'steps-agent-a1' })
+    await toggleSteps(v, surface, 'agent-a1')
     expect(await v.find({ type: 'Text', text: /^1\/4$/ }), 'n/n alone beside the bar').toBeDefined()
     expect(await v.find({ text: /Draft the page/ }), 'the step under way is a step row when the arrow is open').toBeDefined()
     expect(planFile(files), 'the main chat has no plan from it').toBeUndefined()
@@ -581,10 +605,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(String(said.result), 'answered').toBe('Noted: 2 of 5 steps done.')
     const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
     expect(await v.find({ text: /Writing the hero/ }), 'the note is not drawn while the arrow is closed').toBeUndefined()
-    await v.press({ key: 'steps-agent-a1' })
+    await toggleSteps(v, surface, 'agent-a1')
     expect(await v.find({ type: 'Text', text: /^2\/5$/ }), 'n/n alone beside the bar').toBeDefined()
     expect(await v.find({ text: /Writing the hero/ }), 'the note is a step row when the arrow is open').toBeDefined()
-    expect(await v.find({ key: 'steps-agent-a1' }), 'a step report gives the card its arrow').toBeDefined()
+    expect(await arrowOf(v, surface, 'agent-a1'), 'a step report gives the card its arrow').not.toBe('')
     if (surface === 'desktop') {
       const bar = (await v.findAll({ type: 'Svg' })).find(b => String(b.props.alt).startsWith('Working'))
       expect(bar?.props.alt, 'alt').toBe('Working: 2 of 5 steps done')
@@ -626,26 +650,32 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: /Build the landing page/ }), 'a card keeps what it does').toBeDefined()
     expect(await v.find({ text: /general-purpose/ }), 'no subagent type on the model line').toBeUndefined()
 
-    expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'a card with a task list has its arrow, closed').toContain('▸')
-    expect(await v.find({ key: 'steps-agent-a2' }), 'a card with reported steps has its arrow').toBeDefined()
-    expect(await v.find({ key: 'steps-agent-a3' }), 'a card with no steps has no arrow').toBeUndefined()
+    expect(await arrowOf(v, surface, 'agent-a1'), 'a card with a task list has its arrow, closed').toBe('▸')
+    expect(await arrowOf(v, surface, 'agent-a2'), 'a card with reported steps has its arrow').not.toBe('')
+    expect(await arrowOf(v, surface, 'agent-a3'), 'a card with no steps has no arrow').toBe('')
     expect(await has('agent-a1'), 'closed lists no steps').toBe(false)
     expect(await has('agent-a2'), 'closed lists no steps').toBe(false)
 
-    await v.press({ key: 'steps-agent-a1' })
-    expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'open shows the down arrow').toContain('▾')
+    await toggleSteps(v, surface, 'agent-a1')
+    expect(await arrowOf(v, surface, 'agent-a1'), 'open shows the down arrow').toBe('▾')
     expect(await has('agent-a1'), 'its steps show').toBe(true)
     expect(String((await v.find({ key: 's-agent-a1-0' }))?.text).trim(), 'the first row is a done step').toBe('✓Read the brief')
     expect(await v.find({ text: /Draft the page/ }), 'the step under way shows').toBeDefined()
     expect(await has('agent-a2'), 'another card stays closed').toBe(false)
     expect(await has('agent-a3'), 'a card with no steps lists none').toBe(false)
 
-    await v.press({ key: 'steps-agent-a1' })
-    expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'closed again').toContain('▸')
+    await toggleSteps(v, surface, 'agent-a1')
+    expect(await arrowOf(v, surface, 'agent-a1'), 'closed again').toBe('▸')
     expect(await has('agent-a1'), 'pressing again hides them').toBe(false)
 
     // Ramzi's patch: on the desktop a click anywhere on the bar does what the arrow does.
     if (surface === 'desktop') {
+      // The arrow is a chevron picture in the bar's own keyed Box, so a pointer anywhere on the bar swaps
+      // in its grey look, as the bar greys; its plain look is bold in the card's colour.
+      const bar = nodeOf(await v.drawn(), n => n.props?.key === 'bar-box-agent-a2')
+      const looks = (bar ? [bar, ...(bar.children ?? [])] : []).flatMap(n => (isNode(n) ? [n, ...((n.children ?? []).filter(isNode))] : [])).filter(n => n.hover && 'top' in (n.hover as object))
+      expect(looks.map(n => n.hover), 'the arrow swaps to its grey look under the bar\'s hover').toEqual([{ top: -999, bottom: 999 }, { top: 0, bottom: 0 }])
+      expect(String(nodeOf(looks[1], n => n.type === 'Svg')?.props?.source), 'the grey look is grey').toContain('#8a8a8f')
       expect(await v.find({ key: 'bar-steps-agent-a2' }), 'the bar has a click layer').toBeDefined()
       expect(await v.find({ key: 'bar-steps-agent-a3' }), 'a card with no steps has none').toBeUndefined()
       await v.post({ press: true }, { in: 'bar-steps-agent-a2' })
@@ -653,6 +683,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await v.post({ press: true }, { in: 'bar-steps-agent-a2' })
       expect(await has('agent-a2'), 'and another closes them').toBe(false)
     }
+  })
+
+  // Ramzi's patch: the Mods pane's tab is the left-most, so this pane opens only PANE_START_DELAY_MS
+  // after the start.
+  test(`its pane is not open right after the start, and is once PANE_START_DELAY_MS has passed (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { opened, clock } = rig(on, files)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    expect(opened, 'not open right after the start').not.toContain('tasks-agents')
+    expect(shown(files), 'and no marker').toBe(false)
+    await clock.advance(PANE_START_DELAY_MS - 1)
+    expect(opened, 'still shut just before the delay').not.toContain('tasks-agents')
+    await clock.advance(1)
+    expect(opened.filter(id => id === 'tasks-agents').length, 'open once the delay has passed').toBe(1)
+    expect(shown(files), 'and marked').toBe(true)
   })
 
   // Ramzi's patch: the pane opens at a session's start, as every mod's pane does; nothing else opens it

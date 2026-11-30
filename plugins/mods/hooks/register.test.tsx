@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { MODS_FRONT_MS } from './platform'
 
 const props = { title: 'Mods', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as never
 
@@ -112,7 +113,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
     expect(await v.find({ text: 'Cache Clock' }), 'first row').toBeDefined()
     expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
-    expect(await v.find({ text: /Off means off in every chat\. An eye opens or closes its mod's pane in this chat\. Changes apply within 3 seconds\./ }), 'footer').toBeDefined()
+    for (const line of ['Off means off in every chat.', "An eye opens or closes its mod's pane in this chat.", 'Changes apply within 3 seconds.']) expect(await v.find({ text: line }), 'footer, one sentence a line').toBeDefined()
     expect(await v.find({ text: 'New mods appear here by themselves.' }), 'footer line on new mods').toBeDefined()
     // Ramzi's patch: tasks-and-agents is shown as Tasks and Agents.
     expect(await v.find({ text: 'Tasks and Agents' }), 'tasks-and-agents shows as Tasks and Agents').toBeDefined()
@@ -520,5 +521,45 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const off = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
     expect(await off.find({ key: 'toggle-file-tree' }), 'still has its switch').toBeDefined()
     expect(await off.find({ key: 'show-file-tree' }), 'no eye while it is off').toBeUndefined()
+  })
+}
+
+// Ramzi's patch: at a session's start the Mods pane opens at once, so its tab is the left-most; the
+// other mods' panes open PANE_START_DELAY_MS later; after MODS_FRONT_MS it opens itself again with
+// focus, so it is the tab shown, unless it was closed by then.
+for (const closed of [false, true]) {
+  test(`at the start the Mods pane opens at once, then ${closed ? 'stays shut once closed' : 'comes to the front'} after MODS_FRONT_MS`, { timeoutMs: 20000 }, async ($, on) => {
+    const opens: { id: string; focus?: boolean }[] = []
+    const up = new Set<string>()
+    on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
+    on('session.id', async () => ({ value: 'sid-9' }) as never)
+    on('command.register', async () => ({ value: undefined }) as never)
+    const clock = mock.clock(on, { now: new Date(2026, 10, 29, 12, 0).getTime() })
+    on('ui.open', async ($, e) => {
+      const { id, focus } = e as { id: string; focus?: boolean }
+      opens.push({ id, focus })
+      up.add(id)
+      return { value: { isPlaced: true } } as never
+    })
+    on('ui.panes', async () => ({ value: [...up].map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }) as never)
+    on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
+    on('fs.exists', async () => ({ value: false }) as never)
+    on('fs.read', async ($, e) => {
+      throw new Error(`ENOENT ${(e as { path: string }).path}`)
+    })
+    on('fs.write', async () => ({ value: undefined }) as never)
+    on('fs.list', async () => ({ value: [] }) as never)
+    mock.env(on, { HOME: '/home/tom' })
+
+    await $.session.start({ source: 'startup', cwd: '/work', surface: 'desktop', isInteractive: true } as never)
+    await clock.settle()
+    const mods = () => opens.filter(o => o.id === 'mods')
+    expect(mods(), 'open at once, without taking focus').toEqual([{ id: 'mods', focus: undefined }])
+    // The tab's ✕ before the front time.
+    if (closed) up.delete('mods')
+    await clock.advance(MODS_FRONT_MS - 1)
+    expect(mods().length, 'not yet in front').toBe(1)
+    await clock.advance(1)
+    expect(mods(), closed ? 'a closed pane is not opened again' : 'opened again, with focus').toEqual(closed ? [{ id: 'mods', focus: undefined }] : [{ id: 'mods', focus: undefined }, { id: 'mods', focus: true }])
   })
 }

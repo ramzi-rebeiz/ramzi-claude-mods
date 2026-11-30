@@ -204,12 +204,6 @@ type Ui = {
   hovered: string
   view: { from: number; max: number }
   nativeScroll: boolean
-  // Ramzi's patch: true while the desktop tree draws its own window of rows under a fixed search bar and
-  // column headings (layout.ts), so ui.scroll moves that window instead of the pane; fit is what fit.tsx
-  // measured: the window's height and one 24 px row's height, both in the code-font cells bodyRows
-  // counts, and how many rows that row height was read over.
-  deskWindow: boolean
-  fit: { room: number; rowCells: number; count: number }
   // Ramzi's patch: the ⋯ list of the header buttons that do not fit is open.
   moreOpen: boolean
   hintRoot: string
@@ -232,8 +226,6 @@ export const ui: Ui = {
   hovered: '',
   view: { from: 0, max: 0 },
   nativeScroll: false,
-  deskWindow: false,
-  fit: { room: 0, rowCells: 0, count: 0 },
   moreOpen: false,
   hintRoot: '',
   hintUntil: 0,

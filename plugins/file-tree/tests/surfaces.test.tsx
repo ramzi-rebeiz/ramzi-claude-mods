@@ -388,6 +388,8 @@ test('Linux Claude Code app: desktop pane draws, selects, opens with the default
   }, ran)
   await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
   await clock.settle()
+  // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+  await clock.advance(1000)
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
   const shown = await texts(ui)
@@ -427,6 +429,8 @@ test('moving the cursor writes at most one tree snapshot and an idle tree spawns
   }, ran)
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
+  // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+  await clock.advance(1000)
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'terminal', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
   writes.length = 0
@@ -601,29 +605,28 @@ test('long trees scroll: wheel, scrollbar drag, and a click does not jump the vi
   await ui.unmount()
 })
 
-test('desktop: a long tree draws a window of rows and moves it on the wheel itself, the pane held on its spare row', { timeoutMs: 20_000 }, async ($, on) => {
+test('desktop: a long tree draws every row and leaves the wheel to the app', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/big'
   const names = Array.from({ length: 60 }, (_, i): [string, 'file'] => [`f${String(i).padStart(2, '0')}.txt`, 'file'])
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k', TMPDIR: '/tmp/' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, [])
   const appScrolls: number[] = []
-  on('ui.scroll', (_$, e) => (appScrolls.push(e.offset), {}))
+  on('ui.scroll', (_$, e) => (appScrolls.push(e.by), {}))
   await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
   await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 1, bodyRows: 20 } }
+  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props })
   await clock.settle()
   const rowsOf = async () => deskRows(await ui.drawn())
   let p = await rowsOf()
-  // Until fit.tsx has measured, the window takes the cells under the chrome (tests/scroll.test.tsx has the measured window).
-  expect(p.length).toBeLessThan(20)
-  expect(p[0]).toBe(`${root}/f00.txt`)
-  expect(p).not.toContain(`${root}/f59.txt`)
-  const wheel = { component: 'Pane', requestId: 'file-tree', by: 1, offset: 1, bodyRows: 20, contentRows: 20, origin: { kind: 'person' } } satisfies UiScrollInput
+  expect(p.length).toBe(60)
+  expect(p.at(-1)).toBe(`${root}/f59.txt`)
+  const wheel = { component: 'Pane', requestId: 'file-tree', by: 1, offset: 1, bodyRows: 20, contentRows: 64, origin: { kind: 'person' } } satisfies UiScrollInput
   expect(await $.ui.scroll(wheel)).toEqual({})
-  expect(appScrolls, 'the pane is held on its spare row above the top').toEqual([1])
+  expect(appScrolls).toEqual([1])
   await clock.settle()
   p = await rowsOf()
-  expect(p[0], 'a tick moves three rows').toBe(`${root}/f03.txt`)
+  expect(p.length).toBe(60)
+  expect(p[0]).toBe(`${root}/f00.txt`)
   await ui.unmount()
 })
 
@@ -877,6 +880,8 @@ test('the right column button saves date, age, size, loc and files in turn, and 
   }
   readOptions({})
   let ui = await open()
+  // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+  await clock.advance(1000)
   expect(await quiet()).toBe(0)
   const seen: boolean[] = []
   for (let i = 0; i < 5; i++) {
@@ -1269,8 +1274,8 @@ for (const surface of ['desktop', 'terminal'] as const)
     const before = await keys()
     expect(before, 'a ⋯ button').toContain('button-more')
     expect(before, 'something folded behind it').not.toContain('button-autocollapse')
-    // Ramzi's patch: the name is cut by its own length (14 letters, keeping its end), never by the buttons.
-    expect(JSON.stringify(await ui.drawn()), 'the name is cut by its own length').toContain('…t-folder-name')
+    // Ramzi's patch: the name is cut by its own length (14 letters, keeping its start), never by the buttons.
+    expect(JSON.stringify(await ui.drawn()), 'the name is cut by its own length').toContain('a-rather-long…')
     await ui.post({ press: true }, { in: 'button-more' })
     await clock.settle()
     expect(await keys(), 'the list shows the folded buttons').toContain('button-autocollapse')
@@ -1495,6 +1500,8 @@ for (const [start, via] of [['off', 'clear'], ['on', 'clear'], ['off', 'reload']
     const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
     await $.session.start({ cwd: root, surface: null, isInteractive: false })
     await clock.settle()
+    // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+    await clock.advance(1000)
     expect(shown()).toBe(start === 'on')
     await $.command.run(bare)
     await clock.settle()
@@ -1505,6 +1512,7 @@ for (const [start, via] of [['off', 'clear'], ['on', 'clear'], ['off', 'reload']
       await clock.advance(10)
     } else await $.session.start({ cwd: root, surface: null, isInteractive: false })
     await clock.settle()
+    await clock.advance(1000)
     expect(opens.length > before).toBe(start === 'on')
     if (via === 'clear') expect(shown()).toBe(start === 'on')
   })
@@ -1525,6 +1533,8 @@ test('focus on open off: a bare /filetree toggles the tree and reopens it after 
   on('ui.panes', () => ({ value: opens.length > start ? [{ id: 'file-tree', title: 'File Tree', isFocused: false, isShown: shown(), isPlaced: shown() }] : [] }))
   await $.session.start({ cwd: root, surface: null, isInteractive: false })
   await clock.settle()
+  // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+  await clock.advance(1000)
   const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
   expect(shown()).toBe(true)
   for (let round = 0; round < 2; round++) {
@@ -1615,6 +1625,8 @@ test('switched off in switches.json, the tree closes within the poll, stops its 
   on('ui.panes', () => ({ value: shown() ? [{ id: 'file-tree', title: 'File Tree', isFocused: false, isShown: true, isPlaced: true }] : [] }))
   await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
   await clock.settle()
+  // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+  await clock.advance(1000)
   expect(shown(), 'on, the tree opens at the start').toBe(true)
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
@@ -2114,6 +2126,8 @@ test('open at start off: no pane at start, on a cwd change or a prompt, until /f
   const before = opens.length
   await $.session.start({ cwd: a, surface: 'terminal', isInteractive: true })
   await clock.settle()
+  // Past PANE_START_DELAY_MS, when the tree would open at the start were the setting on.
+  await clock.advance(1000)
   w.cwd = b
   await $.prompt.submit({ text: 'look at @b.txt', wait: false, origin: { kind: 'composer' } })
   await clock.settle()
@@ -2123,6 +2137,7 @@ test('open at start off: no pane at start, on a cwd change or a prompt, until /f
   await clock.settle()
   await $.session.start({ cwd: c, surface: 'terminal', isInteractive: true })
   await clock.settle()
+  await clock.advance(1000)
   expect(opens.length).toBe(before)
   await $.command.run(fullscreen(''))
   await clock.settle()
@@ -3669,6 +3684,8 @@ test('terminal: a deleted file stays in its folder as a struck ghost row with it
   const clock = world(on, { ...ICON_WORLD(root), status: '## main\0 D gone.ts\0?? new.ts\0', numstat: '0\t7\tgone.ts\0', patch: 'diff --git a/gone.ts b/gone.ts\ndeleted file mode 100644\n--- a/gone.ts\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-const gone = 1\n', dirs: { [root]: [['src', 'dir'], ['README.md', 'file'], ['new.ts', 'file']], [`${root}/src`]: [['a.ts', 'file']] } }, [])
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
+  // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+  await clock.advance(1000)
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'terminal', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
   const tree = await ui.drawn()
@@ -4146,6 +4163,8 @@ test('deleted files under an ignored name never come back as ghost rows or in th
   const clock = world(on, { ...ICON_WORLD(root), status: '## main\0 D vendor/x.ts\0 D gone.ts\0', numstat: '0\t5\tvendor/x.ts\0' + '0\t2\tgone.ts\0', dirs: { [root]: [['README.md', 'file'], ['vendor', 'dir']], [`${root}/vendor`]: [] } }, [])
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
+  // The tree opens PANE_START_DELAY_MS after the start, behind the Mods pane.
+  await clock.advance(1000)
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'terminal', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
   const shown = JSON.stringify(await ui.drawn())
@@ -4239,9 +4258,7 @@ test('desktop: in a 1000-row tree End and a reveal at row 900 both draw their ta
   await clock.settle()
   let tree = await ui.drawn()
   expect(deskRows(tree)).toContain(`${root}/f0999.txt`)
-  // The window holds the rows at the end only; no note counts the rows above it.
-  expect(deskRows(tree)).not.toContain(`${root}/f0000.txt`)
-  expect(JSON.stringify(tree)).not.toContain('rows above')
+  expect(JSON.stringify(tree)).toContain('rows above')
   await ui.post({ key: 'home' }, { in: `hit:${root}/f0999.txt` })
   await clock.settle()
   await $.tool.call({ tool: 'Read', file_path: `${root}/f0900.txt` })
@@ -6246,8 +6263,7 @@ test('desktop (#63): a long root with 300 open files stays under the page caps, 
   await clock.settle()
   const text = withinPage(await ui.drawn())
   expect(text).toContain('m001.sql')
-  // The window draws the rows that fit; the rest wait for the wheel.
-  expect(text).not.toContain('m300.sql')
+  expect(text).toContain('more rows, collapse folders or use search')
   for (const id of [`${root}/migrations/m002.sql`, `${root}/migrations/m005.sql`]) {
     await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: `hit:${id}` })
     await ui.pointer({ type: 'up', x: 0, y: 0, button: 'left', in: `hit:${id}` })
@@ -6262,9 +6278,7 @@ test('desktop (#63): a short root with 5000 files in one folder stays under the 
   const root = '/home/k/huge'
   const names = Array.from({ length: 5000 }, (_, i): [string, 'file'] => [`f${i}.txt`, 'file'])
   const { ui } = await deskPane($, on, root, { [root]: names })
-  const tree = await ui.drawn()
-  withinPage(tree)
-  expect(deskRows(tree).length).toBeLessThan(40)
+  expect(withinPage(await ui.drawn())).toContain('more rows, collapse folders or use search')
   await ui.unmount()
 })
 
