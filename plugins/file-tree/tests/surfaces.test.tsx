@@ -1246,6 +1246,41 @@ test('watches only git metadata, copies paths and clears search', { timeoutMs: 2
   await ui.unmount()
 })
 
+// Ramzi's patch: in a narrow pane the header buttons never all vanish. The name keeps its room cut at
+// its start, what does not fit goes behind ⋯, whose list acts as the buttons do and closes once used;
+// each tooltip wraps within the room left of its button instead of running past the pane's edge.
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`${surface}: a narrow header folds its buttons behind ⋯, whose list presses them`, { timeoutMs: 20_000 }, async ($, on) => {
+    const root = '/home/k/a-rather-long-project-folder-name'
+    // Desktop icons take three columns each, terminal glyphs one, so the terminal needs a narrower pane.
+    const cols = surface === 'desktop' ? 34 : 22
+    const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['.env', 'file']] }, status: '', numstat: '' }, [])
+    await $.session.start({ cwd: root, surface, isInteractive: true })
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'file-tree', surface, component: 'Pane', requestId: 'file-tree', props: paneProps(cols) })
+    await clock.settle()
+    const keys = async () => every(await ui.drawn(), n => has(n, 'type') && n.type === 'Client' && keyOf(n).startsWith('button-')).map(n => keyOf(n))
+    const before = await keys()
+    expect(before, 'a ⋯ button').toContain('button-more')
+    expect(before, 'something folded behind it').not.toContain('button-autocollapse')
+    expect(JSON.stringify(await ui.drawn()), 'the name is cut at its start').toContain('"wrap":"truncate-start"')
+    await ui.post({ press: true }, { in: 'button-more' })
+    await clock.settle()
+    expect(await keys(), 'the list shows the folded buttons').toContain('button-autocollapse')
+    expect(await texts(ui), 'each with what it does').toContain('auto-collapse opened folders')
+    const hiddenShown = (await texts(ui)).includes('.env')
+    await ui.post({ press: true }, { in: 'button-hidden' })
+    await clock.settle()
+    expect((await texts(ui)).includes('.env'), 'a press in the list acts as the button does').toBe(!hiddenShown)
+    expect(await keys(), 'and closes the list').not.toContain('button-autocollapse')
+    if (surface === 'desktop') {
+      const tips = every(await ui.drawn(), n => has(n, 'type') && n.type === 'Box' && (propsOf(n) as { display?: string }).display === 'none' && (propsOf(n) as { backgroundColor?: string }).backgroundColor === 'text')
+      expect(tips.length, 'tooltips drawn').toBeGreaterThan(0)
+      expect(tips.every(n => Number((propsOf(n) as { width?: number }).width) <= cols), 'no tooltip wider than the pane').toBe(true)
+    }
+    await ui.unmount()
+  })
+
 // Ramzi's patch: the session's cwd moves with every cd Claude runs; a bare /filetree (and the Mods eye,
 // which runs the same open) still opens the tree on the folder the session started in.
 test('a bare /filetree opens on the folder the session started in, after Claude moved the cwd', { timeoutMs: 20_000 }, async ($, on) => {

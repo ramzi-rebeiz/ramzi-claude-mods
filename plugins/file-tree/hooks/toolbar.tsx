@@ -4,11 +4,16 @@ import type { Layout } from './layout'
 import type { Seg } from './rows'
 import { guarding, tree, ui, settings } from './state'
 import { autoCollapseOn } from './activity'
-import { ink, rowSvg, STEP_PX, GAP_PX, ROW_PX } from './svg'
+import { ink, rowSvg, toolSvg, STEP_PX, GAP_PX, ROW_PX, type IconName } from './svg'
+import type { ButtonProps } from './button'
 import { ROOT_PRESS } from './consts'
 import type { HitProps } from './hit'
 import { clickEntry } from './messages'
 import { inside } from './tree'
+
+const NAME_MIN = 12
+// Header buttons folded behind ⋯ first when the pane is narrow, least needed first.
+const DROP_ORDER = ['autocollapse', 'size', 'collapse', 'shimmer', 'refresh', 'split', 'hidden', 'cwd', 'up', 'unselect', 'outside', 'edits']
 
 export function toolbarOf(c: Look & Layout) {
   const { e, t, unicode, desk, theme, gitColors, addColor, accentText, picked } = c
@@ -43,21 +48,55 @@ export function toolbarOf(c: Look & Layout) {
   const buttons = settings.glyphSetting === 'text' && e.props.bodyColumns - wordWidth >= 8 ? wordButtons : plainButtons
   const rootGlyph = unicode ? '■' : t.top === t.root ? '\u{f09b}' : '\u{e5fe}'
   const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
-  const toolRoom = e.props.bodyColumns - header.length - 4
-  const toolWidth = (list: typeof buttons, gap: number) => list.reduce((w, b) => w + (desk ? DESK_ICON_COLS : [...b.label].length), 0) + gap * Math.max(0, list.length - 1) + 1
-  let toolButtons = buttons
-  for (const drop of ['autocollapse', 'size', 'collapse', 'shimmer', 'refresh']) {
-    if (toolWidth(toolButtons, 1) <= toolRoom) break
-    toolButtons = toolButtons.filter(b => b.id !== drop)
+  // Ramzi's patch: the buttons never all vanish. The folder name keeps NAME_MIN columns (cut at its start
+  // past that), and what does not fit goes, least needed first, behind a ⋯ button that lists it below.
+  const toolRoom = e.props.bodyColumns - Math.min(header.length, NAME_MIN) - 4
+  type ToolButton = { id: string; label: string; dim: boolean; hint: string; icon: IconName; count?: number }
+  const toolWidth = (list: ToolButton[], gap: number) => list.reduce((w, b) => w + (desk ? DESK_ICON_COLS + (b.count ? String(b.count).length + 1 : 0) : [...b.label].length), 0) + gap * Math.max(0, list.length - 1) + 1
+  const more: ToolButton = { id: 'more', label: unicode ? '⋯' : '\u{ea7c}', dim: !ui.moreOpen, hint: ui.moreOpen ? 'hide the other buttons' : 'more buttons', icon: 'ellipsis' }
+  let fitted: ToolButton[] = buttons
+  for (const drop of DROP_ORDER) {
+    if (toolWidth(fitted.length < buttons.length ? [...fitted, more] : fitted, 1) <= toolRoom) break
+    fitted = fitted.filter(b => b.id !== drop)
   }
+  const overflow = buttons.filter(b => !fitted.includes(b))
+  const shown = overflow.length ? [...fitted, more] : fitted
+  // Each tooltip may reach left only as far as the pane's edge, from its button's right edge.
+  const toolButtons = shown.map((b, i) => ({ ...b, room: e.props.bodyColumns - toolWidth(shown.slice(i + 1), 0) }))
+  const moreOpen = ui.moreOpen && overflow.length > 0
   const toolGap = desk ? 0 : toolWidth(toolButtons, 2) <= toolRoom ? 2 : 1
   const tipButton = buttons.find(b => b.id === ui.hovered)
   const tipText = tipButton?.hint ?? ''
   const tipProps = tipButton && !tipButton.dim ? { color: desk ? accentText : theme.accent } : desk ? { color: theme.fg ? ink(theme.fg, 'text') : 'text' } : theme.fg ? { color: theme.fg } : {}
-  return { totals, rootCounts, toolButtons, toolGap, tipText, tipProps, rootGlyph, header }
+  return { totals, rootCounts, toolButtons, toolGap, tipText, tipProps, rootGlyph, header, overflow, moreOpen }
 }
 
 export type Toolbar = ReturnType<typeof toolbarOf>
+
+export function moreList(c: Look & Toolbar) {
+  const { Box, Text, Client, Svg, desk, mutedInk, accentInk, deskHover, overflow, moreOpen } = c
+  if (!moreOpen) return null
+  return (
+    <Box key="more-list" flexDirection="column">
+      {overflow.map(b =>
+        desk && Svg ? (
+          <Box key={`more-${b.id}`} position="relative" flexDirection="row" alignItems="center" hover={{ backgroundColor: deskHover }}>
+            <Svg key={`more-icon-${b.id}`} source={toolSvg(b.icon, b.dim ? mutedInk : accentInk)} alt={`${b.id} button`} width={24} height={24} />
+            <Text dimColor={b.dim}>{b.hint}</Text>
+            <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+              <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: '', dim: b.dim } satisfies ButtonProps} width="100%" height="100%" />
+            </Box>
+          </Box>
+        ) : (
+          <Box key={`more-${b.id}`} flexDirection="row" gap={1}>
+            <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />
+            <Text dimColor>{b.hint}</Text>
+          </Box>
+        ),
+      )}
+    </Box>
+  )
+}
 
 export function headerBar($: EngineInterface, c: Look & Toolbar) {
   const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, header } = c
@@ -68,7 +107,7 @@ export function headerBar($: EngineInterface, c: Look & Toolbar) {
         <Box key="head-name" flexDirection="row" alignItems="center" flexShrink={1} position="relative">
         <Box flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" position="relative">
           <Svg key="root-icon" source={rowSvg(0, null, t.top === t.root ? 'github' : 'folder-open', e.props.isFocused ? accentInk : mutedInk)} alt="root folder" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
-          {e.props.isFocused ? <Text bold color={accentText}>{header}</Text> : <Text {...mutedText}>{header}</Text>}
+          {e.props.isFocused ? <Text bold color={accentText} wrap="truncate-start">{header}</Text> : <Text {...mutedText} wrap="truncate-start">{header}</Text>}
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="hit:root" module="./hit.tsx" props={{ id: ROOT_PRESS, keys: false } satisfies HitProps} width="100%" height="100%" />
           </Box>
@@ -85,7 +124,7 @@ export function headerBar($: EngineInterface, c: Look & Toolbar) {
         <Box flexDirection="row" flexShrink={1} overflow="hidden" backgroundColor={t.cursor === t.root ? rowColors.activeBg || undefined : undefined}>
           <Button key="root" plain onPress={() => void clickEntry($, ROOT_PRESS)}>
             <Text color={theme.accent}>{`${rootGlyph} `}</Text>
-            <Text bold color={theme.accent}>{header}</Text>
+            <Text bold color={theme.accent} wrap="truncate-start">{header}</Text>
           </Button>
         </Box>
         <Box flexGrow={1} />

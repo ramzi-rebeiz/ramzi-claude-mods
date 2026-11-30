@@ -107,10 +107,12 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   // `side` is the edge it hangs from, so one near the pane's edge stays inside; `above` for the footer;
   // `cut: 'start'` keeps a path's end (the folder's own name) when the pane is too narrow for all of it;
   // `scope` ties it to a control elsewhere (one in a row that clips), which then carries `hover={{ scope }}`.
-  const tip = (key: string, text: string, o: { side?: 'left' | 'right'; above?: boolean; cut?: 'start' | 'end'; scope?: string } = {}) =>
+  // `room` is how far the tip may reach from the edge it hangs from (a toolbar button's right edge to the
+  // pane's left): a longer one wraps onto more rows within it, never past the pane's edge.
+  const tip = (key: string, text: string, o: { side?: 'left' | 'right'; above?: boolean; cut?: 'start' | 'end'; scope?: string; room?: number } = {}) =>
     desk && text ? (
-      <Box position="absolute" {...(o.above ? { bottom: 1 } : { top: 1 })} {...(o.side === 'left' ? { left: 0 } : { right: 0 })} width={Math.min(Math.max(8, e.props.bodyColumns - 2), Math.ceil(text.length * 1.1) + 2)} display="none" hover={o.scope ? { display: 'flex', scope: o.scope } : { display: 'flex' }} backgroundColor={TIP_BG} paddingX={1}>
-        <Text key={`tip-${key}`} color={TIP_INK} wrap={o.cut === 'start' ? 'truncate-start' : 'truncate-end'}>{text}</Text>
+      <Box position="absolute" {...(o.above ? { bottom: 1 } : { top: 1 })} {...(o.side === 'left' ? { left: 0 } : { right: 0 })} width={Math.min(Math.max(8, Math.min(e.props.bodyColumns, o.room ?? e.props.bodyColumns) - 2), Math.ceil(text.length * 1.1) + 2)} display="none" hover={o.scope ? { display: 'flex', scope: o.scope } : { display: 'flex' }} backgroundColor={TIP_BG} paddingX={1}>
+        <Text key={`tip-${key}`} color={TIP_INK} wrap={o.cut === 'start' ? 'truncate-start' : 'wrap'}>{text}</Text>
       </Box>
     ) : null
   const flagOf = { case: 'searchCase', regex: 'searchRegex', content: 'searchContent' } as const
@@ -138,7 +140,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const deskCur = e.props.isFocused ? deskSel : deskHover
   const deskCursor = settings.palette.theme.accent ? `${accentInk}1f` : DESK.cursor
   const jumpSel = settings.palette.jump ? `${settings.palette.jump}1f` : DESK.jumpSel
-  const button = (b: ButtonProps & { icon?: IconName; hint?: string; count?: number }) => desk && Svg && b.icon ? (
+  const button = (b: ButtonProps & { icon?: IconName; hint?: string; count?: number; room?: number }) => desk && Svg && b.icon ? (
     <Box key={`tool-${b.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
       <Svg key={`tool-icon-${b.id}${b.id === 'refresh' ? `-${ui.reloading ? 'spin' : ui.reloadSpin}` : ''}`} source={toolSvg(b.icon, glow(b.id === 'outside' ? ink(warnColor, DESK_GIT.M ?? DESK.accent) : b.dim && !(b.id === 'refresh' && ui.reloading) ? mutedInk : accentInk, b.id), b.id === 'refresh' && ui.reloading ? SPIN_MS : 0)} alt={`${WORDS[b.id] ?? b.id} button`} width={24} height={24} />
       {b.id === 'outside' ? <Text key="outside-count" color={glow(ink(warnColor, DESK_GIT.M ?? DESK.accent), b.id)} tabular>{`${guarding.outside.length} `}</Text> : null}
@@ -146,7 +148,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: '', dim: b.dim } satisfies ButtonProps} width="100%" height="100%" />
       </Box>
-      {tip(b.id, b.hint ?? '')}
+      {tip(b.id, b.hint ?? '', { room: b.room })}
     </Box>
   ) : <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim, ...(TOGGLES.includes(b.id) ? { color: theme.accent } : b.id === 'outside' ? { color: warnColor } : {}) } satisfies ButtonProps} />
   const hint = (buttons: { id: string; label: string; hint: string; dim: boolean }[], title: number) => {

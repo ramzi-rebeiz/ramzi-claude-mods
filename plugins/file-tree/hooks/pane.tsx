@@ -5,7 +5,7 @@ import { PANE } from './consts'
 import { jumpBlurCancel, jumpClose } from './jump'
 import { previewPane } from './previewpane'
 import { layoutOf } from './layout'
-import { toolbarOf, headerBar } from './toolbar'
+import { toolbarOf, headerBar, moreList } from './toolbar'
 import { gridOf } from './cells'
 import { columnsOf } from './columns'
 import { specsOf } from './specs'
@@ -71,6 +71,7 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
   return (
     <Box flexDirection="column" {...(ui.deskWindow ? { height: bodyRows } : { minHeight: bodyRows })} backgroundColor={ground}>
       {headerBar($, f)}
+      {moreList(f)}
       {settings.splitAt === 'top' ? split : null}
       {branchRow(f)}
       {gitHint(f)}

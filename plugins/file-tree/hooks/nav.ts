@@ -149,6 +149,11 @@ async function steer($: EngineInterface, key: string, shift = false, surface?: R
 }
 
 export async function pressHeader($: EngineInterface, id: string): Promise<void> {
+  ui.moreOpen = id === 'more' ? !ui.moreOpen : false
+  if (id === 'more') {
+    void $.ui.invalidate('ui.render')
+    return
+  }
   const t = await get($)
   if (id === 'up') {
     tree.follow = false

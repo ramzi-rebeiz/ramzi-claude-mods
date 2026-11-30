@@ -210,6 +210,8 @@ type Ui = {
   // counts, and how many rows that row height was read over.
   deskWindow: boolean
   fit: { room: number; rowCells: number; count: number }
+  // Ramzi's patch: the ⋯ list of the header buttons that do not fit is open.
+  moreOpen: boolean
   hintRoot: string
   hintUntil: number
   reloading: number
@@ -232,6 +234,7 @@ export const ui: Ui = {
   nativeScroll: false,
   deskWindow: false,
   fit: { room: 0, rowCells: 0, count: 0 },
+  moreOpen: false,
   hintRoot: '',
   hintUntil: 0,
   reloading: 0,
