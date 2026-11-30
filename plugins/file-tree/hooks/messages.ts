@@ -40,7 +40,8 @@ export async function clickEntry($: EngineInterface, pressed: string, mods: { ct
   const n = t.nodes.find(x => x.id === id)
   if (!isRoot && !ghost && !n) return
   // Ramzi's patch: ctrl+click alone adds or drops a row; alt stood in for it on a system Ramzi does not run.
-  const flip = mods.ctrl === true
+  // A plain press does the same while a cloud session's "Select several" is on (ui.several).
+  const flip = mods.ctrl === true || ui.several
   if (mods.shift === true || flip) {
     if (t.scroll === null) await patch($, () => ({ scroll: ui.view.from }))
     await (mods.shift === true && !isRoot ? markRange($, id) : pickRow($, id))

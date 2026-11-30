@@ -98,6 +98,28 @@ function eyeChip(els: Pick<Elements['desktop'], 'Box' | 'Svg' | 'Client'>, key: 
     </Box>
   )
 }
+// Ramzi's patch: the bar's eye above the chat (band-hide) and the pane's eye-and-chat (band-toggle), drawn
+// by one helper on every surface; every press of either goes to bandPress. `shown`: the bar shows above
+// the chat. A picture under a click layer on the desktop; where a picture draws but no Client does (a
+// cloud session), a Button saying what its press does, since a ◉ there read as a state (first cloud
+// test, 2026-11-30); the terminal keeps its glyphs. `px`: its width beside the bar's picture.
+type BandEye = 'band-hide' | 'band-toggle'
+function bandWord(element: BandEye, shown: boolean): string {
+  return element === 'band-hide' ? 'Hide bar' : shown ? 'Hide from chat' : 'Show in chat'
+}
+type EyeEls = Pick<Elements['desktop'], 'Box' | 'Button'> & { Svg: Elements['desktop']['Svg'] | null; Client: Elements['desktop']['Client'] | undefined }
+function bandEye(els: EyeEls, element: BandEye, shown: boolean): { el: unknown; px: number } {
+  const { Box, Button, Svg, Client } = els
+  const label = element === 'band-toggle'
+  if (Svg && Client) return { el: eyeChip({ Box, Svg, Client }, element, shown, label, label ? (shown ? 'bar shown in chat' : 'bar hidden from chat') : 'hide this bar from the chat'), px: eyeChipW(label) }
+  const noop = () => undefined
+  if (Svg) {
+    const word = bandWord(element, shown)
+    return { el: <Button key={element} label={word} dimColor onPress={noop} />, px: Math.ceil(([...word].length + 4) * COL_PX) }
+  }
+  const el = label ? <Button key={element} label={`${shown ? '◉' : '◌'} chat`} dimColor onPress={noop} /> : <Button key={element} label="◉" plain dimColor onPress={noop} />
+  return { el, px: eyeChipW(label) }
+}
 // Ramzi's patch: a card's arrow, a real chevron (the text glyph drew as a one-pixel sliver), bold in
 // the card's colour; grey under the pointer anywhere on the bar, which opens the steps as it does.
 const ARROW_PX = 14
@@ -2037,12 +2059,7 @@ export const register: Register = on => {
     // crossed out while it is hidden. On the desktop the eye is a picture under a click layer.
     // The eye button's 56 pixels, at about 8 a column.
     const bandCols = 8
-    const bandButton =
-      Svg && Client ? (
-        eyeChip({ Box, Svg, Client }, 'band-toggle', bandShown, true, bandShown ? 'bar shown in chat' : 'bar hidden from chat')
-      ) : (
-        <Button key="band-toggle" label={`${bandShown ? '◉' : '◌'} chat`} dimColor onPress={() => undefined} />
-      )
+    const { el: bandButton, px: bandPx } = bandEye({ Box, Button, Svg, Client }, 'band-toggle', bandShown)
     const textCols = width - 2
     const todoRow = (st: BandPlan['steps'][number], i: number) => {
       const done = st.status === 'completed'
@@ -2064,7 +2081,7 @@ export const register: Register = on => {
     }
     let tasks: unknown
     if (p && p.steps.length) {
-      const { row } = barRow({ Box, Text, Svg }, p, width, 0, bandButton, bandCols, 'pane')
+      const { row } = barRow({ Box, Text, Svg }, p, width, 0, bandButton, bandCols, 'pane', false, bandPx)
       tasks = (
         <Box key="tasks" flexDirection="column" width={width} marginBottom={1}>
           {row as never}
@@ -2078,7 +2095,7 @@ export const register: Register = on => {
       tasks = (
         <Box key="tasks" flexDirection="row" justifyContent="space-between" gap={1} width={width} marginBottom={1}>
           <Text dimColor>{NO_PLAN}</Text>
-          {bandButton}
+          {bandButton as never}
         </Box>
       )
     }
@@ -2137,18 +2154,11 @@ export const register: Register = on => {
     // Ramzi's patch: the row is barRow, which the Tasks pane draws too.
     const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : null
     // Ramzi's patch: an open eye in place of the ✕: it hides the bar from the chat, as the Tasks
-    // pane's eye-and-chat button does, which brings it back. A picture under a click layer on the
-    // desktop; a ◉ button elsewhere.
-    const Client = clientOf(els)
-    const dismiss =
-      Svg && Client ? (
-        eyeChip({ Box, Svg, Client }, 'band-hide', true, false, 'hide this bar from the chat')
-      ) : (
-        <Button key="band-hide" label="◉" plain dimColor onPress={() => undefined} />
-      )
+    // pane's eye-and-chat button does, which brings it back (bandEye).
+    const { el: dismiss, px: dismissPx } = bandEye({ Box, Button, Svg, Client: clientOf(els) }, 'band-hide', true)
     if (!Svg) terminalBand = true
     const tick = Svg ? 0 : (await $.state.get(SHIM)).value ?? 0
-    const { row, w, line } = barRow({ Box, Text, Svg }, p, cols, tick, dismiss, 0, 'band', true, eyeChipW(false))
+    const { row, w, line } = barRow({ Box, Text, Svg }, p, cols, tick, dismiss, 0, 'band', true, dismissPx)
     return (
       <Box flexDirection="column">
         {rest as never}

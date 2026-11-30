@@ -39,7 +39,7 @@ function expectTwoLooks(box: Node | undefined, grey: RegExp) {
 }
 
 // Ramzi's patch: what a pane mod's eye reads: the drawn eye's alt on the desktop app, the button's
-// word in the terminal.
+// word in the terminal, and in a cloud session the action its Button names (Hide pane while open).
 type Found = { text?: string; props: Record<string, unknown> }
 type Finder = { find: (q: object) => Promise<unknown>; findAll: (q: object) => Promise<unknown[]> }
 async function eyeSays(v: Finder, surface: string, title: string, name: string) {
@@ -49,6 +49,7 @@ async function eyeSays(v: Finder, surface: string, title: string, name: string) 
     return alt.endsWith('open') ? 'open' : alt.endsWith('closed') ? 'closed' : ''
   }
   const text = ((await v.find({ key: `show-${name}` })) as Found | undefined)?.text ?? ''
+  if (surface === 'cloud') return text === 'Hide pane' ? 'open' : text === 'Show pane' ? 'closed' : ''
   return /Open/.test(text) ? 'open' : /Closed/.test(text) ? 'closed' : ''
 }
 
@@ -119,6 +120,11 @@ for (const surface of ['desktop', 'terminal', 'cloud'] as const) {
       expect(await v.findAll({ type: 'Client' }), 'a cloud session draws no Client').toEqual([])
       expect(((await v.findAll({ type: 'Svg' })) as Found[]).some(p => p.props.alt === 'Cache Clock icon'), 'it still draws the pictures').toBe(true)
       for (const key of ['toggle-cache-clock', 'show-tasks-and-agents', 'toggle-tasks-and-agents']) expect(await v.find({ key, type: 'Button' }), `${key} is a Button`).toBeDefined()
+      // Ramzi's patch: each Button says what its press does, never a state word.
+      const says = async (key: string) => ((await v.find({ key, type: 'Button' })) as Found | undefined)?.text
+      expect(await says('show-tasks-and-agents'), 'a closed pane: Show pane').toBe('Show pane')
+      expect(await says('show-cache-clock'), 'a shown band mod: Hide').toBe('Hide')
+      expect(await says('toggle-cache-clock'), 'a mod switched on: Turn off').toBe('Turn off')
     }
     expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
     // Ramzi's patch: one sentence a line, each a bullet.
@@ -135,6 +141,7 @@ for (const surface of ['desktop', 'terminal', 'cloud'] as const) {
     expect(sw, 'switches.json written under the home folder').not.toBe('')
     expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock off').toEqual({ 'cache-clock': false })
     expect(await v.find({ text: 'Cache Clock is off in every chat.' }), 'note after the press').toBeDefined()
+    if (surface === 'cloud') expect(((await v.find({ key: 'toggle-cache-clock', type: 'Button' })) as Found | undefined)?.text, 'switched off: Turn on').toBe('Turn on')
 
     // Ramzi's patch: this part pressed Hide, then Show, on the global "tasks-and-agents:hidden" flag.
     // The eye now means "its pane is open in this chat": closed at the start, a press asks to open,
@@ -182,7 +189,7 @@ for (const surface of ['desktop', 'terminal', 'cloud'] as const) {
   })
 }
 
-for (const surface of ['desktop', 'terminal'] as const) {
+for (const surface of ['desktop', 'terminal', 'cloud'] as const) {
   test(`Shown/Hidden on Cache Clock flips its hidden key (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const find = (end: string) => Object.keys(files).find(k => k.endsWith(end))
@@ -204,10 +211,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
       return { value: undefined } as never
     })
     on('fs.list', async ($, e) => ({ value: knownList((e as { path?: string }).path ?? '') }) as never)
-    mock.env(on, {})
+    mock.env(on, surface === 'cloud' ? CLOUD : {})
 
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
+    const drawnOn = surface === 'cloud' ? 'desktop' : surface
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: drawnOn, isInteractive: true } as never)
+    const v = await $.ui.mount({ plugin: 'mods', surface: drawnOn, component: 'Pane', requestId: 'mods', props })
+    const says = async () => ((await v.find({ key: 'show-cache-clock', type: 'Button' })) as Found | undefined)?.text
+    if (surface === 'cloud') expect(await says(), 'shown: the Button says Hide').toBe('Hide')
     await hit(v as never, surface, 'show-cache-clock')
     const sw = find('/.claude/mods/switches.json') ?? ''
     expect(JSON.parse(files[sw] ?? '{}'), 'hidden key set').toEqual({ 'cache-clock:hidden': true })
@@ -223,7 +233,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
         expect(box?.hover, 'no square hover background').toBeUndefined()
         expectTwoLooks(box, key === 'show-cache-clock' ? /rx="6" fill="#8080802e"/ : /rx="9" fill="#8080802e"/)
       }
-    } else expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
+    } else if (surface === 'cloud') expect(await says(), 'hidden: the Button says Show').toBe('Show')
+    else expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
     expect(find('/.claude/mods/.open-cache-clock-sid-123'), 'a band mod needs no open request').toBeUndefined()
 
     await hit(v as never, surface, 'show-cache-clock')

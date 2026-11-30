@@ -7028,6 +7028,63 @@ test('a cloud session draws no Client: rows, the root, the header buttons and th
   await ui.unmount()
 })
 
+// Ramzi's patch: a cloud Button's press carries no ctrl or shift, so there a toolbar Button "Select
+// several" makes a plain press on a row add or drop it (ctrl+click's path, clickEntry) until "Done
+// selecting"; the desktop, whose clicks carry modifiers, has no such button.
+test('a cloud session selects several rows through Select several; the desktop has no such button', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const clock = world(on, {
+    os: 'linux', env: { HOME: '/home/k', CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE: 'cloud_default' }, cwd: root, top: root,
+    dirs: { [root]: [['src', 'dir'], ['a.ts', 'file'], ['b.md', 'file']], [`${root}/src`]: [['c.ts', 'file']] },
+    status: '## main\0', numstat: '',
+  }, ran)
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(80) })
+  await clock.settle()
+  const says = async () => ((await ui.find({ key: 'button-several', type: 'Button' })) as { text?: string } | undefined)?.text
+  const picked = async () => (await noteIds($)).sort()
+  expect(await says(), 'the button names its action').toBe('Select several')
+  // Off: a plain press selects only the row pressed.
+  await ui.press({ key: `press:${root}/a.ts` })
+  await clock.settle()
+  expect(await picked(), 'one row').toEqual([`${root}/a.ts`])
+
+  await ui.press({ key: 'button-several' })
+  await clock.settle()
+  expect(await says(), 'on, it offers to stop').toBe('Done selecting')
+  for (const name of ['b.md', 'src']) {
+    await ui.press({ key: `press:${root}/${name}` })
+    await clock.settle()
+  }
+  expect(await picked(), 'each press adds its row, a folder too').toEqual([`${root}/a.ts`, `${root}/b.md`, `${root}/src`])
+  expect(deskRows(await ui.drawn()), 'a press on a folder adds it, never opens it').not.toContain(`${root}/src/c.ts`)
+  await ui.press({ key: `press:${root}/b.md` })
+  await clock.settle()
+  expect(await picked(), 'a second press drops it, and opens nothing').toEqual([`${root}/a.ts`, `${root}/src`])
+
+  await ui.press({ key: 'button-several' })
+  await clock.settle()
+  expect(await says(), 'off again').toBe('Select several')
+  await ui.press({ key: `press:${root}/b.md` })
+  await clock.settle()
+  expect(await picked(), 'a plain press selects one row again').toEqual([`${root}/b.md`])
+  await ui.unmount()
+})
+
+test('the desktop draws no Select several: its clicks carry ctrl and shift', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.ts', 'file']] }, status: '## main\0', numstat: '' }, ran)
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(80) })
+  await clock.settle()
+  expect(await ui.find({ key: 'button-several' }), 'no Select several').toBeUndefined()
+  await ui.unmount()
+})
+
 // Ramzi's patch: the desktop's Preview tab (previewtab.tsx): a pane of its own, opened on demand, that
 // follows the tree's selection.
 const TAB_WORLD = (root: string, extra: Partial<World> = {}): World => ({

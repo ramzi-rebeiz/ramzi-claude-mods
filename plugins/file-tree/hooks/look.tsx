@@ -51,7 +51,8 @@ export function twoLooks(els: Pick<Elements['desktop'], 'Box' | 'Svg'>, key: str
 const SHIMMER = Object.fromEntries(Object.entries(TONES).map(([k, v]) => [k, { bright: v.bright, dim: v.dim }]))
 const LIGHT_SHIMMER = Object.fromEntries(Object.entries(LIGHT_TONES).map(([k, v]) => [k, { bright: v.bright, dim: v.dim }]))
 export const DESK_ICON_COLS = 3
-const TOGGLES = ['cwd', 'hidden', 'size', 'split', 'autocollapse', 'shimmer']
+// Ramzi's patch: several (a cloud session's Select several) is lit while it is on.
+const TOGGLES = ['cwd', 'hidden', 'size', 'split', 'autocollapse', 'shimmer', 'several']
 // Ramzi's patch: edits is the button that clears the dots on Claude's changes; its desktop icon carries their count, as the outside badge does.
 export const WORDS: Record<string, string> = { up: 'up', cwd: 'cwd', refresh: 'sync', hidden: 'dots', size: 'size', collapse: 'fold', autocollapse: 'auto', split: 'split', unselect: 'clear', edits: 'changed' }
 

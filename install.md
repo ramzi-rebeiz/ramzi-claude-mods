@@ -19,6 +19,11 @@ claude plugin install context-inventory@ramzi-claude-mods
 claude plugin install mods@ramzi-claude-mods
 ```
 
+**Install-8. In a cloud environment's setup script, run Install-2's commands, file-tree's `--config`
+flags included, then `claude plugin update <mod>@ramzi-claude-mods` for each of the four.** The
+first cloud test (2026-11-30) ran `install` alone and loaded an old snapshot of the mods, and its
+script left out the flags, so its log said 31 userConfig options were unset (Install-4).
+
 **Install-3. On Windows, run the desktop app's own CLI when `claude` is not on PATH.** The app
 ships it at `%APPDATA%\Claude\claude-code\<version>\<hash>\claude.exe`.
 

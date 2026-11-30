@@ -30,10 +30,12 @@ const nameShown = (name: string) => ([...name].length > NAME_MAX ? `${[...name].
 const ICON_PX = 24
 const GAP_PX_HEAD = 8
 // Header buttons folded behind ⋯ first when the pane is narrow, least needed first.
-const DROP_ORDER = ['autocollapse', 'size', 'collapse', 'shimmer', 'refresh', 'split', 'hidden', 'cwd', 'up', 'unselect', 'outside', 'edits']
+const DROP_ORDER = ['autocollapse', 'size', 'collapse', 'shimmer', 'refresh', 'split', 'hidden', 'cwd', 'up', 'unselect', 'outside', 'edits', 'several']
+// Ramzi's patch: a word button's room on the desktop beside its letters: the Button's own padding.
+const WORD_PAD_PX = 2 * COL_PX
 
 export function toolbarOf(c: Look & Layout) {
-  const { e, t, unicode, desk, theme, gitColors, addColor, accentText, picked } = c
+  const { e, t, unicode, desk, theme, gitColors, addColor, accentText, picked, clicks } = c
   const totals: [number, number] = t.top ? (t.diff[t.root] ?? [0, 0]) : [0, 0]
   const countSegs = (c: [number, number, number] | undefined): Seg[] => {
     if (!c) return []
@@ -46,7 +48,12 @@ export function toolbarOf(c: Look & Layout) {
   const rootCounts = t.top ? countSegs(t.counts[t.root]) : []
   // Ramzi's patch: the dots on Claude's changes get one clear button, shown only while some are there, with their count beside it.
   const edited = Object.keys(t.edits ?? {}).filter(id => id !== t.root && inside(t.root, id)).length
+  // Ramzi's patch: in a cloud session no press carries ctrl or shift, so this word Button turns a plain
+  // press on a row into ctrl+click's add or drop (clickEntry) until it is pressed again. It names its
+  // action, never a state. `word`: drawn as its word on every surface, so the fit counts its letters.
+  const several = clicks ? [] : [{ id: 'several', label: ui.several ? 'Done selecting' : 'Select several', dim: !ui.several, hint: ui.several ? 'a press selects one row again' : 'a press on a row adds or drops it', icon: 'square-plus' as const, word: true }]
   const plainButtons = [
+    ...several,
     ...(edited ? [{ id: 'edits', label: `${unicode ? '●' : '\u{ea71}'} ${edited}`, dim: false, hint: `clear the dots on ${edited} file${edited === 1 ? '' : 's'} Claude changed`, icon: 'circle-dot' as const, count: edited }] : []),
     ...(guarding.outside.length ? [{ id: 'outside', label: `${unicode ? '⚠' : '\u{ea6c}'} ${guarding.outside.length}`, dim: false, hint: `${guarding.outside.length} file${guarding.outside.length === 1 ? '' : 's'} written outside the repo`, icon: 'warning' as const }] : []),
     ...(picked.ids.length ? [{ id: 'unselect', label: unicode ? '⊘' : '\u{eabd}', dim: false, hint: 'clear selection', icon: 'ban' as const }] : []),
@@ -73,10 +80,10 @@ export function toolbarOf(c: Look & Layout) {
   const toolRoom = desk
     ? e.props.bodyColumns * COL_PX - namePx - GAP_PX_HEAD
     : e.props.bodyColumns - Math.min(header.length, NAME_MIN) - 4
-  type ToolButton = { id: string; label: string; dim: boolean; hint: string; icon: IconName; count?: number }
+  type ToolButton = { id: string; label: string; dim: boolean; hint: string; icon: IconName; count?: number; word?: boolean }
   // In columns (the terminal, and a tooltip's room); the desktop's fit uses fitWidth, in pixels.
-  const toolWidth = (list: ToolButton[], gap: number) => list.reduce((w, b) => w + (desk ? DESK_ICON_COLS + (b.count ? String(b.count).length + 1 : 0) : [...b.label].length), 0) + gap * Math.max(0, list.length - 1) + 1
-  const fitWidth = (list: ToolButton[]) => (desk ? list.reduce((w, b) => w + ICON_PX + (b.count ? (String(b.count).length + 1) * NAME_CHAR_PX : 0), 0) : toolWidth(list, 1))
+  const toolWidth = (list: ToolButton[], gap: number) => list.reduce((w, b) => w + (desk && !b.word ? DESK_ICON_COLS + (b.count ? String(b.count).length + 1 : 0) : [...b.label].length), 0) + gap * Math.max(0, list.length - 1) + 1
+  const fitWidth = (list: ToolButton[]) => (desk ? list.reduce((w, b) => w + (b.word ? [...b.label].length * NAME_CHAR_PX + WORD_PAD_PX : ICON_PX + (b.count ? (String(b.count).length + 1) * NAME_CHAR_PX : 0)), 0) : toolWidth(list, 1))
   const more: ToolButton = { id: 'more', label: unicode ? '⋯' : '\u{ea7c}', dim: !ui.moreOpen, hint: ui.moreOpen ? 'hide the other buttons' : 'more buttons', icon: 'ellipsis' }
   let fitted: ToolButton[] = buttons
   for (const drop of DROP_ORDER) {

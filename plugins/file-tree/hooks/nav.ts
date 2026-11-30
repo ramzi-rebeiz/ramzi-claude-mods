@@ -200,6 +200,11 @@ export async function pressHeader($: EngineInterface, id: string): Promise<void>
   else if (id === 'collapse' && !(await get($)).expanded.length) await expandAll($)
   else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
   else if (id === 'unselect') await unselect($)
+  // Ramzi's patch: a cloud session's Select several turns ctrl+click's add or drop on for a plain press.
+  else if (id === 'several') {
+    ui.several = !ui.several
+    void $.ui.invalidate('ui.render')
+  }
   else if (id === 'external' && t.preview) await openFile($, t.preview, { mode: '' })
   else if (id === 'split') await toggleSplit($)
   else if (id === 'shimmer') await pressButton($, 'shimmer')
