@@ -7172,6 +7172,23 @@ test('desktop Preview tab: a file Claude changed opens on its diff as the engine
   await ui.unmount()
 })
 
+// Ramzi's patch: d on a file with no changes shows the file in the tab, never a "no changes" toast.
+test('desktop Preview tab: d on a file with no changes opens it in the tab on the file, with no toast', { timeoutMs: 20_000 }, async ($, on) => {
+  const { clock, since, ui, hit, click, ran } = await tabStart($, on, { status: '## main\0', numstat: '', patch: '' })
+  await click('a.ts')
+  const before = ran.length
+  await ui.post({ key: 'd' }, hit('a.ts'))
+  await clock.settle()
+  expect(tabOpens(since), 'd opens the tab').toEqual(['Preview · a.ts'])
+  expect(ran.slice(before).filter(a => a[0] === 'toast'), 'no toast').toEqual([])
+  const preview = await previewTab($)
+  await clock.settle()
+  expect(JSON.stringify(await preview.drawn())).toContain('"source":"const a = 1\\nconst b = 2"')
+  expect(codes(await preview.drawn()).some(c => has(c, 'format') && c.format === 'diff')).toBe(false)
+  await preview.unmount()
+  await ui.unmount()
+})
+
 test('desktop Preview tab: a PNG and an SVG draw as one Svg embedding the image, a binary file and a PNG past the cap are one line with type and size, and a folder is a summary of its files and changes', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/proj'
   const { clock, ui, click, double } = await tabStart($, on, { dirs: { ...TAB_WORLD(root).dirs, [root]: [...(TAB_WORLD(root).dirs[root] ?? []), ['huge.png', 'file']] }, sizes: { [`${root}/huge.png`]: 2_000_000 } })

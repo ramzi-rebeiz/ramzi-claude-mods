@@ -17,7 +17,7 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
-import { PRESS, PREVIEW } from './consts'
+import { PRESS } from './consts'
 import { loadCloud, PANE_START_DELAY_MS } from './platform'
 import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
 import { grepMove, grepOn } from './grep'
@@ -31,6 +31,10 @@ import { closeTab, renderTab, tabMessage, tabPress } from './previewtab'
 
 // Ramzi's patch: the plugin id is file-tree; the command stays /filetree.
 const PANE = 'file-tree'
+// Ramzi's patch: the Preview tab's pane id, written here as PANE is: the app reads a hook's requestId
+// off this file's source, and an id imported from consts.ts read as unknown, so the tab never drew in
+// the app (File Tree 0.25.0). consts.ts keeps the same id for the other modules; a test holds them equal.
+const PREVIEW = 'file-preview'
 const TREE = { plugin: 'file-tree', key: 'tree' } as const
 const GIT_POLL_MS = 2000
 // Ramzi's patch: the switchboard's open and close requests are read this often (asks.ts); the 2 s

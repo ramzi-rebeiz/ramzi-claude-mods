@@ -17,6 +17,7 @@ import { rowsOf } from './order'
 import { openFile } from './editor'
 import { wantCounts } from './sizes'
 import { goTo } from './nav'
+import { appendLog } from './platform'
 import type { ButtonProps } from './button'
 
 // Ramzi's patch: the desktop's Preview tab, a pane of its own (PREVIEW) beside the tree. It shows the
@@ -54,7 +55,8 @@ export async function showTab($: EngineInterface, path: string, o: { diff: boole
   if (o.loaded) previewing.previewed = o.loaded
   if (previewing.deskLine && previewing.deskLine.path !== path) previewing.deskLine = null
   tab.title = titleOf(path)
-  await $.ui.open({ id: PREVIEW, title: tab.title }).catch(() => undefined)
+  // A refused open is logged, never swallowed: 0.25.0's tab failed to open in the app and said nothing.
+  await $.ui.open({ id: PREVIEW, title: tab.title }).catch(err => appendLog($, 'file-tree', `preview open: ${String(err instanceof Error ? err.message : err)}`))
   tab.open = true
   void $.ui.invalidate('ui.render')
 }

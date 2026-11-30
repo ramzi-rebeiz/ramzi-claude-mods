@@ -131,6 +131,8 @@ export async function diffFile($: EngineInterface, path: string): Promise<void> 
     if (deskPreview() && tab.open && tab.path === path && tab.diff) return showTab($, path, { diff: false })
     if (!deskPreview() && t.preview === path && previewing.previewed?.path === path && previewing.previewed.diff) return folder ? closePreview($) : showPreview($, path)
     const diff = await diffPreview($, path, folder)
+    // Ramzi's patch: on the desktop, d on a file with no changes shows the file in the Preview tab.
+    if (!diff && deskPreview() && !folder) return showPreview($, path)
     if (!diff) {
       $.ui.toast(`no changes in ${shortPath(path)}`)
       return
