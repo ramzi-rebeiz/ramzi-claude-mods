@@ -56,8 +56,15 @@ const BAD = '#dc2626'
 const FABLE = '#a78bfa'
 const EYE_ON = '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
 const EYE_OFF = '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>'
-const eyeSvg = (open: boolean) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? EYE_ON : EYE_OFF}</svg>`
+// Ramzi's patch: an eye button drawn as one picture, as the Mods pane's eyes are: a rounded border,
+// no fill (its Box greys under the pointer), the eye, and "chat" after it when `label` says so. One
+// row tall: a Box border would take a row above and below on the desktop.
+const EYE_CHIP_H = 20
+const eyeChipW = (label: boolean) => (label ? 56 : 26)
+const eyeChipSvg = (open: boolean, label: boolean) => {
+  const w = eyeChipW(label)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${EYE_CHIP_H}" viewBox="0 0 ${w} ${EYE_CHIP_H}"><style>.r{stroke:#80808080}.t{fill:#6b6b6b}@media (prefers-color-scheme: dark){.t{fill:#a3a3a3}}</style><rect class="r" x="0.5" y="0.5" width="${w - 1}" height="${EYE_CHIP_H - 1}" rx="6" fill="none"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? EYE_ON : EYE_OFF}</g>${label ? `<text class="t" x="24" y="14" font-family="${FONT}" font-size="12">chat</text>` : ''}</svg>`
+}
 // The task bar is a purple gradient, light at the start and deep at the head (after Johnny's Savvy Progress).
 const P_LIGHT = '#c4b5fd'
 const P_MID = '#8b5cf6'
@@ -684,7 +691,7 @@ async function finish($: EngineInterface, id: string, phase: HelperPhase, usage:
 const STEP_TOOL = 'mcp__tasks-and-agents__step'
 // Added to every subagent's brief at its spawn (see agent.spawn for why not prompt.compose).
 const STEP_PROMPT =
-  'Tasks and Agents: the person watches your progress on a card. Right after reading this brief, call mcp__tasks-and-agents__step with total (3 to 8 steps) and done 0, then again as each step finishes.'
+  'Report progress with mcp__tasks-and-agents__step: total (3-8) and done 0 now, then each time a step finishes, with a note naming the next step.'
 const MAX_REPORTED = 50
 
 /** The helper a subagent's call belongs to, adopted from $.agent.list() when its spawn was missed. */
@@ -1517,14 +1524,13 @@ export const register: Register = on => {
     // Ramzi's patch: a cheap progress report for subagents, which fills their card's bar.
     await $.tool.register({
       name: 'step',
-      description:
-        'Subagents: report how far you are, for the card the person watches. Send total (your steps, 3 to 8) and done 0 right after reading your brief, then done again as each step finishes.',
+      description: 'Subagents: report progress for the card the person watches. Call with total (3-8) and done 0 first, then as each step finishes.',
       inputSchema: {
         type: 'object',
         properties: {
-          done: { type: 'integer', minimum: 0, description: 'Steps finished so far.' },
-          total: { type: 'integer', minimum: 1, description: 'All your steps.' },
-          note: { type: 'string', description: 'The step now under way, in a few words.' },
+          done: { type: 'integer', minimum: 0, description: 'Steps done.' },
+          total: { type: 'integer', minimum: 1 },
+          note: { type: 'string', description: 'Step now under way, a few words.' },
         },
         required: ['done', 'total'],
       },
@@ -1961,13 +1967,12 @@ export const register: Register = on => {
     // Ramzi's patch: an eye and the word "chat": the eye open while the bar shows above the chat,
     // crossed out while it is hidden. On the desktop the eye is a picture under a click layer.
     const Client = 'Client' in els ? els.Client : null
-    // The eye, " chat" and the padding.
-    const bandCols = 9
+    // The eye button's 56 pixels, at about 8 a column.
+    const bandCols = 8
     const bandButton =
       Svg && Client ? (
-        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} backgroundColor="#8080801f" paddingX={1} hover={{ backgroundColor: '#80808047' }}>
-          <Svg key={`band-eye-${bandShown ? 'open' : 'shut'}`} source={eyeSvg(bandShown)} alt={bandShown ? 'bar shown in chat' : 'bar hidden from chat'} width={16} height={16} />
-          <Text dimColor>{' chat'}</Text>
+        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} hover={{ backgroundColor: '#8080802e' }}>
+          <Svg key={`band-eye-${bandShown ? 'open' : 'shut'}`} source={eyeChipSvg(bandShown, true)} alt={bandShown ? 'bar shown in chat' : 'bar hidden from chat'} width={eyeChipW(true)} height={EYE_CHIP_H} />
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="band-toggle" module="./hit.tsx" props={{ id: 'band-toggle' }} width="100%" height="100%" />
           </Box>
@@ -2074,8 +2079,8 @@ export const register: Register = on => {
     const Client = 'Client' in els ? els.Client : null
     const dismiss =
       Svg && Client ? (
-        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} backgroundColor="#8080801f" paddingX={1} hover={{ backgroundColor: '#80808047' }}>
-          <Svg key="band-hide-eye" source={eyeSvg(true)} alt="hide this bar from the chat" width={16} height={16} />
+        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} hover={{ backgroundColor: '#8080802e' }}>
+          <Svg key="band-hide-eye" source={eyeChipSvg(true, false)} alt="hide this bar from the chat" width={eyeChipW(false)} height={EYE_CHIP_H} />
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="band-hide" module="./hit.tsx" props={{ id: 'band-hide' }} width="100%" height="100%" />
           </Box>

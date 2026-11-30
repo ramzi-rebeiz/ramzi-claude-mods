@@ -541,17 +541,6 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('ui.press', { plugin: 'context-inventory', element: 'hide' }, async ($, e) => {
-    await closePane($)
-    try {
-      // Ramzi's patch: Hide closes the pane in this chat only.
-      $.ui.toast('Context Inventory closed. Type /context-inventory or press its eye in /mods to open it again.')
-    } catch {
-      // The toast is only a hint.
-    }
-    return { element: e.element }
-  })
-
   // Connectors with no known key (an unmapped server).
   on('ui.press', { plugin: 'context-inventory' }, async ($, e, next) => {
     const key = e.element.slice(2)
@@ -727,9 +716,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" width={width}>
-        <Box key="top" flexDirection="row" justifyContent="flex-end" width={width}>
-          <Button key="hide" label="Hide" dimColor onPress={() => undefined} />
-        </Box>
+        {/* Ramzi's patch: no Hide button; the tab's ✕ closes the pane. */}
         {section('connectors', 'Connectors', String(conns.length), connectorBody)}
         {section('files', 'Context files', String(files.length), fileBody)}
         {section('skills', 'Skills', String(skills.length), skillBody)}

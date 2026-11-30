@@ -22,7 +22,7 @@
       "name": "tasks-and-agents",
       "source": "./plugins/tasks-and-agents",
       "description": "Tasks and Agents: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane, Tasks, with the task list and one live card per subagent",
-      "version": "0.15.0",
+      "version": "0.15.1",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
@@ -32,7 +32,7 @@
       "name": "context-inventory",
       "source": "./plugins/context-inventory",
       "description": "Context Inventory: a side pane, Context, that lists the connectors, context files and skills this chat used",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
@@ -42,7 +42,7 @@
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every installed mod by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

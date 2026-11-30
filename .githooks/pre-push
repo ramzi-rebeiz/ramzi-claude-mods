@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuse a push that breaks the mod contract in CLAUDE.md (scripts/check-mods.py).
+# Turned on once per clone with: git config core.hooksPath .githooks
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check-mods.py"

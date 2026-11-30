@@ -242,7 +242,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   // Ramzi's patch: these two tests said Hide wrote the global "context-inventory:hidden" flag and that
   // the flag kept the pane from opening. The pane now opens and closes in one chat, and keeps the
   // marker the switchboard's eye reads.
-  test(`Hide closes the pane in this chat only, writes no flag and drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`no Hide button: the pane opens with its command and writes its marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const opened: string[] = []
     const clock = setup(on, files, opened, [])
@@ -252,10 +252,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.command.run({ command: 'context-inventory', args: '' } as never)
     expect(MARK in files, 'the marker says open').toBe(true)
     const ui = await $.ui.mount({ plugin: 'context-inventory', surface, component: 'Pane', requestId: 'context-inventory', props: paneProps })
-    expect(await ui.find({ key: 'hide' }), 'a Hide button').toBeDefined()
-    await ui.press({ key: 'hide' })
-    expect(opened, 'the pane closed').toContain('closed:context-inventory')
-    expect(MARK in files, 'the marker goes').toBe(false)
+    // Ramzi's patch: no Hide button; the tab's ✕ closes the pane (the next test covers it).
+    expect(await ui.find({ key: 'hide' }), 'no Hide button').toBeUndefined()
     expect(SW in files, 'no flag written').toBe(false)
   })
 

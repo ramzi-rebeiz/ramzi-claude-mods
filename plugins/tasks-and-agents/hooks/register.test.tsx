@@ -907,7 +907,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
     if (surface === 'desktop') {
       expect((await pane.find({ key: 'band-toggle-box' }))?.props.position, 'a Box holds the eye and the word').toBe('relative')
-      expect(await pane.find({ type: 'Text', text: /^ chat$/ }), 'the word chat beside the eye').toBeDefined()
+      const chip = (await pane.findAll({ type: 'Svg' })).find(x => String(x.props.alt).startsWith('bar '))
+      expect(String(chip?.props.source ?? ''), 'the word chat inside the eye button').toMatch(/>chat</)
       expect(await pane.find({ key: 'band-toggle' }), 'the click layer').toBeDefined()
     }
     expect(await eye(), 'shown: open eye / ◉ chat').toBe(surface === 'desktop' ? 'bar shown in chat' : '◉ chat')

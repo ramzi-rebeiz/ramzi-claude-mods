@@ -4,14 +4,18 @@ The Claude Code mods Ramzi runs on every machine, as one plugin marketplace. His
 (`claude-user/ramzi.settings.json` in his config repo) name this marketplace once and enable
 each mod from it, so a machine with those settings installs all of them.
 
+Every mod keeps the contract in `CLAUDE.md` (switching off stops it at once, switching on opens
+its pane, its token cost is audited, one version in three places), which `scripts/check-mods.py`
+checks before each push; `CLAUDE.md` also holds Ramzi's standing style preferences.
+
 ## The mods
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.17.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.0) |
-| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.1) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.2) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.1) |
+| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.2) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.3) |
 
 ## Renamed ids
 
@@ -82,6 +86,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     deterministic mark is an abacus, since a cog reads as a settings button.
     0.6.2: switching a pane mod on also opens its pane in this chat; the token tip is revealed by
     hovering the name or mark (the keyed title box), the pattern that works in the app.
+    0.6.3: the token tip shows only while the pointer is on the mark, drawn over the rows below
+    and kept out of the eye and switch columns; the eyes and switches grey under the pointer.
   - `mods` 0.5.10 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
@@ -107,6 +113,7 @@ machine that installed the old ids must uninstall them and install the new ones.
     `/inventory`) is shown as Context Inventory, its tab Context, and has no To-do section: the
     task list lives in tasks-and-agents' pane.
     0.6.1: switched off, its pane closes at once, as Tasks and Agents' does.
+    0.6.2: no Hide button; the tab's ✕ closes the pane.
   - `tasks-and-agents` 0.8.0 (Ben AI's `helper-desk`, command `/tasks-agents`, his `/helpers`)
     is shown as Tasks and Agents, its tab Tasks. It follows the Claude
     desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by
@@ -165,6 +172,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     brightens under the pointer; a press redraws the bar and the pane at once, and is logged in
     `~/.claude/mods-logs/tasks-and-agents.log`.
     0.15.0: no pane-wide Expand; an arrow left of each card's bar opens that card's step list.
+    0.15.1: the eye buttons are one picture each, a rounded outline with no fill that greys under
+    the pointer; the step tool's definition and brief line say the same in fewer words.
 
 ## Install
 

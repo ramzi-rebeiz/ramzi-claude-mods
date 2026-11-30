@@ -595,7 +595,7 @@ export const register: Register = on => {
     // key carries its state, so a flip draws the new one.
     const hitBox = (key: string, state: string, source: string, alt: string, width: number, height: number) =>
       Svg && Client ? (
-        <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
+        <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center" hover={{ backgroundColor: '#8080802e' }}>
           <Svg key={`${key}-pic-${state}`} source={source} alt={alt} width={width} height={height} />
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
@@ -617,25 +617,26 @@ export const register: Register = on => {
       const ai = AI[m.name]
       // Ramzi's patch: after the name, a crab for a mod that spends AI tokens or an abacus for one that is
       // 100% deterministic, with what it costs on hover (the engine's hover reveal, theme colours).
-      // Ramzi's patch: the tip is an unkeyed hidden Box after the row, inside the keyed title Box; the
-      // engine reveals it while the pointer is on the name or the mark (its nearest keyed Box is the
-      // title Box), in the flow under the name so the row's eye and switch never cover it. The hidden
-      // Box must stay unkeyed: the engine refuses a hover target that is itself drawn hidden.
+      // Ramzi's patch: the tip is an unkeyed hidden Box inside the mark's own keyed Box, so the engine
+      // reveals it only while the pointer is on the mark itself (its nearest keyed Box). It is absolute,
+      // so it paints over the rows without pushing them, and the eye and switch hit layers (relative
+      // Boxes drawn after the title) paint over it. It opens downward, starts at the text column's left
+      // (a negative left of the title's length plus the mark's margin) and is as wide as the text
+      // column, so it never reaches the controls. The hidden Box must stay unkeyed: the engine refuses
+      // a hover target that is itself drawn hidden.
       const title =
         drawn && ai ? (
-          <Box key={`title-${m.name}`} flexDirection="column">
-            <Box flexDirection="row" alignItems="center">
-              <Text bold dimColor={off} wrap="truncate-end">
-                {m.title}
-              </Text>
-              <Box key={`ai-${m.name}`} flexShrink={0} marginLeft={1}>
-                <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} />
+          <Box key={`title-${m.name}`} flexDirection="row" alignItems="center">
+            <Text bold dimColor={off} wrap="truncate-end">
+              {m.title}
+            </Text>
+            <Box key={`ai-${m.name}`} position="relative" flexShrink={0} marginLeft={1}>
+              <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} />
+              <Box display="none" hover={{ display: 'flex' }} position="absolute" top={1} left={-(m.title.length + 1)} width={width} backgroundColor="text" paddingX={1}>
+                <Text color="inverseText" wrap="wrap">
+                  {ai.tip}
+                </Text>
               </Box>
-            </Box>
-            <Box display="none" hover={{ display: 'flex' }} backgroundColor="text" paddingX={1} marginY={0}>
-              <Text color="inverseText" wrap="wrap">
-                {ai.tip}
-              </Text>
             </Box>
           </Box>
         ) : (

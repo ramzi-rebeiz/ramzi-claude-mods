@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Check every mod in this marketplace against the contract in CLAUDE.md (Mods-1 to Mods-4).
+
+    python3 scripts/check-mods.py              before a push (the .githooks/pre-push hook runs it)
+    python3 scripts/check-mods.py --installed  after a release, also checks the copies agree (Mods-5)
+
+Exits 1 and lists every failure; prints "ok" otherwise.
+"""
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MARKET = 'ramzi-claude-mods'
+failures: list[str] = []
+
+
+def fail(msg: str) -> None:
+    failures.append(msg)
+
+
+def hooks_source(plugin: pathlib.Path) -> str:
+    """Every hook module but the tests, as the Mods pane reads them to pick a switch."""
+    out = []
+    for f in sorted((plugin / 'hooks').glob('*')):
+        if f.suffix in ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs') and '.test.' not in f.name:
+            out.append(f.read_text())
+    return '\n'.join(out)
+
+
+def git(*args: str, cwd: pathlib.Path = ROOT) -> str:
+    return subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True).stdout.strip()
+
+
+market = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text())
+readme = (ROOT / 'README.md').read_text()
+mods_src = hooks_source(ROOT / 'plugins/mods')
+ai_table = mods_src[mods_src.find('const AI: Record'):]
+ai_table = ai_table[: ai_table.find('\n}\n')]
+
+for entry in market['plugins']:
+    name, version = entry['name'], entry['version']
+    plugin = ROOT / entry['source']
+    manifest = json.loads((plugin / '.claude-plugin/plugin.json').read_text())
+
+    # Mods-4: one version in three places.
+    if manifest.get('version') != version:
+        fail(f'{name}: plugin.json says {manifest.get("version")}, marketplace.json says {version}')
+    row = next((ln for ln in readme.splitlines() if ln.startswith(f'| `{name}`')), '')
+    got = re.search(r'patched \(([0-9.]+)\)', row)
+    if not got or got.group(1) != version:
+        fail(f'{name}: README row says {got.group(1) if got else "no version"}, marketplace.json says {version}')
+
+    if name == 'mods':
+        continue
+    src = hooks_source(plugin)
+    # Mods-1: it reads its own switch and closes its pane when off.
+    if 'switches.json' not in src:
+        fail(f'{name}: its hooks never read switches.json, so the Mods pane cannot switch it in the open chat')
+    if f"'{name}'" not in src and f'"{name}"' not in src:
+        fail(f'{name}: its hooks never name its own key "{name}"')
+    has_pane = "component: 'Pane'" in src or 'component: "Pane"' in src
+    if has_pane and 'ui.close' not in src:
+        fail(f'{name}: it draws a pane but never closes it (ui.close), so switching off leaves the tab open')
+    if '$.tool.register' in src and 'isDeferred: true' not in src:
+        fail(f'{name}: it registers a tool but never defers it, so switched off its definition still rides in every request')
+    # Mods-3: its token cost is audited in the Mods pane.
+    if f"'{name}'" not in ai_table:
+        fail(f'{name}: no entry in the AI table of plugins/mods/hooks/register.tsx (Mods-3)')
+    # Mods-6: it has tests.
+    if not list(plugin.glob('hooks/*.test.*')) and not list(plugin.glob('tests/*.test.*')):
+        fail(f'{name}: no tests')
+
+if '--installed' in sys.argv:
+    # Mods-5: this clone, GitHub, Claude Code's marketplace clone and the installed versions agree.
+    if git('status', '--porcelain'):
+        fail('this clone has uncommitted changes')
+    git('fetch', '-q', 'origin')
+    head, remote = git('rev-parse', 'HEAD'), git('rev-parse', 'origin/main')
+    if head != remote:
+        fail(f'this clone is at {head[:7]}, GitHub origin/main at {remote[:7]}: push or pull')
+    clone = pathlib.Path.home() / '.claude/plugins/marketplaces' / MARKET
+    if not clone.exists():
+        fail(f'no marketplace clone at {clone}')
+    elif git('rev-parse', 'HEAD', cwd=clone) != head:
+        fail(f'Claude Code\'s marketplace clone is at {git("rev-parse", "HEAD", cwd=clone)[:7]}, this clone at {head[:7]}: run claude plugin marketplace update {MARKET}')
+    listing = subprocess.run(['claude', 'plugin', 'list'], capture_output=True, text=True).stdout
+    for entry in market['plugins']:
+        hit = re.search(rf'{re.escape(entry["name"])}@{MARKET}\s*\n\s*Version:\s*(\S+)', listing)
+        if not hit:
+            fail(f'{entry["name"]}: not installed from {MARKET}')
+        elif hit.group(1) != entry['version']:
+            fail(f'{entry["name"]}: installed {hit.group(1)}, released {entry["version"]}: run claude plugin update {entry["name"]}@{MARKET}')
+
+if failures:
+    print('check-mods: the contract in CLAUDE.md is not met:', file=sys.stderr)
+    for f in failures:
+        print(f'  - {f}', file=sys.stderr)
+    sys.exit(1)
+print('ok')
