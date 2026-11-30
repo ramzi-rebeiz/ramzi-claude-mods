@@ -89,6 +89,17 @@ for rel, holders in SHARED.items():
     if len(set(copies.values())) > 1:
         fail(f'{rel} differs between {", ".join(copies)}: change one copy, then copy it to the others')
 
+# The app picks which hook draws a pane, and which pane a message or press goes to, from each hook's
+# matcher as it reads it off the source, the reading `claude plugin validate` prints. A ui.render
+# matcher or a requestId it cannot read prints as `=?` and never draws in the app, though the test
+# engine still routes it: File Tree 0.25.0's Preview tab, its id imported from another module, never
+# opened. Matchers built in a loop (`element: \`c:${key}\``) also print `=?` and do work, so only these fail.
+for entry in market['plugins']:
+    out = subprocess.run(['claude', 'plugin', 'validate', str(ROOT / entry['source'])], capture_output=True, text=True)
+    for m in sorted(set(re.findall(r'[\w.]+\{[^}]*\}', out.stdout + out.stderr))):
+        if 'requestId=?' in m or (m.startswith('ui.render{') and '=?' in m):
+            fail(f'{entry["name"]}: claude plugin validate reads the hook {m} as unknown, so the app never routes it: write the id as a literal in the file that registers the hook')
+
 if '--installed' in sys.argv:
     # Mods-5: this clone, GitHub, Claude Code's marketplace clone and the installed versions agree.
     if git('status', '--porcelain'):
