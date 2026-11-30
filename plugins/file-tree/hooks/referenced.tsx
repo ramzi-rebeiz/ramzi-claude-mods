@@ -82,7 +82,7 @@ function chipSvg(label: string, icon: string | null, over: boolean): { source: s
   return { source, width }
 }
 // An icon button: a 14 px icon in a 24 px rounded outline; the Preview tab draws its buttons with it too.
-const ICON_BTN_PX = 24
+export const ICON_BTN_PX = 24
 export const iconButtonSvg = (icon: string, over: boolean) =>
   svg(ICON_BTN_PX, `${outline(ICON_BTN_PX, over)}<g transform="translate(5 3)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner(icon)}</g>`)
 // The strip's eye: drawn.ts's eye button, shown, so it looks as the Tasks band's eye does.

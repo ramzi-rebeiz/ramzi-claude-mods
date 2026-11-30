@@ -4,7 +4,7 @@ import { previewing, guarding, settings, machine, pics, tab } from './state'
 import { deskPreview, showTab } from './previewtab'
 import { unlessAborted, shortPath, messageOf, osName, focusPane } from './util'
 import { OUTSIDE, PANE } from './consts'
-import { pictureKind } from './peek'
+import { pictureKind, extension } from './peek'
 import { formatSize, dirname } from './tree'
 import { git } from './gitstate'
 import { get, patch } from './store'
@@ -31,7 +31,7 @@ export async function loadPreview($: EngineInterface, path: string, line?: numbe
 }
 
 async function docText($: EngineInterface, path: string, page: number): Promise<string> {
-  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+  const ext = extension(path)
   const argv = ext === 'pdf' ? ['timeout', '10', 'pdftotext', '-f', String(page), '-l', String(page), '-layout', '--', path, '-'] : ext === 'docx' || ext === 'odt' || ext === 'rtf' ? ['timeout', '10', 'pandoc', '-t', 'gfm', '--wrap=none', '--', path] : []
   if (!argv.length) return ''
   if (ext === 'pdf' && !previewing.docCounts.has(path)) {
@@ -79,7 +79,7 @@ export async function readPreview($: EngineInterface, path: string, page = 1, li
       if (text.slice(0, 8000).includes('\0')) {
         text = ''
         // Ramzi's patch: the note names the file's type, by its extension.
-        const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase()
+        const ext = extension(path)
         note = `binary file${ext ? ` (.${ext})` : ''}, ${formatSize(stat.size)}`
       }
     }

@@ -9,8 +9,9 @@ import { diffWindow, diffCounts, GROUP } from './diff'
 import { inside, relative, formatSize } from './tree'
 import { shortPath, has } from './util'
 import { iconSvg, DESK, type IconName } from './svg'
-import { iconButtonSvg } from './referenced'
-import { pngSize } from './peek'
+import { iconButtonSvg, ICON_BTN_PX } from './referenced'
+import { pngSize, extension, isMarkdown } from './peek'
+import { BUTTON_PX, COL_PX } from './drawn'
 import { markdownSplit } from './refs'
 import { rowsOf } from './order'
 import { openFile } from './editor'
@@ -26,14 +27,10 @@ import type { ButtonProps } from './button'
 // The desktop is the surface the tree last drew on, as the native scroll is.
 export const deskPreview = () => ui.nativeScroll
 
-const BUTTON_PX = 24
-const BUTTON_H = 20
 // SvgProps' cap on `source`; a picture drawn whole must fit under it, its bytes as base64 and the
 // wrapper around them.
 const SVG_MAX = 131_072
 const IMAGE_BYTES = 96_000
-// A desktop column is about 8.6 CSS px (style-guide.md, Sizes).
-const COL_PX = 8.6
 const CHANGED_MAX = 50
 
 const selectionOf = (t: FileTree) => t.selected || t.cursor
@@ -76,9 +73,14 @@ function neighbour(t: FileTree, by: 1 | -1): string {
   return ''
 }
 
-// A press on one of the tab's buttons (button.tsx posts { press: true }).
+// A message from a header button's click layer (button.tsx posts { press: true }).
 export async function tabMessage($: EngineInterface, element: string, data: unknown): Promise<void> {
-  if (!has(data, 'press') || data.press !== true) return
+  if (has(data, 'press') && data.press === true) await tabPress($, element)
+}
+
+// A press of a header button (`element` is its key, button-pv-<id>): from its click layer's message, or
+// in a cloud session from the Button drawn in its place (register.tsx's ui.press hook): one path.
+export async function tabPress($: EngineInterface, element: string): Promise<void> {
   const t = await get($)
   if (element === 'button-pv-prev' || element === 'button-pv-next') {
     const id = neighbour(t, element === 'button-pv-prev' ? -1 : 1)
@@ -88,24 +90,6 @@ export async function tabMessage($: EngineInterface, element: string, data: unkn
     tab.key = ''
     void $.ui.invalidate('ui.render')
   } else if (element === 'button-pv-open' && tab.path) await openFile($, tab.path, settings.openWithSetting === 'preview' ? { mode: '' } : {})
-}
-
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-function bytesOf(b64: string): Uint8Array {
-  const out: number[] = []
-  let buf = 0
-  let bits = 0
-  for (const ch of b64) {
-    const v = B64.indexOf(ch)
-    if (v < 0) break
-    buf = ((buf << 6) | v) & 0xffffff
-    bits += 6
-    if (bits >= 8) {
-      bits -= 8
-      out.push((buf >> bits) & 255)
-    }
-  }
-  return Uint8Array.from(out)
 }
 
 // An SVG's own size: its width and height, else its viewBox, else the browser's default of 300 by 150.
@@ -127,7 +111,7 @@ function svgSize(text: string): { width: number; height: number } | null {
 
 // A PNG or SVG drawn whole, embedded in an Svg while it fits the Svg's cap; past it, a line saying so.
 async function picturePreview($: EngineInterface, path: string): Promise<Preview | null> {
-  const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase()
+  const ext = extension(path)
   if (ext !== 'png' && ext !== 'svg') return null
   const stat = await $.fs.stat(path).catch(() => null)
   if (!stat || stat.kind !== 'file') return null
@@ -135,7 +119,7 @@ async function picturePreview($: EngineInterface, path: string): Promise<Preview
   const big = { path, text: '', note: `${type}, ${formatSize(stat.size)}, too large to show here` }
   if (stat.size > IMAGE_BYTES) return big
   const { base64 } = await $.fs.read(path, { as: 'bytes' }).catch(() => ({ base64: '' }))
-  const size = ext === 'png' ? pngSize(bytesOf(base64.slice(0, 32))) : svgSize(String(await $.fs.read(path).catch(() => '')))
+  const size = ext === 'png' ? pngSize(Uint8Array.from(atob(base64.slice(0, 32)), c => c.charCodeAt(0))) : svgSize(String(await $.fs.read(path).catch(() => '')))
   if (!base64 || !size) return { path, text: '', note: `${type}, ${formatSize(stat.size)}, could not read it` }
   const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}"><image width="${size.width}" height="${size.height}" href="data:image/${ext === 'png' ? 'png' : 'svg+xml'};base64,${base64}"/></svg>`
   if (source.length > SVG_MAX) return big
@@ -161,7 +145,7 @@ async function loaded($: EngineInterface, t: FileTree): Promise<Preview | null> 
 
 export async function renderTab($: EngineInterface, e: PaneEvent): Promise<RenderElement> {
   const v = await lookOf($, e)
-  const { t, Box, Text, Client, Svg, elements, ground, mutedText, accentText, addColor, delColor, dc, tip } = v
+  const { t, unicode, Box, Text, Client, clicks, Svg, elements, ground, mutedText, accentText, addColor, delColor, dc, tip, labelButton } = v
   const { Code, Markdown } = elements
   if (!Svg) return <Box><Text {...mutedText}>The preview draws in the desktop app.</Text></Box>
   const sel = selectionOf(t)
@@ -187,17 +171,23 @@ export async function renderTab($: EngineInterface, e: PaneEvent): Promise<Rende
   const next = neighbour(t, 1)
   const open = settings.openWithSetting
   const openHint = !open || open === 'preview' ? 'open in the default app' : open === 'editor' ? 'open in the editor' : `open with ${open.split(/\s+/)[0]}`
-  const buttons: { id: string; icon: IconName; hint: string; off?: boolean }[] = [
-    { id: 'prev', icon: 'arrow-up', hint: 'previous file', off: !prev },
-    { id: 'next', icon: 'arrow-down', hint: 'next file', off: !next },
-    ...(changed(t, path) ? [{ id: 'diff', icon: (tab.diff ? (dir ? 'folder' : 'file-text') : 'diff') as IconName, hint: tab.diff ? (dir ? 'show the folder' : 'show the file') : 'show the changes' }] : []),
-    ...(!dir && path !== OUTSIDE ? [{ id: 'open', icon: 'external-link' as const, hint: openHint }] : []),
+  // label is the glyph or word a cloud session's Button shows in place of the drawn icon, as the
+  // terminal's preview names the same acts.
+  const words = settings.glyphSetting === 'text'
+  const buttons: { id: string; icon: IconName; label: string; hint: string; off?: boolean }[] = [
+    { id: 'prev', icon: 'arrow-up', label: words ? 'prev' : unicode ? '↑' : '\u{eaa1}', hint: 'previous file', off: !prev },
+    { id: 'next', icon: 'arrow-down', label: words ? 'next' : unicode ? '↓' : '\u{ea9a}', hint: 'next file', off: !next },
+    ...(changed(t, path) ? [{ id: 'diff', icon: (tab.diff ? (dir ? 'folder' : 'file-text') : 'diff') as IconName, label: tab.diff ? (dir ? 'folder' : 'file') : 'diff', hint: tab.diff ? (dir ? 'show the folder' : 'show the file') : 'show the changes' }] : []),
+    ...(!dir && path !== OUTSIDE ? [{ id: 'open', icon: 'external-link' as const, label: words ? 'open' : unicode ? '↗' : '\u{eb14}', hint: openHint }] : []),
   ]
   const button = (b: (typeof buttons)[number], i: number) => {
+    // A cloud session draws no Client (style-guide.md, Controls): the button is a Button by its glyph,
+    // keyed button-pv-<id> as the click layer is, so its press takes the layer's path (tabPress).
+    if (!clicks) return labelButton({ id: `pv-${b.id}`, label: b.label, dim: Boolean(b.off) })
     const pic = (over: boolean) => iconButtonSvg(iconSvg(b.icon, b.off ? DESK.edge : DESK.muted, 14), over && !b.off)
     return (
       <Box key={`pv-${b.id}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
-        {twoLooks({ Box, Svg }, `pv-${b.id}-icon`, { source: pic(false), alt: b.hint }, { source: pic(true), alt: b.hint }, BUTTON_PX, BUTTON_H)}
+        {twoLooks({ Box, Svg }, `pv-${b.id}-icon`, { source: pic(false), alt: b.hint }, { source: pic(true), alt: b.hint }, ICON_BTN_PX, BUTTON_PX)}
         <Box position="absolute" top={0} left={0} right={0} bottom={0}>
           <Client key={`button-pv-${b.id}`} module="./button.tsx" props={{ id: `pv-${b.id}`, label: '', dim: false } satisfies ButtonProps} width="100%" height="100%" />
         </Box>
@@ -205,7 +195,7 @@ export async function renderTab($: EngineInterface, e: PaneEvent): Promise<Rende
       </Box>
     )
   }
-  const markdown = /\.(md|markdown|mdx|docx|odt|rtf)$/i.test(path)
+  const markdown = isMarkdown(path)
   const code = (key: string, source: string, startLine?: number) =>
     markdown ? <Markdown key={key} text={source} /> : <Code key={key} source={source} path={path} {...(startLine ? { startLine } : {})} wrap="truncate-end" />
   let body: RenderElement

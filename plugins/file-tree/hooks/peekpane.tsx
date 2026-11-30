@@ -7,7 +7,7 @@ import { previewing, mapping, machine, settings } from './state'
 import { peekTarget, readPreview, previewLines } from './preview'
 import { inside, relative } from './tree'
 import { shortPath } from './util'
-import { pictureKind, picture, fitCells, pngOf } from './peek'
+import { pictureKind, picture, fitCells, pngOf, isMarkdown } from './peek'
 import { mapPane } from './mappane'
 import type { RowsProps } from './rows'
 
@@ -96,7 +96,7 @@ export async function peekPane($: EngineInterface, c: Look & Layout & Columns) {
     const lines = previewing.peeked.text.split('\n')
     const last = Math.max(0, lines.length - previewing.peekRows)
     start = Math.min(start, last)
-    const markdown = /\.(md|markdown|mdx|docx|odt|rtf)$/i.test(target)
+    const markdown = isMarkdown(target)
     const win = previewLines(previewing.peeked.text, start, previewing.peekRows, markdown)
     status = `${docKind === 'pdf' ? `p ${page}${previewing.docCounts.has(target) ? `/${previewing.docCounts.get(target)}` : ''} ` : ''}${previewing.peeked.text ? `${first + start + 1}–${first + Math.min(lines.length, start + previewing.peekRows)}/${first + lines.length}` : ''}`.trim()
     const size = Math.max(1, Math.round((previewing.peekRows * previewing.peekRows) / Math.max(1, lines.length)))

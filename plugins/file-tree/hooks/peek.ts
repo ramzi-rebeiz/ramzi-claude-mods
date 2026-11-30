@@ -102,11 +102,18 @@ function coderFor(path: string): string {
   return CODERS[ext] ?? DEMUXERS[ext] ?? DOCS[ext] ?? ''
 }
 
-function extension(path: string): string {
+// Ramzi's patch: exported, the one rule for a file's extension (lower case, '' without one) that every
+// preview asks (Mods-8).
+export function extension(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
 }
+
+// Ramzi's patch: a file every preview draws as Markdown (the documents pandoc turns into it too), for
+// the terminal's preview and peek and the desktop's Preview tab alike (Mods-8).
+const MARKDOWN = new Set(['md', 'markdown', 'mdx', 'docx', 'odt', 'rtf'])
+export const isMarkdown = (path: string) => MARKDOWN.has(extension(path))
 
 export function pictureKind(path: string): 'png' | 'image' | 'video' | 'pdf' | 'office' | '' {
   const ext = extension(path)

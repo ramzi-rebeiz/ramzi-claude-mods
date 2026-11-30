@@ -7048,7 +7048,8 @@ const TAB_WORLD = (root: string, extra: Partial<World> = {}): World => ({
 async function tabStart($: Engine, on: On, extra: Partial<World> = {}) {
   const root = '/home/k/proj'
   const w = TAB_WORLD(root, extra)
-  const clock = world(on, w, [])
+  const ran: Ran = []
+  const clock = world(on, w, ran)
   const since = opens.length
   await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
   await clock.settle()
@@ -7066,7 +7067,7 @@ async function tabStart($: Engine, on: On, extra: Partial<World> = {}) {
     await ui.post({ press: `${root}/${name}` }, hit(name))
     await clock.settle()
   }
-  return { root, w, clock, since, ui, hit, click, double }
+  return { root, w, clock, since, ui, hit, click, double, ran }
 }
 
 test('desktop Preview tab: never opened at the start nor by a click, a double-click opens it on the file with line numbers, and it follows the selection', { timeoutMs: 20_000 }, async ($, on) => {
@@ -7230,6 +7231,48 @@ test('desktop Preview tab: the wheel over it goes to the app, the whole file is 
   expect(closed).toContain('file-preview')
   expect(closed).toContain('file-tree')
   expect(root).toBe('/home/k/proj')
+  await preview.unmount()
+  await ui.unmount()
+})
+
+// Ramzi's patch: in a cloud session (CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE set) the Preview tab draws no
+// Client: its four header buttons are Buttons by their glyph, keyed as their click layers are, and each
+// still presses through the same path (tabPress).
+test('a cloud session: the Preview tab draws no Client, and its previous, next, diff and open buttons are Buttons that press', { timeoutMs: 20_000 }, async ($, on) => {
+  const { root, clock, since, ui, ran } = await tabStart($, on, { env: { HOME: '/home/k', CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE: 'cloud_default' } })
+  const clients = async (v: { drawn: () => Promise<unknown> }) => every(await v.drawn(), n => has(n, 'type') && n.type === 'Client')
+  const isButton = (v: unknown, key: string) => Boolean(search(v, n => isKeyed(n, 'Button', key)))
+  // A double press on a row's name opens the tab, as a double-click does on the desktop.
+  await ui.press({ key: `press:${root}/c.ts` })
+  await ui.press({ key: `press:${root}/c.ts` })
+  await clock.settle()
+  expect(tabOpens(since)).toEqual(['Preview · c.ts'])
+  const preview = await previewTab($)
+  await clock.settle()
+  expect(await clients(preview), 'the tab draws no Client').toEqual([])
+  for (const key of ['button-pv-prev', 'button-pv-next', 'button-pv-diff', 'button-pv-open']) expect(isButton(await preview.drawn(), key), `${key} is a Button`).toBe(true)
+  expect(JSON.stringify(await preview.drawn())).toContain('"source":"const c = 3"')
+  // diff shows the changes, and again goes back to the file.
+  await preview.press({ key: 'button-pv-diff' })
+  await clock.settle()
+  const diff = codes(await preview.drawn()).find(c => has(c, 'format') && c.format === 'diff')
+  expect(has(diff, 'source') && String(diff.source)).toContain('-const c = 2\n+const c = 3')
+  await preview.press({ key: 'button-pv-diff' })
+  await clock.settle()
+  expect(codes(await preview.drawn()).some(c => has(c, 'format'))).toBe(false)
+  // open opens the file as Open with says.
+  await preview.press({ key: 'button-pv-open' })
+  await clock.settle()
+  expect(ran, 'open opens it in the default app').toContainEqual(DEFAULT_OPEN(`${root}/c.ts`))
+  // previous and next move the selection, and the tab follows it.
+  await preview.press({ key: 'button-pv-prev' })
+  await clock.settle()
+  expect(JSON.stringify(await preview.drawn())).toContain('# Title')
+  expect(await noteIds($), 'previous moved the selection').toEqual([`${root}/b.md`])
+  await preview.press({ key: 'button-pv-next' })
+  await clock.settle()
+  expect(JSON.stringify(await preview.drawn())).toContain('"source":"const c = 3"')
+  expect(await noteIds($), 'next moved it back').toEqual([`${root}/c.ts`])
   await preview.unmount()
   await ui.unmount()
 })

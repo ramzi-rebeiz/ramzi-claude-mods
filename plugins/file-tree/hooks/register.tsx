@@ -27,7 +27,7 @@ import { onMessage, pressButton, pressRow } from './messages'
 import { renderPane } from './pane'
 import { closeTree, endAsks, markShown, openBare, serveAsks, startAsks } from './asks'
 import { power, readOff } from './switch'
-import { closeTab, renderTab, tabMessage } from './previewtab'
+import { closeTab, renderTab, tabMessage, tabPress } from './previewtab'
 
 // Ramzi's patch: the plugin id is file-tree; the command stays /filetree.
 const PANE = 'file-tree'
@@ -506,5 +506,13 @@ export const register: Register = (on, options) => {
     if (power.off) return next(e)
     await tabMessage($, e.element, e.data)
     return {}
+  })
+
+  // In a cloud session, with no Client, a header button of the tab is a Button whose press comes here by
+  // its key and takes the path its click layer's message takes.
+  on('ui.press', { requestId: PREVIEW, element: /^button-pv-/ }, async ($, e, next) => {
+    if (power.off) return next(e)
+    await tabPress($, e.element)
+    return { element: e.element }
   })
 }

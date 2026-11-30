@@ -6,6 +6,7 @@ import { diffWindow } from './diff'
 import { inside, relative } from './tree'
 import { shortPath } from './util'
 import { OUTSIDE } from './consts'
+import { isMarkdown } from './peek'
 import type { RowsProps } from './rows'
 
 // Ramzi's patch: the terminal's preview, drawn in place of the tree. On the desktop the preview is a
@@ -15,7 +16,7 @@ export async function previewPane($: EngineInterface, v: Look): Promise<RenderEl
   if (previewing.previewed?.path !== t.preview) await loadPreview($, t.preview)
   const p = previewing.previewed
   const first = p?.diff ? 0 : (p?.first ?? 0)
-  const markdown = /\.(md|markdown|mdx|docx|odt|rtf)$/i.test(t.preview)
+  const markdown = isMarkdown(t.preview)
   const all = p?.diff?.length ?? (p?.text ?? '').split('\n').length
   previewing.previewRows = Math.max(4, (e.props.scroll?.bodyRows ?? 40) - (p?.note ? 3 : 2))
   const start = p?.diff ? Math.min(t.previewTop, Math.max(0, all - 1)) : Math.min(t.previewTop, Math.max(0, all - previewing.previewRows))
