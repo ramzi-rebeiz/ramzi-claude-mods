@@ -930,6 +930,14 @@ test('the desktop app task list feeds the bar, moves it on, and stops the nudges
   await callTool({ tool: 'mcp__ccd_turn__wrap_up', tool_use_id: 'w1', recap: 'Done.' })
   await clock.settle()
   expect(saved().steps.every(st => st.status === 'completed'), 'wrap_up closes the list').toBe(true)
+
+  // Ramzi's patch: a turn that ends with steps still pending (work left to subagents or sessions) keeps
+  // the list as the app shows it, never a false 100%.
+  await callTool({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u4', items: [{ content: 'Release', status: 'completed' }, { content: 'Wait on the sessions', status: 'in_progress' }, { content: 'Release again', status: 'pending' }] })
+  await clock.settle()
+  await callTool({ tool: 'mcp__ccd_turn__wrap_up', tool_use_id: 'w2', recap: 'Waiting on the sessions.' })
+  await clock.settle()
+  expect(saved().steps.map(st => st.status), 'wrap_up with steps pending changes nothing').toEqual(['completed', 'in_progress', 'pending'])
 })
 
 // Ramzi's patch: the task list moved into the Tasks pane, above the subagent cards.

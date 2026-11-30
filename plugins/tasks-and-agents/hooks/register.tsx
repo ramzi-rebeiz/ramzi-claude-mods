@@ -1114,7 +1114,10 @@ async function planFromTool($: EngineInterface, args: Record<string, unknown>) {
  * or moves it on (advance, done, start, numbered from 1); wrap_up closes it.
  */
 function appSteps(cur: StepIn[], tool: string, args: Record<string, unknown>): StepIn[] | null {
-  if (tool === APP_WRAP) return cur.length ? cur.map(st => ({ ...st, status: 'completed' as PlanStatus })) : null
+  // Ramzi's patch: the end of a turn ticks off the step under way only when no step waits after it, as
+  // the app's own list does; a turn that ends with steps still pending (work handed to subagents or
+  // sessions) leaves the list as it stands, never a false 100%.
+  if (tool === APP_WRAP) return cur.length && !cur.some(st => st.status === 'pending') ? cur.map(st => ({ ...st, status: 'completed' as PlanStatus })) : null
   if (Array.isArray(args.items)) {
     const out: StepIn[] = []
     for (const it of args.items as unknown[]) {

@@ -22,7 +22,7 @@
       "name": "tasks-and-agents",
       "source": "./plugins/tasks-and-agents",
       "description": "Tasks and Agents: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane, Tasks, with the task list and one live card per subagent",
-      "version": "0.18.0",
+      "version": "0.18.1",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
