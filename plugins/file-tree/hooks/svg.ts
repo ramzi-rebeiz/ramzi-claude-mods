@@ -1,6 +1,6 @@
 import type { FileNode } from '../types'
 
-import { isMemory } from './icons'
+import { iconOf } from './icons'
 import { type Rgb, ratio, rgbOf } from './pixmap'
 
 const NS = 'http://www.w3.org/2000/svg'
@@ -82,67 +82,9 @@ const SOLID: ReadonlySet<IconName> = new Set(['clawd', 'github'])
 // Ramzi's patch: icons drawn on a grid other than 24.
 const GRID: Partial<Record<IconName, number>> = { github: 16 }
 
-const NAMES: Record<string, IconName> = {
-  'agents.md': 'file-text',
-  'changelog.md': 'file-text',
-  'contributing.md': 'file-text',
-  'readme.md': 'file-text',
-  'todo.md': 'file-text',
-  license: 'file-lock',
-  'license.md': 'file-lock',
-  'license.txt': 'file-lock',
-  dockerfile: 'file-config',
-  makefile: 'file-config',
-  'cmakelists.txt': 'file-config',
-  justfile: 'file-config',
-  gemfile: 'file-package',
-  rakefile: 'file-code',
-  'cargo.toml': 'file-package',
-  'cargo.lock': 'file-lock',
-  'pyproject.toml': 'file-package',
-  'requirements.txt': 'file-package',
-  'go.mod': 'file-package',
-  'go.sum': 'file-lock',
-  'package.json': 'file-package',
-  'package-lock.json': 'file-lock',
-  'tsconfig.json': 'file-config',
-  'pnpm-lock.yaml': 'file-lock',
-  'yarn.lock': 'file-lock',
-  'bun.lock': 'file-lock',
-  'uv.lock': 'file-lock',
-  '.gitignore': 'file-git',
-  '.gitmodules': 'file-git',
-  '.gitattributes': 'file-git',
-  '.editorconfig': 'file-config',
-  '.prettierrc': 'file-config',
-  '.eslintrc': 'file-config',
-}
-
-const EXT_GROUPS: [IconName, string][] = [
-  ['file-code', 'lua py pyi js mjs cjs ts mts cts jsx tsx go rs rb php java kt swift cs c h cpp cc cxx hpp vue svelte qml html htm css scss graphql gql xml'],
-  ['file-json', 'json jsonc json5'],
-  ['file-config', 'yaml yml toml ini conf cfg env'],
-  ['file-terminal', 'sh bash zsh fish ps1'],
-  ['file-text', 'md markdown mdx txt rst pdf doc docx odt rtf'],
-  ['file-data', 'sql csv tsv parquet db sqlite xlsx'],
-  ['file-image', 'svg jpg jpeg png gif webp ico bmp avif'],
-  ['file-video', 'mp4 mkv mov webm avi'],
-  ['file-audio', 'mp3 wav flac ogg m4a'],
-  ['file-archive', 'zip gz xz tar tgz bz2 7z rar'],
-  ['file-lock', 'lock pem key crt'],
-]
-
-const EXTS: Record<string, IconName> = Object.fromEntries(EXT_GROUPS.flatMap(([icon, list]) => list.split(' ').map(ext => [ext, icon])))
-
+// Ramzi's patch: a file's icon comes from icons.ts's one table, which holds its Nerd glyph too.
 export function nodeIcon(n: FileNode, isRepo: boolean): IconName {
-  if (n.kind === 'dir') return isRepo ? 'github' : n.hidden ? 'folder-line' : 'folder'
-  if (n.kind === 'link') return 'file-link'
-  if (isMemory(n)) return 'brain'
-  const lower = n.name.toLowerCase()
-  const named = NAMES[lower]
-  if (named) return named
-  const dot = lower.lastIndexOf('.')
-  return (dot >= 0 ? EXTS[lower.slice(dot + 1)] : undefined) ?? 'file'
+  return iconOf(n, isRepo, false)[0]
 }
 
 const GIT_ICONS: Record<string, IconName> = {

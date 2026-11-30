@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { claudeDirNow } from './platform'
 
 export type KeyWant = { readonly context: string; readonly key: string; readonly action: string; readonly shadows?: readonly string[] }
 
@@ -125,9 +126,9 @@ const REPLACE = 'Replace'
 const FREE = 'Add the free ones only'
 const ADD = 'Add them'
 
-export async function bindKeys($: EngineInterface, home: string): Promise<string> {
-  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`
-  const path = `${dir.replace(/[\\/]+$/, '')}/keybindings.json`
+export async function bindKeys($: EngineInterface): Promise<string> {
+  // Ramzi's patch: the config folder as every mod finds it (platform.ts).
+  const path = `${await claudeDirNow($)}/keybindings.json`
   const text = (await $.fs.exists(path)) ? await $.fs.read(path).catch(() => null) : undefined
   if (text === null) return `Could not read ${path}; nothing changed.`
   const plan = planKeys(text)

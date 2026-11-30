@@ -69,10 +69,23 @@ for entry in market['plugins']:
         fail(f'{name}: no tests')
 
 # Mods-8: a file copied into several mods (each mod installs on its own, so none can import another's)
-# stays byte-identical in every mod that has it. File Tree's hit.tsx is its own, a row's click layer.
-SHARED = {'hooks/platform.ts': (), 'hooks/connectors.ts': (), 'hooks/hit.tsx': ('file-tree',)}
-for rel, own in SHARED.items():
-    copies = {p.parent.parent.name: p.read_bytes() for p in sorted((ROOT / 'plugins').glob(f'*/{rel}')) if p.parent.parent.name not in own}
+# is held by every mod named here and stays byte-identical in each. File Tree's hit.tsx is its own, a
+# row's click layer, so it is not named for hit.tsx.
+ALL = tuple(e['name'] for e in market['plugins'])
+SHARED = {
+    'hooks/platform.ts': ALL,
+    'hooks/connectors.ts': ('tasks-and-agents', 'context-inventory'),
+    'hooks/hit.tsx': ('mods', 'tasks-and-agents'),
+    'hooks/drawn.ts': ('mods', 'tasks-and-agents', 'file-tree'),
+}
+for rel, holders in SHARED.items():
+    copies = {}
+    for name in holders:
+        path = ROOT / 'plugins' / name / rel
+        if path.exists():
+            copies[name] = path.read_bytes()
+        else:
+            fail(f'{name}: has no {rel}, the copy every mod in SHARED shares (copy it from {next(iter(copies), "another holder")})')
     if len(set(copies.values())) > 1:
         fail(f'{rel} differs between {", ".join(copies)}: change one copy, then copy it to the others')
 

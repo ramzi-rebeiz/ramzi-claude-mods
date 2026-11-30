@@ -16,10 +16,12 @@ export function clientOf(elements: object): Elements['desktop']['Client'] | unde
 }
 
 // ---- One build for Windows and Linux (WSL too) ----
-// Every mod in the pack carries this same file. Ramzi's patch: Ramzi works only on PCs, so
-// Ben AI's third system and its branches are gone. It answers four questions:
+// Every mod in the pack carries this same file (scripts/check-mods.py SHARED). Ramzi's patch: Ramzi
+// works only on PCs, so Ben AI's third system and its branches are gone. It answers:
 //   where is the Claude config folder (CLAUDE_CONFIG_DIR, else <home>/.claude),
 //   how to make a folder, delete a file, open a file or link, and copy text,
+//   how a pane mod's eye asks it to open or close, and when panes open at a session's start,
+//   how switches.json is read and written, and where a mod logs,
 // on whichever system the chat runs on.
 
 type System = 'windows' | 'linux'
@@ -54,8 +56,7 @@ async function find($: EngineInterface) {
   const unix = clean(await $.env.get('HOME').catch(() => undefined))
   const pick = windows ? profile || unix : unix || profile
   home = pick ? fwd(pick, windows) : fromRoot($)
-  const set = clean(await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined))
-  const full = set === '~' ? home : set.startsWith('~/') || set.startsWith('~\\') ? `${home}${set.slice(1)}` : set
+  const full = expandHome(clean(await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)), home)
   claudeDir = full ? fwd(full, windows) : `${home}/.claude`
   return { home, claudeDir }
 }
@@ -76,6 +77,17 @@ export function claudeDirOf($: EngineInterface) {
 }
 export async function claudeDirNow($: EngineInterface) {
   return (await findPaths($)).claudeDir
+}
+
+// ---- Home-relative paths ----
+// A setting's leading ~ (~/ or ~\) is the home folder.
+export function expandHome(p: string, home: string): string {
+  return p === '~' ? home : p.startsWith('~/') || p.startsWith('~\\') ? `${home}${p.slice(1)}` : p
+}
+// A path written from ~ when it is the home folder or below it, never a sibling: /home/ramzi2 is not
+// under /home/ramzi.
+export function tildePath(p: string, home: string): string {
+  return home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p
 }
 
 // ---- Windows helpers ----
@@ -104,6 +116,64 @@ export async function removeFile($: EngineInterface, path: string) {
   else await $.process.run(['rm', '-f', path])
 }
 
+// ---- The switchboard's file ----
+// Ramzi's patch: <config>/mods/switches.json holds every mod's switch: "<mod>": false is off, and
+// keys of the form "<mod>:<what>" hold the rest (hidden, a band). Every mod reads and writes it
+// here, so a missing or broken file means one thing in every mod.
+export type Switches = Record<string, unknown>
+export function switchesPath($: EngineInterface) {
+  return `${claudeDirOf($)}/mods/switches.json`
+}
+// Its text as it stands, '' when it is missing or cannot be read: the Mods pane redraws when it changes.
+export async function switchesText($: EngineInterface): Promise<string> {
+  try {
+    const path = switchesPath($)
+    if (!(await $.fs.exists(path))) return ''
+    return String(await $.fs.read(path))
+  } catch {
+    return ''
+  }
+}
+// The switches: {} with no file (or JSON that is not an object), null when the file cannot be read
+// or is not JSON. Each caller says what a broken file means for it (Tasks and Agents keeps its last
+// state; the others read every switch as on).
+export async function readSwitches($: EngineInterface): Promise<Switches | null> {
+  try {
+    const path = switchesPath($)
+    if (!(await $.fs.exists(path))) return {}
+    const json = JSON.parse(String(await $.fs.read(path))) as unknown
+    return json && typeof json === 'object' && !Array.isArray(json) ? (json as Switches) : {}
+  } catch {
+    return null
+  }
+}
+// Writes the whole file, read and changed by the caller, and returns the text written.
+export async function writeSwitches($: EngineInterface, json: Switches): Promise<string> {
+  await mkdirs($, `${claudeDirOf($)}/mods`)
+  const text = `${JSON.stringify(json, null, 2)}\n`
+  await $.fs.write(switchesPath($), text)
+  return text
+}
+
+// ---- A mod's log ----
+// Ramzi's patch: <config>/mods-logs/<mod>.log, one timestamped line a call, kept to its last
+// LOG_CAP characters so it never grows without end. Never throws: a log must not break the session.
+export const LOG_CAP = 50_000
+export function logPath($: EngineInterface, name: string) {
+  return `${claudeDirOf($)}/mods-logs/${name}.log`
+}
+export async function appendLog($: EngineInterface, name: string, line: string) {
+  try {
+    const path = logPath($, name)
+    const old = (await $.fs.exists(path).catch(() => false)) ? String(await $.fs.read(path)) : ''
+    if (!old) await mkdirs($, path.slice(0, path.lastIndexOf('/')))
+    const when = new Date(await $.clock.now()).toISOString()
+    await $.fs.write(path, `${old}${when} ${line}\n`.slice(-LOG_CAP))
+  } catch {
+    // Nowhere left to report it.
+  }
+}
+
 // ---- A pane per chat, opened and closed through files ----
 // Ramzi's patch: the switchboard's eye means "this mod's pane is open in this chat", the same for
 // every pane mod. The eye asks with an empty .open-<id>-<sid> or .close-<id>-<sid> in <config>/mods;
@@ -111,8 +181,7 @@ export async function removeFile($: EngineInterface, path: string) {
 // in that chat, which the eye reads.
 // Ramzi's patch: the start order of the mods' panes. The Mods pane opens at once, so its tab is the
 // left-most; every other mod opens its pane this long after its start; then the Mods pane brings
-// itself to the front, so it is the one shown when a session starts. File Tree, which has no copy of
-// this file yet, keeps the same delay in its consts.ts.
+// itself to the front, so it is the one shown when a session starts.
 export const PANE_START_DELAY_MS = 800
 export const MODS_FRONT_MS = 2500
 

@@ -199,14 +199,21 @@ export async function openHit($: EngineInterface, h: GrepHit, surface?: RenderSu
   await patch($, cur => ({ split: true, preview: '', previewTop: 0, cursor: h.path, selected: h.path, expanded: [...new Set([...cur.expanded, ...ancestorsOf(h.path, cur.root)])] }))
 }
 
+// Ramzi's patch: moves the highlighted hit `by` rows, kept within the first `last` + 1, and selects its
+// file, for the keys (grepNav) and the wheel (register.tsx) alike, so both tell Claude the same hit.
+export async function grepMove($: EngineInterface, by: number, last = grep.rows.length - 1): Promise<GrepHit | undefined> {
+  grep.sel = Math.max(0, Math.min(last, grep.sel + by))
+  void $.ui.invalidate('ui.render')
+  const row = grep.rows[grep.sel]
+  if (row) await patch($, () => ({ selected: row.path }))
+  return row
+}
+
 export async function grepNav($: EngineInterface, key: string, surface?: RenderSurface): Promise<boolean> {
   const last = Math.min(grep.rows.length, surface === 'desktop' ? ui.deskGrepShown : Infinity) - 1
   const by: Record<string, number> = { up: -1, k: -1, down: 1, j: 1, pageup: -10, pagedown: 10, home: -Infinity, end: Infinity }
   if (key in by) {
-    grep.sel = Math.max(0, Math.min(last, grep.sel + (by[key] ?? 0)))
-    void $.ui.invalidate('ui.render')
-    const row = grep.rows[grep.sel]
-    if (row) await patch($, () => ({ selected: row.path }))
+    const row = await grepMove($, by[key] ?? 0, last)
     if (surface === 'desktop' && row) void $.ui.scroll({ to: { key: `grep-row:${grepId(row)}` }, in: PANE, block: 'nearest' }).catch(() => undefined)
     return true
   }

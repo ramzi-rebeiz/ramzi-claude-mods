@@ -73,6 +73,19 @@ export function pickOnly(id: string): void {
   anchorAt(id)
 }
 
+// Ramzi's patch: every mark and its range anchor gone, for the unselect button and a new root alike.
+export function forgetMarks(): void {
+  marking.marks = []
+  marking.markBase = []
+  marking.markAnchor = ''
+}
+
+// The unselect button: no mark, no selection, no cursor.
+export async function unselect($: EngineInterface): Promise<void> {
+  forgetMarks()
+  await patch($, () => ({ selected: '', cursor: '' }))
+}
+
 export function clearMarks($: EngineInterface): void {
   if (!marking.marks.length) return
   marking.marks = []

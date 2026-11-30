@@ -4655,6 +4655,49 @@ const noteIds = async ($: Engine): Promise<string[]> => {
   return one ? [one] : []
 }
 
+// Ramzi's patch: a desktop chip, drawn outside the pane, takes its colours from entry.ts's deskPalette,
+// the theme and git colours the pane's own look takes (themeOf, gitColorsOf), so a palette reaches both.
+test('desktop, palette accent: a folder\'s chip and its tree row draw its icon in the palette accent', { timeoutMs: 20_000, options: { palette: 'accent=#ff00aa' } }, async ($, on) => {
+  const root = '/home/k/proj'
+  const clock = world(on, RANGE_WORLD(root), [])
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const { click, ui } = await rangeMount($, 'desktop')
+  const band = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'AbovePrompt', props: BAND() })
+  await click(`${root}/src`)
+  await clock.settle()
+  expect(await bandChips(band)).toEqual([`${root}/src`])
+  const row = svgs(await ui.drawn()).filter(x => x.alt?.includes('src') && x.source?.toLowerCase().includes('#ff00aa'))
+  expect(row.length, 'the tree row\'s folder icon is the palette accent').toBeGreaterThan(0)
+  const chip = svgs(await band.drawn()).filter(x => x.alt === `folder ${root}/src`)
+  expect(chip.length, 'its chip is drawn').toBeGreaterThan(0)
+  // Its grey look under the pointer draws the ✕ in place of the icon, so the plain look carries the colour.
+  expect(chip.some(x => x.source?.toLowerCase().includes('#ff00aa')), 'in the same accent').toBe(true)
+  await band.unmount()
+  await ui.unmount()
+})
+
+// Ramzi's patch: a chip in the terminal strip takes its glyph from entry.ts's entryGlyph, as the tree's
+// row does, with one glyph mode for both: a memory file is § in both, never § in the tree and ∙ on its chip.
+test('terminal, plain glyphs: a chip shows the same glyph as its tree row, a memory file\'s § too', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+  const root = '/home/k/proj'
+  const w = RANGE_WORLD(root)
+  w.dirs = { ...w.dirs, [root]: [...(w.dirs?.[root] ?? []), ['CLAUDE.md', 'file']] }
+  const clock = world(on, w, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const { click, ui } = await rangeMount($, 'terminal')
+  const band = await $.ui.mount({ plugin: 'file-tree', surface: 'terminal', component: 'AbovePrompt', props: BAND() })
+  await clock.settle()
+  expect(JSON.stringify(await ui.drawn()), 'the tree row draws the memory file as §').toContain('§ ')
+  await click(`${root}/CLAUDE.md`)
+  await clock.settle()
+  expect(await bandChips(band)).toEqual([`${root}/CLAUDE.md`])
+  expect(await bandText(band), 'and so does its chip').toContain('§ ')
+  await band.unmount()
+  await ui.unmount()
+})
+
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`the strip above the prompt draws nothing with nothing selected, one chip for a selected file, a chip for each of three marked rows, and names what the prompt note names, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
     const root = '/home/k/proj'
@@ -5786,13 +5829,13 @@ test('open content search results refresh after Claude writes a file', { timeout
 const KEYS_FILE = '/home/k/.claude/keybindings.json'
 const keysRun = { command: 'filetree', args: 'keys', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } } satisfies CommandRunInput
 
-function keysWorld(on: On, text: string | undefined, picks: string[]) {
+function keysWorld(on: On, text: string | undefined, picks: string[], env: Record<string, string> = {}) {
   const ran: Ran = []
   const asked: string[][] = []
   const root = '/home/k/proj'
   const w: World = {
     os: 'linux',
-    env: { HOME: '/home/k' },
+    env: { HOME: '/home/k', ...env },
     cwd: root,
     top: '',
     status: '',
@@ -5826,6 +5869,20 @@ test('/filetree keys with no keybindings.json asks, then writes alt+l in Chat an
     { context: 'Pane', bindings: { 'meta+h': 'abovePrompt:leave' } },
     { context: 'PaneField', bindings: { 'meta+h': 'abovePrompt:leave' } },
   ])
+})
+
+// Ramzi's patch: File Tree finds the config folder with every mod's platform.ts (findPaths), so a
+// CLAUDE_CONFIG_DIR led by ~ names one folder for /filetree keys and for the switchboard's switches.json.
+test('a CLAUDE_CONFIG_DIR led by ~ is the one folder /filetree keys writes to and switches.json is read from', { timeoutMs: 20_000 }, async ($, on) => {
+  const { w, clock } = keysWorld(on, undefined, ['Add them'], { CLAUDE_CONFIG_DIR: '~/cfg' })
+  w.dirs = { ...w.dirs, '/home/k/cfg': [] }
+  await $.session.start({ cwd: '/home/k/proj', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(JSON.stringify(await $.command.run(keysRun)), 'keys go to the folder ~ names').toContain('Wrote /home/k/cfg/keybindings.json')
+  w.files = { ...w.files, '/home/k/cfg/mods/switches.json': '{"file-tree": false}' }
+  await clock.advance(3_100)
+  const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
+  expect(JSON.stringify(await $.command.run(bare)), 'the switch is read from the same folder').toContain('File Tree is off. Turn it on with /mods.')
 })
 
 test('/filetree keys keeps existing bindings and other keys, keeps a tab indent, and a second run changes nothing', { timeoutMs: 20_000 }, async ($, on) => {

@@ -1,5 +1,6 @@
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
-import { claudeDirOf, clientOf, findPaths, homeOf, isWin, loadCloud, mkdirs, MODS_FRONT_MS, paneFile, removeIfThere, writeEmpty } from './platform'
+import { BUTTON_PX, COL_PX, EYE_OFF, EYE_ON, EYE_PX, eyeSvg, HOVER_FILL } from './drawn'
+import { appendLog, claudeDirOf, clientOf, expandHome, findPaths, homeOf, isWin, loadCloud, logPath, MODS_FRONT_MS, paneFile, readSwitches as readFile, removeIfThere, switchesText, writeEmpty, writeSwitches } from './platform'
 
 // The Mods pane: one row per knowledge-work mod, with an On/Off switch that works
 // in every chat (switches.json). Mods that draw something also get Shown/Hidden,
@@ -27,12 +28,13 @@ const GOOD = '#16a34a'
 
 // Ramzi's patch: on the desktop app each row draws an icon, an eye and a switch, as in Ben AI's
 // newer pane. The pictures are SVG in CSS pixels, the slots that hold them are cells: the
-// desktop app reports a cell as about 8 pixels (tasks-and-agents sizes its bar the same way),
+// desktop app draws a cell as about COL_PX pixels (drawn.ts, as every mod sizes its pictures),
 // so the 26-pixel eye gets 4 and the 36-pixel switch 5. Each picture sits at its slot's right
 // edge, with no gap between the slots, so the eye sits beside the switch and every row's
 // pictures line up; the cells left over go to the title.
-const DRAWN_EYE_COLS = 4
-const DRAWN_SWITCH_COLS = 5
+const SWITCH_PX = 36
+const DRAWN_EYE_COLS = Math.ceil(EYE_PX / COL_PX)
+const DRAWN_SWITCH_COLS = Math.ceil(SWITCH_PX / COL_PX)
 // The icon (2) and the gaps either side of the text (2), before the controls.
 const DRAWN_ICON_COLS = 2 + 2
 const INK = '#9ca3af'
@@ -51,8 +53,8 @@ const ICONS: Record<string, string> = {
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
-  eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
-  eyeOff: '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>',
+  eye: EYE_ON,
+  eyeOff: EYE_OFF,
 }
 // A mod's icon by name; a mod it does not know gets a box.
 const ICON_OF: Record<string, string> = {
@@ -85,9 +87,6 @@ const ASK_MS = 10_000
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
 }
-// The grey a control takes under the pointer, inside its own rounded shape (style-guide.md): its grey
-// look, which hitBox draws beside the plain one.
-const HOVER_FILL = '#8080802e'
 // A blank picture that holds a drawn control's room in the flow.
 const roomSvg = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"/>`
 // A layer laid out as the control's room is (placed at 0/0/0/0, its picture centred), so the plain look
@@ -97,13 +96,10 @@ const LAYER = { position: 'absolute', left: 0, right: 0, flexDirection: 'row', a
 const HERE = { top: 0, bottom: 0 }
 const AWAY = { top: -999, bottom: 999 }
 function toggleSvg(on: boolean, over = false) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="20" viewBox="0 0 36 20"><rect x="1" y="1" width="34" height="18" rx="9" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 26 : 10}" cy="10" r="7" fill="#ffffff"/>${over ? `<rect x="1" y="1" width="34" height="18" rx="9" fill="${HOVER_FILL}"/>` : ''}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SWITCH_PX}" height="${BUTTON_PX}" viewBox="0 0 ${SWITCH_PX} ${BUTTON_PX}"><rect x="1" y="1" width="34" height="18" rx="9" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 26 : 10}" cy="10" r="7" fill="#ffffff"/>${over ? `<rect x="1" y="1" width="34" height="18" rx="9" fill="${HOVER_FILL}"/>` : ''}</svg>`
 }
-// Ramzi's patch: the same eye button as the Tasks band's and File Tree's strip (26 by 20, the outline
-// #80808080, the eye #85858c), so every eye looks alike.
-function eyeSvg(shown: boolean, over = false) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="20" viewBox="0 0 26 20"><rect x="0.5" y="0.5" width="25" height="19" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="#80808080"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? ICONS.eye : ICONS.eyeOff}</g></svg>`
-}
+// Ramzi's patch: the eye button is drawn.ts's eyeSvg, the same file the Tasks band and File Tree's
+// strip draw theirs with, so every eye looks alike.
 
 // hide: has a Shown/Hidden switch. ask: Show also leaves an open request. tip: the slash command.
 type Mod = { name: string; title: string; what: string; hide: boolean; ask: boolean; tip: string }
@@ -159,13 +155,10 @@ let eyesDrawn = ''
 
 const NOT_SWITCHABLE = 'Not switchable: it is not installed as a plugin, so only removing its folder turns it off.'
 
-const switchesPath = ($: EngineInterface) => `${claudeDirOf($)}/mods/switches.json`
-const logPath = ($: EngineInterface) => `${claudeDirOf($)}/mods-logs/mods.log`
-
 // What went wrong, in the pane itself: the reason first, then where the log is.
 function failNote($: EngineInterface, what: string, err: unknown) {
   const msg = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim()
-  return `${what}: ${msg.slice(0, 160) || 'unknown error'}. Log: ${logPath($)}`
+  return `${what}: ${msg.slice(0, 160) || 'unknown error'}. Log: ${logPath($, 'mods')}`
 }
 
 function cut(s: string, n: number) {
@@ -174,32 +167,7 @@ function cut(s: string, n: number) {
 }
 
 async function log($: EngineInterface, where: string, err: unknown) {
-  try {
-    const dir = `${claudeDirOf($)}/mods-logs`
-    const file = `${dir}/mods.log`
-    await mkdirs($, dir)
-    let old = ''
-    try {
-      old = String(await $.fs.read(file))
-    } catch {
-      old = ''
-    }
-    const when = new Date(await $.clock.now()).toISOString()
-    const msg = err instanceof Error ? err.message : String(err)
-    await $.fs.write(file, `${old}${when} ${where}: ${msg}\n`.slice(-50_000))
-  } catch {
-    // Nowhere left to report it.
-  }
-}
-
-async function readRaw($: EngineInterface) {
-  try {
-    const path = switchesPath($)
-    if (!(await $.fs.exists(path))) return ''
-    return String(await $.fs.read(path))
-  } catch {
-    return ''
-  }
+  await appendLog($, 'mods', `${where}: ${err instanceof Error ? err.message : String(err)}`)
 }
 
 function parse(raw: string): Record<string, unknown> {
@@ -211,18 +179,17 @@ function parse(raw: string): Record<string, unknown> {
   }
 }
 
+// Ramzi's patch: switches.json is read and written through platform.ts, as every mod does; here a
+// broken file reads as no switches at all.
 async function readSwitches($: EngineInterface) {
-  return parse(await readRaw($))
+  return (await readFile($)) ?? {}
 }
 
 const isOff = (json: Record<string, unknown>, name: string) => json[name] === false
 const isHidden = (json: Record<string, unknown>, name: string) => json[`${name}:hidden`] === true
 
 async function save($: EngineInterface, json: Record<string, unknown>) {
-  await mkdirs($, `${claudeDirOf($)}/mods`)
-  const text = `${JSON.stringify(json, null, 2)}\n`
-  await $.fs.write(switchesPath($), text)
-  lastRaw = text
+  lastRaw = await writeSwitches($, json)
 }
 
 // Read, change, write the whole file. Off is `false`; on deletes the key.
@@ -248,7 +215,7 @@ async function flipHidden($: EngineInterface, name: string) {
 
 async function askOpen($: EngineInterface, name: string) {
   if (!sid) throw new Error('no session id')
-  await $.fs.write(`${claudeDirOf($)}/mods/.open-${name}-${sid}`, '')
+  await $.fs.write(paneFile($, 'open', name, sid), '')
 }
 
 // Ramzi's patch: whether a pane mod's pane is open in this chat: what the last press asked while
@@ -314,7 +281,7 @@ async function envDirs($: EngineInterface) {
     .split((await isWin($)) ? ';' : ':')
     .map(x => x.trim())
     .filter(Boolean)
-    .map(x => (x === '~' ? home : x.startsWith('~/') || x.startsWith('~\\') ? `${home}${x.slice(1)}` : x))
+    .map(x => expandHome(x, home))
     .map(x => x.replace(/\\/g, '/').replace(/\/+$/, ''))
 }
 
@@ -523,7 +490,7 @@ async function scanPoll($: EngineInterface) {
 // Another chat may flip a switch: redraw when the file changes. Ramzi's patch: or when a pane
 // mod's pane opened or closed in this chat; nothing is written, only a changed eye redraws.
 async function poll($: EngineInterface) {
-  const raw = await readRaw($)
+  const raw = await switchesText($)
   const eyes = cache ? eyesSig(await eyesOf($, cache.rows)) : eyesDrawn
   if (raw === lastRaw && eyes === eyesDrawn) return
   lastRaw = raw
@@ -540,7 +507,7 @@ export const register: Register = on => {
       cache = null
       asked.clear()
       await $.command.register({ name: 'mods', description: 'Open the Mods pane: turn each mod on or off, or show or hide it, in every chat', immediate: true })
-      lastRaw = await readRaw($)
+      lastRaw = await switchesText($)
       // Ramzi's patch: the Mods pane opens first at a session's start (the left-most tab); the others
       // open PANE_START_DELAY_MS later; then it comes to the front, still open, so it is the one shown.
       void $.ui.open({ id: PANE, title: TITLE }).catch(err => log($, 'open at start', err))
@@ -734,11 +701,11 @@ export const register: Register = on => {
             {controls ? (
               <Box flexDirection="row" alignItems="center" flexShrink={0} width={eyeCols + switchCols}>
                 <Box flexShrink={0} width={eyeCols} flexDirection="row" justifyContent="flex-end">
-                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 20, eyeWord) : null}
-                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 20, eyeWord) : null}
+                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, EYE_PX, BUTTON_PX, eyeWord) : null}
+                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, EYE_PX, BUTTON_PX, eyeWord) : null}
                 </Box>
                 <Box flexShrink={0} width={switchCols} flexDirection="row" justifyContent="flex-end">
-                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, 36, 20, switchWord) : null}
+                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, SWITCH_PX, BUTTON_PX, switchWord) : null}
                 </Box>
               </Box>
             ) : null}

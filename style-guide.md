@@ -10,6 +10,8 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   below, and a Box cannot round its corners. The outline is
   `<rect x="0.5" y="0.5" width="W-1" height="19" rx="6" fill="none" stroke="#80808080"/>`.
   Sizes in use: an eye 26×20, an icon button 24×20 (a 14 px icon), a chip as wide as its text.
+  Every mod that draws one takes the outline, its grey, the eye, a text's estimated width and the
+  px a column from its copy of `hooks/drawn.ts` (one byte-identical file, Mods-8).
 - **Hover grey stays inside the outline, and shows at once.** Draw both looks in the control's keyed
   Box: a blank picture in the flow holding the room, then the plain look and the hover look (the
   outline filled `#8080802e`) each in an unkeyed absolute layer at 0/0/0/0 that centres its picture.

@@ -1,5 +1,6 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
-import { claudeDirOf, clientOf, endPane, findPaths, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, servePane, startPane } from './platform'
+import { BUTTON_PX, COL_PX, EYE_PX, eyeSvg, HOVER_FILL, textPx } from './drawn'
+import { appendLog, claudeDirOf, clientOf, endPane, findPaths, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { type Usage, usageTotal, costOf, contextOf, isFable, fmtTokens, fmtCost } from './usage'
@@ -54,17 +55,12 @@ const GOOD = '#16a34a'
 const BAD = '#dc2626'
 // Ramzi's patch: a Fable model's name, and its share of the tokens, in their own colour.
 const FABLE = '#a78bfa'
-const EYE_ON = '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
-const EYE_OFF = '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>'
-// Ramzi's patch: an eye button drawn as one picture, as the Mods pane's eyes are: a rounded border,
-// no fill (`over` fills it grey), the eye, and "chat" after it when `label` says so. One row tall: a
-// Box border would take a row above and below on the desktop.
-const EYE_CHIP_H = 20
-const eyeChipW = (label: boolean) => (label ? 56 : 26)
-const eyeChipSvg = (open: boolean, label: boolean, over = false) => {
-  const w = eyeChipW(label)
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${EYE_CHIP_H}" viewBox="0 0 ${w} ${EYE_CHIP_H}"><style>.r{stroke:#80808080}.t{fill:#6b6b6b}@media (prefers-color-scheme: dark){.t{fill:#a3a3a3}}</style><rect class="r" x="0.5" y="0.5" width="${w - 1}" height="${EYE_CHIP_H - 1}" rx="6" fill="${over ? '#8080802e' : 'none'}"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? EYE_ON : EYE_OFF}</g>${label ? `<text class="t" x="24" y="14" font-family="${FONT}" font-size="12">chat</text>` : ''}</svg>`
-}
+// Ramzi's patch: an eye button drawn as one picture, drawn.ts's eyeSvg as the Mods pane's eyes are: a
+// rounded border, no fill (`over` fills it grey), the eye, and "chat" after it when `label` says so.
+// One row tall: a Box border would take a row above and below on the desktop.
+const eyeChipW = (label: boolean) => (label ? 56 : EYE_PX)
+const chatLabel = () => `<style>.t{fill:#6b6b6b}@media (prefers-color-scheme: dark){.t{fill:#a3a3a3}}</style><text class="t" x="24" y="14" font-family="${FONT}" font-size="12">chat</text>`
+const eyeChipSvg = (open: boolean, label: boolean, over = false) => eyeSvg(open, over, eyeChipW(label), label ? chatLabel() : '')
 // Ramzi's patch: an eye chip on the desktop, in its keyed Box under a click layer (hit.tsx). Its plain
 // look and its grey one (`over`, filled inside its own outline) are both drawn, the grey one moved out
 // of the site, and the keyed Box's own hover swaps them in place, so the grey comes the moment the
@@ -95,7 +91,7 @@ function eyeChip(els: Pick<Elements['desktop'], 'Box' | 'Svg' | 'Client'>, key: 
   const state = `${key}-${open ? 'open' : 'shut'}`
   return (
     <Box key={`${key}-box`} position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
-      {twoPics(els, state, eyeChipSvg(open, label), eyeChipSvg(open, label, true), w, EYE_CHIP_H, alt)}
+      {twoPics(els, state, eyeChipSvg(open, label), eyeChipSvg(open, label, true), w, BUTTON_PX, alt)}
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
       </Box>
@@ -402,7 +398,7 @@ function folder(p: string) {
   const parts = p.split('/')
   parts.pop()
   const dir = parts.join('/')
-  return home && dir.startsWith(home) ? `~${dir.slice(home.length)}` : dir
+  return tildePath(dir, home)
 }
 
 /** One tool call: its kind, a short label for the list, and plain words for the live line. */
@@ -438,7 +434,7 @@ function describe(tool: string, args: Record<string, unknown>): Step {
       return {
         kind: 'File read',
         label: pat ? `Search "${cut(pat, 60)}"` : 'Search files',
-        dim: p ? (home && p.startsWith(home) ? `~${p.slice(home.length)}` : p) : '',
+        dim: p ? tildePath(p, home) : '',
         live: pat ? `Searching files for "${cut(pat, 40)}"` : 'Searching files',
       }
     }
@@ -486,12 +482,6 @@ function clockTime(ms: number) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
 
-function tokenText(n: number) {
-  if (n < 1000) return String(n)
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`
-  return `${(n / 1_000_000).toFixed(1)}M`
-}
-
 /** "claude-opus-5-5" reads "Opus 5.5"; "haiku" reads "Haiku". */
 function shortModel(model: string) {
   const hit = /(opus|sonnet|haiku|fable)(?:[-_ ](\d+))?(?:[-_.](\d+))?/i.exec(model)
@@ -525,16 +515,7 @@ const copy = (hp: Helper): Helper => ({
 })
 
 async function log($: EngineInterface, line: string) {
-  try {
-    const dir = `${claudeDirOf($)}/mods-logs`
-    const path = `${dir}/${NAME}.log`
-    let old = ''
-    if (await $.fs.exists(path).catch(() => false)) old = String(await $.fs.read(path))
-    else await mkdirs($, dir)
-    await $.fs.write(path, `${old}${new Date().toISOString()} ${line}\n`)
-  } catch {
-    // Logging must never break the session.
-  }
+  await appendLog($, NAME, line)
 }
 
 async function writeClock($: EngineInterface) {
@@ -838,17 +819,11 @@ async function setOff($: EngineInterface, value: boolean) {
 
 // Ramzi's patch: the key for the bar above the prompt; it is written only as false, shown deletes it.
 const BAND_KEY = `${NAME}:band`
-const switchesPath = () => `${claudeDir}/mods/switches.json`
-
-async function readSwitches($: EngineInterface): Promise<Record<string, unknown>> {
-  if (!(await $.fs.exists(switchesPath()))) return {}
-  const json = JSON.parse(String(await $.fs.read(switchesPath()))) as unknown
-  return json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : {}
-}
-
 async function readSwitch($: EngineInterface) {
   try {
+    // Ramzi's patch: a broken file (null) changes nothing: it never turns the mod off, nor on.
     const json = await readSwitches($)
+    if (!json) return
     // Ramzi's patch: the bar above the prompt can be hidden on its own.
     const nowBand = json[BAND_KEY] !== false
     if (nowBand !== bandOn) {
@@ -873,10 +848,10 @@ async function closePane($: EngineInterface) {
 async function setBand($: EngineInterface, value: boolean) {
   try {
     const json = await readSwitches($)
+    if (!json) throw new Error('switches.json is unreadable or not JSON')
     if (value) delete json[BAND_KEY]
     else json[BAND_KEY] = false
-    await mkdirs($, `${claudeDirOf($)}/mods`)
-    await $.fs.write(switchesPath(), `${JSON.stringify(json, null, 2)}\n`)
+    await writeSwitches($, json)
   } catch (err) {
     await log($, `save band: ${String(err)}`)
   }
@@ -885,6 +860,18 @@ async function setBand($: EngineInterface, value: boolean) {
   syncShimmer($)
   // Ramzi's patch: redraw the bar above the chat and the pane at once, not on their next own redraw.
   $.ui.invalidate('ui.render')
+}
+
+// Ramzi's patch: what each band, eye and steps-arrow control does, for a terminal Button's press and
+// the desktop's click layer alike. A card's steps arrow is `steps-<id>` in the terminal and
+// `bar-steps-<id>` on the desktop; false: not one of these.
+async function bandPress($: EngineInterface, element: string): Promise<boolean> {
+  const steps = /^(?:bar-)?steps-(.+)$/.exec(element)?.[1]
+  if (element === 'band-hide') await setBand($, false)
+  else if (element === 'band-toggle') await setBand($, !bandOn)
+  else if (steps !== undefined) await toggleIn($, 'open', steps)
+  else return false
+  return true
 }
 
 // Ramzi's patch: an open writes the marker here, since a ui.open hook does not hear an open its own
@@ -1258,8 +1245,6 @@ const noise = (x: number, y: number) => {
   return v - Math.floor(v)
 }
 const xml = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
-// A rough width of system UI text, enough to place the bar after the title.
-const textPx = (s: string, size: number) => [...s].reduce((n, ch) => n + (/[\s.,:;'|!il1()[\]]/.test(ch) ? 0.3 : /[A-Zmw@%]/.test(ch) ? 0.72 : 0.56) * size, 0)
 const fitPx = (s: string, size: number, max: number) => {
   if (textPx(s, size) <= max) return s
   let out = ''
@@ -1473,9 +1458,9 @@ function barRow(els: BarEls, p: BandPlan, cols: number, tick: number, extra: unk
   const line = now ? `Now: ${now.text}` : done === n ? 'All steps done' : nextUp ? `Next: ${nextUp.text}` : ''
   const w = cols || BAR_FALLBACK
   if (Svg) {
-    // The desktop draws about 8.6 CSS pixels a column (as the card bars measure it); the picture
-    // fills the row but for the eye and a column's gap, so its % lands at the row's right edge.
-    const px = Math.max(180, Math.min(2400, Math.floor((cols || 100) * 8.6) - extraPx - 12 - PCT_MARGIN_PX))
+    // The picture fills the row (COL_PX a column, drawn.ts) but for the eye and a column's gap, so
+    // its % lands at the row's right edge.
+    const px = Math.max(180, Math.min(2400, Math.floor((cols || 100) * COL_PX) - extraPx - 12 - PCT_MARGIN_PX))
     const row = (
       <Box key="plan-row" flexDirection="row" alignItems="center" gap={1}>
         {lead ? (extra as never) : null}
@@ -1654,33 +1639,28 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Ramzi's patch: the pane's eye-and-chat button shows or hides the bar above the chat.
+  // Ramzi's patch: the pane's eye-and-chat button shows or hides the bar above the chat, and the eye
+  // on the bar hides it, as a terminal Button's press or the desktop's click layer (hit.tsx); both
+  // route through bandPress, so a control acts the same on either surface.
   on('ui.press', { plugin: NAME, element: 'band-toggle' }, async ($, e) => {
-    await setBand($, !bandOn)
+    await bandPress($, e.element)
     return { element: e.element }
   })
-  // Ramzi's patch: the desktop's eye posts its press from the click layer over it (hit.tsx).
   on('ui.message', async ($, e, next) => {
     const data = e.data as { press?: unknown } | null
     if (!data || typeof data !== 'object') return next(e)
     if (data.press !== true) return next(e)
-    if (e.element.startsWith('bar-steps-')) await toggleIn($, 'open', e.element.slice('bar-steps-'.length))
-    else if (e.element === 'band-hide') await setBand($, false)
-    else if (e.element === 'band-toggle') await setBand($, !bandOn)
-    else return next(e)
-    return {}
+    return (await bandPress($, e.element)) ? {} : next(e)
   })
-
-  // Ramzi's patch: the eye on the bar above the chat hides it from the chat, as the pane's button does.
   on('ui.press', { plugin: NAME, element: 'band-hide' }, async ($, e) => {
-    await setBand($, false)
+    await bandPress($, e.element)
     return { element: e.element }
   })
 
   on('ui.press', { plugin: NAME }, async ($, e, next) => {
     if (off) return next(e)
     if (e.element.startsWith('steps-')) {
-      await toggleIn($, 'open', e.element.slice('steps-'.length))
+      await bandPress($, e.element)
       return { element: e.element }
     }
     if (e.element.startsWith('group-')) {
@@ -1876,7 +1856,7 @@ export const register: Register = on => {
       // Ramzi's patch: how many of the subagents' tokens a Fable model handled, under the total.
       const all = list.reduce((n, hp) => n + hp.tokens + hp.turnTokens, 0)
       const fab = list.reduce((n, hp) => n + hp.fable + hp.turnFable, 0)
-      tiles.push({ label: 'Subagent tokens', value: tokenText(all), sub: `✦ Fable ${fmtTokens(fab)} / ${fmtTokens(all)}` })
+      tiles.push({ label: 'Subagent tokens', value: fmtTokens(all), sub: `✦ Fable ${fmtTokens(fab)} / ${fmtTokens(all)}` })
     }
     if (list.length) {
       const start = Math.min(...list.map(hp => hp.startedAt))
@@ -1935,9 +1915,9 @@ export const register: Register = on => {
       const [b0, b1, b2, b3] = barParts(hp.phase, Math.max(6, cw - nnCols), clk.tick, hp.seat, pr)
       const barColor = hp.phase === 'failed' ? BAD : hue.color
       const barAlt = live ? (pr ? `Working: ${pr.done} of ${pr.total} steps done` : 'Working, no progress reported yet') : hp.phase === 'done' ? 'Done' : 'Stopped'
-      // The desktop draws about 8.6 CSS pixels a column (measured on its pane); the bar fills the
-      // text column but for the n/n beside it, and its box clips it should a font run wider.
-      const barPx = Math.max(60, Math.floor((cw - nnCols - 1) * 8.6))
+      // The bar fills the text column (COL_PX a column, drawn.ts) but for the n/n beside it, and its
+      // box clips it should a font run wider.
+      const barPx = Math.max(60, Math.floor((cw - nnCols - 1) * COL_PX))
       const fable = isFable(hp.rawModel || hp.model)
 
       // Ramzi's patch: one line for model, effort and its numbers, cut with … where it runs out;
@@ -1965,7 +1945,7 @@ export const register: Register = on => {
             // Ramzi's patch: the arrow and the bar are one control: the whole of it opens and closes the
             // steps, greys under the pointer and greys the arrow with it; a picture takes no press, so a
             // click layer (hit.tsx) lies over both.
-            <Box key={`bar-box-${hp.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" {...(steps.length && Client ? { hover: { backgroundColor: '#8080802e' } } : {})}>
+            <Box key={`bar-box-${hp.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" {...(steps.length && Client ? { hover: { backgroundColor: HOVER_FILL } } : {})}>
               <Box position="relative" width={arrowCols} flexShrink={0} flexDirection="row" alignItems="center">
                 {steps.length && !Client ? stepsButton : steps.length ? twoPics({ Box, Svg }, `arrow-${hp.id}-${isOpen ? 'open' : 'shut'}`, arrowSvg(isOpen, hue.color), arrowSvg(isOpen, '#8a8a8f'), ARROW_PX, ARROW_PX, isOpen ? 'hide steps' : 'show steps') : null}
               </Box>
@@ -2039,7 +2019,7 @@ export const register: Register = on => {
       if (!members.length) return null
       const folded = view.folded.includes(id)
       // Ramzi's patch: a thin line right above the Finished heading parts those cards from the ones above.
-      const line = id === 'finished' && Svg ? <Svg key={`grp-line-${id}`} source={dividerSvg(Math.floor(width * 8.6))} alt="" width={Math.floor(width * 8.6)} height={1} /> : null
+      const line = id === 'finished' && Svg ? <Svg key={`grp-line-${id}`} source={dividerSvg(Math.floor(width * COL_PX))} alt="" width={Math.floor(width * COL_PX)} height={1} /> : null
       return (
         <Box key={`grp-${id}`} flexDirection="column" width={width} marginTop={1}>
           {line}

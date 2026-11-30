@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import { claudeDirOf, endPane, findPaths, markPane, mkdirs, PANE_START_DELAY_MS, servePane, startPane } from './platform'
+import { appendLog, claudeDirOf, endPane, findPaths, markPane, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, ConnectorRow, FileRow, Inventory, SkillRow } from '../types'
@@ -65,7 +65,6 @@ const NOT_ARGS = new Set(['tool', 'tool_use_id', 'agentId', 'hook_event_name', '
 
 // Module variables reset on a reload; the lists live in $.state.
 let home = ''
-let claudeDir = ''
 let seq = 0
 // Ramzi's patch: the pane opens at a session's start while the mod is on (Ben AI's opened it the
 // first time the chat used something), and from /mods or /context-inventory.
@@ -186,7 +185,7 @@ function hitsOf(tool: string, input: Record<string, unknown>): Hit[] {
   return []
 }
 
-const tilde = (p: string) => (home && p.startsWith(home) ? `~${p.slice(home.length)}` : p)
+const tilde = (p: string) => tildePath(p, home)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const pad = (n: number) => String(n).padStart(2, '0')
 const clockTime = (ms: number) => {
@@ -196,19 +195,7 @@ const clockTime = (ms: number) => {
 }
 
 async function logError($: EngineInterface, where: string, err: unknown) {
-  try {
-    const path = `${claudeDirOf($)}/mods-logs/${PLUGIN}.log`
-    let old = ''
-    try {
-      old = String(await $.fs.read(path))
-    } catch {
-      await mkdirs($, `${claudeDirOf($)}/mods-logs`)
-    }
-    const line = `${new Date(await $.clock.now()).toISOString()} ${where}: ${String(err instanceof Error ? err.message : err)}\n`
-    await $.fs.write(path, old + line)
-  } catch {
-    // Nowhere left to report it.
-  }
+  await appendLog($, PLUGIN, `${where}: ${String(err instanceof Error ? err.message : err)}`)
 }
 
 function bumpConnector(rows: ConnectorRow[], hit: CallHit, at: number, time: number): ConnectorRow[] {
@@ -374,23 +361,11 @@ async function seed($: EngineInterface) {
   if (hits.length) await update($, inv, list => apply(list, hits))
 }
 
-const switchesPath = () => `${claudeDir}/mods/switches.json`
-
-async function readSwitches($: EngineInterface): Promise<Record<string, unknown>> {
-  if (!(await $.fs.exists(switchesPath()))) return {}
-  const json = JSON.parse(String(await $.fs.read(switchesPath()))) as unknown
-  return json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : {}
-}
-
 /** Reads the shared switch file and answers this chat's open or close request. Never throws. */
 async function readSwitch($: EngineInterface) {
   try {
-    let next = false
-    try {
-      next = (await readSwitches($))[NAME] === false
-    } catch {
-      next = false
-    }
+    // A broken file (null) reads as on.
+    const next = (await readSwitches($))?.[NAME] === false
     if (next !== off) {
       off = next
       await update($, offAtom, () => next)
@@ -467,7 +442,6 @@ const KNOWN_KEYS = [...new Set([...Object.keys(LOGOS), ...[...CONNECTOR_NAMES, .
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     home = (await findPaths($)).home
-    claudeDir = claudeDirOf($)
     await $.command.register({ name: 'context-inventory', description: 'Show the connectors, files and skills this chat used', immediate: true })
     // Ramzi's patch: no request from before a reload is answered, and the marker follows the pane.
     await startPane($, NAME, PANE, await $.session.id().catch(() => '')).catch(err => logError($, 'pane start', err))

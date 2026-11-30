@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { get, put } from './store'
-import { flashing, metrics, ui, marking, linking, tree, settings, zjump } from './state'
+import { flashing, metrics, ui, linking, tree, settings, zjump } from './state'
 import { clearAutoCollapse } from './activity'
 import { emptyTree } from './tree'
 import { loadDirs } from './listing'
@@ -8,6 +8,7 @@ import { detectRepo, refreshGit } from './gitstate'
 import { PANE } from './consts'
 import { openPane, startOf } from './util'
 import { grepClear } from './grep'
+import { forgetMarks } from './select'
 import { jumpClose, recordVisit } from './jump'
 
 let lastRoot = ''
@@ -29,9 +30,7 @@ export async function reset($: EngineInterface, root: string, focus = false, rea
   metrics.timeQueue = []
   lastRoot = root
   ui.hintRoot = ''
-  marking.marks = []
-  marking.markAnchor = ''
-  marking.markBase = []
+  forgetMarks()
   linking.linkStates.clear()
   tree.searchIndex = null
   grepClear()

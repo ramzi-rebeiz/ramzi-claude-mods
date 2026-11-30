@@ -17,9 +17,10 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
-import { PANE_START_DELAY_MS, PRESS } from './consts'
+import { PRESS } from './consts'
+import { loadCloud, PANE_START_DELAY_MS } from './platform'
 import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
-import { grepOn } from './grep'
+import { grepMove, grepOn } from './grep'
 import { scrollSplit, scrollPreview } from './preview'
 import { canClearPane, CLEAR_PANE_VERSION, clearPane, readOptions } from './options'
 import { onMessage, pressButton, pressRow } from './messages'
@@ -91,7 +92,7 @@ async function boot($: EngineInterface, opening: boolean): Promise<void> {
   useDrives(windows)
   machine.inTmux = !windows && Boolean(await $.env.get('TMUX'))
   machine.inHerdr = !windows && Boolean(await $.env.get('HERDR_ENV'))
-  machine.cloud = Boolean(await $.env.get('CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE'))
+  await loadCloud($)
   pics.pictureSession = (await $.session.id()).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'session'
   pics.pictureBase = ((await $.env.get('XDG_RUNTIME_DIR')) || (await $.env.get('TMPDIR')) || '/tmp').replace(/\/+$/, '') || '/'
   machine.home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
@@ -174,7 +175,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'filetree' }, async ($, e) => {
     if (power.off) return { text: 'File Tree is off. Turn it on with /mods.' }
     const given = (e.args ?? '').trim()
-    if (given === 'keys') return { text: await bindKeys($, machine.home) }
+    if (given === 'keys') return { text: await bindKeys($) }
     const mine = given ? undefined : (await $.ui.panes().catch(() => [])).find(p => p.id === PANE)
     if (mine?.isShown) {
       await closeTree($)
@@ -396,10 +397,7 @@ export const register: Register = (on, options) => {
       return {}
     }
     if (grepOn(t) && grep.rows.length) {
-      grep.sel = Math.max(0, Math.min(grep.rows.length - 1, grep.sel + Math.sign(e.by) * Math.max(3, Math.abs(e.by))))
-      void $.ui.invalidate('ui.render')
-      const row = grep.rows[grep.sel]
-      if (row) await patch($, () => ({ selected: row.path }))
+      await grepMove($, Math.sign(e.by) * Math.max(3, Math.abs(e.by)))
       return {}
     }
     const to = Math.max(0, Math.min(ui.view.max, (t.scroll ?? ui.view.from) + Math.sign(e.by) * Math.max(3, Math.abs(e.by))))

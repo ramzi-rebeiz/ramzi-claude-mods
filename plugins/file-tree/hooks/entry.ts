@@ -1,7 +1,8 @@
 import type { FileNode, FileTree, Theme } from '../types'
-import { underAny, dirname, DEFAULT_THEME } from './tree'
+import { underAny, dirname, DARK_TERMINAL_THEME, DEFAULT_THEME } from './tree'
 import { nodeIcon, ink, DESK, DESK_GIT_TEXT, type IconName } from './svg'
-import { settings, guarding } from './state'
+import { settings, guarding, machine } from './state'
+import { BRAIN, GIT_COLOR, GUARD, fileIcon, isMemory } from './icons'
 import { allGuards } from './guard'
 
 // Ramzi's patch: what a tree entry looks like wherever it is drawn: a row of the tree (either surface)
@@ -27,6 +28,23 @@ export function entryState(
   }
 }
 
+// Ramzi's patch: which glyphs a terminal-drawn entry gets, decided once for the tree's rows, the chips
+// and every glyph the pane writes. text is plain with words for buttons; plain is Unicode only; nerd is
+// Nerd Font icons. auto is nerd where a Nerd Font 3.2 or newer is installed, never on the desktop.
+export type GlyphMode = 'nerd' | 'plain' | 'text'
+export function glyphMode(desktop: boolean): GlyphMode {
+  const g = settings.glyphSetting
+  return g === 'text' ? 'text' : g === 'plain' || (g === 'auto' && (machine.noNerd || desktop)) ? 'plain' : 'nerd'
+}
+
+// The terminal's glyph for an entry, wherever it is drawn: a guarded entry's ✕, else Unicode's folder
+// square, memory file mark and dot, or the Nerd icon (a repo's GitHub logo, an open folder's own).
+export function entryGlyph(n: FileNode, s: Pick<EntryState, 'isGuard' | 'isRepo'>, unicode: boolean, open = false): string {
+  if (s.isGuard) return unicode ? GUARD.plain : GUARD.nerd
+  if (unicode) return n.kind === 'dir' ? '■' : isMemory(n) ? BRAIN.plain : '∙'
+  return fileIcon(n, open, s.isRepo)
+}
+
 // The desktop picture's icon: a guarded entry's ✕, a repo's GitHub logo, else the file's or folder's.
 export function entryIcon(n: FileNode, s: Pick<EntryState, 'isGuard' | 'isRepo'>): IconName {
   return s.isGuard ? 'x' : nodeIcon(n, s.isRepo)
@@ -47,10 +65,21 @@ export function deskIconInk(n: FileNode, color: string, theme: Theme): string {
   return ink(color, n.kind === 'dir' ? ink(theme.accent, DESK.accent) : ink(theme.muted, DESK.muted))
 }
 
+// Ramzi's patch: the theme and the git colours a surface draws with, the person's palette over the
+// defaults, for the pane (look.tsx's lookOf) and a chip drawn outside it (deskEntryLook) alike.
+export function themeOf(darkTerminal: boolean): Theme {
+  return { ...(darkTerminal ? DARK_TERMINAL_THEME : DEFAULT_THEME), ...settings.palette.theme }
+}
+export function gitColorsOf(desk: boolean) {
+  return { ...(desk ? DESK_GIT_TEXT : GIT_COLOR), ...settings.palette.git }
+}
+export function deskPalette() {
+  return { theme: themeOf(false), gitColors: gitColorsOf(true) }
+}
+
 // A chip's icon and its colour, as the desktop tree draws that entry (outside the pane's own render).
 export function deskEntryLook(t: FileTree, n: FileNode): { icon: IconName; color: string } {
-  const theme: Theme = { ...DEFAULT_THEME, ...settings.palette.theme }
-  const gitColors = { ...DESK_GIT_TEXT, ...settings.palette.git }
+  const { theme, gitColors } = deskPalette()
   const s = entryState(t, n)
   return { icon: entryIcon(n, s), color: deskIconInk(n, entryIconColor(n, s, theme, gitColors), theme) }
 }

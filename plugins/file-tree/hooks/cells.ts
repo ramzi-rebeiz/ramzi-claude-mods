@@ -8,9 +8,9 @@ import type { Seg, RowSpec } from './rows'
 import { formatLoc, counted } from './loc'
 import { humanSize, age, stamp, relative, matchSpans, highlight, editsUnder } from './tree'
 import { classifyLink } from './links'
-import { CHEVRON_OPEN, CHEVRON_CLOSED, GUARD, isMemory, BRAIN, fileIcon } from './icons'
+import { CHEVRON_OPEN, CHEVRON_CLOSED } from './icons'
 import { clean } from './util'
-import { entryState, entryGitColor, entryIconColor } from './entry'
+import { entryState, entryGitColor, entryIconColor, entryGlyph } from './entry'
 
 const NAME_MIN = 10
 export const COLS = ['+', '-', '?', 'M', 'D', 'metric'] as const
@@ -114,7 +114,7 @@ export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
     const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
     const isCur = n.id === t.cursor
     const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : isCur ? '▎ ' : '  '
-    const glyph = isGuard ? (unicode ? GUARD.plain : GUARD.nerd) : unicode ? (n.kind === 'dir' ? '■' : isMemory(n) ? BRAIN.plain : '∙') : fileIcon(n, r.open, isRepo)
+    const glyph = entryGlyph(n, state, unicode, r.open)
     const lit = isBright || isDim
     const left: Seg[] = [
       { t: '  '.repeat(r.depth) },

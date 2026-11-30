@@ -7,7 +7,3 @@ export const OUTSIDE = 'writes outside the repo'
 export const ROOT_PRESS = '\u0000root'
 // The key prefix of a row's Button in a cloud session, which has no click layer for the row (look.tsx).
 export const PRESS = 'press:'
-
-// The same delay as the other mods' platform.ts PANE_START_DELAY_MS: File Tree opens its pane at a
-// session's start this long after the Mods pane, whose tab is then the left-most.
-export const PANE_START_DELAY_MS = 800

@@ -1,6 +1,6 @@
 import type { EngineInterface, RenderSurface } from 'claude-code'
 import type { FileNode } from '../types'
-import { flashing, ui, tree, zjump, previewing, mapping, marking } from './state'
+import { flashing, ui, tree, zjump, previewing, mapping } from './state'
 import { get, patch } from './store'
 import { pressButton } from './buttons'
 import { loadDirs, watchTree } from './listing'
@@ -12,7 +12,7 @@ import { openFile, openTerminal } from './editor'
 import { jumpKey, jumpOpen } from './jump'
 import { grepOn, grepNav, grepAct } from './grep'
 import { claimMarks, clearEdits } from './activity'
-import { picks, anchorAt, addMarks, clearMarks, markRow, copyPaths } from './select'
+import { picks, anchorAt, addMarks, clearMarks, markRow, copyPaths, unselect } from './select'
 import { scopeSearch, searchFlag, search } from './search'
 import { focusPane, cwdOf } from './util'
 import { dirname, dropBelow } from './tree'
@@ -189,12 +189,7 @@ export async function pressHeader($: EngineInterface, id: string): Promise<void>
   else if (id === 'size') await pressButton($, 'column')
   else if (id === 'collapse' && !(await get($)).expanded.length) await expandAll($)
   else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
-  else if (id === 'unselect') {
-    marking.marks = []
-    marking.markBase = []
-    marking.markAnchor = ''
-    await patch($, () => ({ selected: '', cursor: '' }))
-  }
+  else if (id === 'unselect') await unselect($)
   else if (id === 'external' && t.preview) await openFile($, t.preview, { mode: '' })
   else if (id === 'split') await toggleSplit($)
   else if (id === 'shimmer') await pressButton($, 'shimmer')

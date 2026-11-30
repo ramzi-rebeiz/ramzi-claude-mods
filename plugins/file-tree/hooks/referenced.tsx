@@ -2,13 +2,13 @@ import type { EngineInterface, RenderElement, RenderInputOf } from 'claude-code'
 import type { FileNode, FileTree } from '../types'
 import { dropPick, picks } from './select'
 import { exists, has } from './util'
-import { settings, machine, strip, clicksOf } from './state'
+import { strip, clicksOf } from './state'
 import { DESK, iconSvg, lighten } from './svg'
-import { deskEntryLook } from './entry'
-import { fileIcon } from './icons'
+import { deskEntryLook, entryGlyph, entryState, glyphMode } from './entry'
 import { relative } from './tree'
 import type { ButtonProps } from './button'
 import { twoLooks } from './look'
+import { BUTTON_PX, EYE_PX, eyeSvg, outline, textPx } from './drawn'
 
 export type BandEvent = RenderInputOf<'AbovePrompt', 'terminal'> | RenderInputOf<'AbovePrompt', 'desktop'>
 
@@ -59,41 +59,34 @@ const NAME_MAX = 32
 // px). A Box border takes a row above and below on the desktop and a Box cannot round its corners, so
 // the whole chip (outline, the tree's icon, the name) is one picture. Its width comes from the name's
 // estimated width, and `textLength` fits the name to it exactly, so the outline always hugs the text.
-const CHIP_PX = 20
+// The rounded outline, its grey under the pointer, the eye and the text widths are drawn.ts's, the same
+// file the Mods pane and the Tasks band draw theirs with.
+const CHIP_PX = BUTTON_PX
 const ICON_PX = 20
 const svg = (w: number, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${CHIP_PX}" viewBox="0 0 ${w} ${CHIP_PX}">${body}</svg>`
 const blankSvg = (w: number) => svg(w, '')
-const OUTLINE = '#80808080'
-// The grey a button takes under the pointer, inside its rounded outline (never a Box's square one).
-const HOVER_FILL = '#8080802e'
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"
 const FONT_PX = 12
-// The same rough widths the Tasks band uses for its title.
-const textPx = (s: string) => [...s].reduce((n, ch) => n + (/[\s.,:;'|!il1()[\]]/.test(ch) ? 0.3 : /[A-Zmw@%]/.test(ch) ? 0.72 : 0.56) * FONT_PX, 0)
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const inner = (source: string) => source.replace(/^<svg[^>]*>|<\/svg>$/g, '')
 // A chip: an optional 12 px icon, then the label, in a rounded outline; `over` fills it grey.
 function chipSvg(label: string, icon: string | null, over: boolean): { source: string; width: number } {
-  const tw = Math.max(4, Math.ceil(textPx(label)))
+  const tw = Math.max(4, Math.ceil(textPx(label, FONT_PX)))
   const x = icon ? 24 : 9
   const width = x + tw + 9
   const pic = icon ? `<g transform="translate(7 4)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner(icon)}</g>` : ''
   const source = svg(
     width,
-    `<style>.t{fill:#3f3f46}@media (prefers-color-scheme: dark){.t{fill:#d4d4d8}}</style><rect x="0.5" y="0.5" width="${width - 1}" height="${CHIP_PX - 1}" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="${OUTLINE}"/>${pic}<text class="t" x="${x}" y="14" font-family="${FONT}" font-size="${FONT_PX}" textLength="${tw}" lengthAdjust="spacingAndGlyphs">${xml(label)}</text>`,
+    `<style>.t{fill:#3f3f46}@media (prefers-color-scheme: dark){.t{fill:#d4d4d8}}</style>${outline(width, over)}${pic}<text class="t" x="${x}" y="14" font-family="${FONT}" font-size="${FONT_PX}" textLength="${tw}" lengthAdjust="spacingAndGlyphs">${xml(label)}</text>`,
   )
   return { source, width }
 }
 // An icon button: a 14 px icon in a 24 px rounded outline.
 const ICON_BTN_PX = 24
 const iconButtonSvg = (icon: string, over: boolean) =>
-  svg(ICON_BTN_PX, `<rect x="0.5" y="0.5" width="${ICON_BTN_PX - 1}" height="${CHIP_PX - 1}" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="${OUTLINE}"/><g transform="translate(5 3)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner(icon)}</g>`)
-// The eye the Tasks band hides its bar with (Lucide's eye in a 26 px rounded outline), so both of the
-// band's hide buttons look alike; `over` is its grey under the pointer.
-const EYE_PX = 26
-const EYE_ON = '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
-const eyeSvg = (over: boolean) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${EYE_PX}" height="${CHIP_PX}" viewBox="0 0 ${EYE_PX} ${CHIP_PX}"><rect x="0.5" y="0.5" width="${EYE_PX - 1}" height="${CHIP_PX - 1}" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="${OUTLINE}"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${EYE_ON}</g></svg>`
+  svg(ICON_BTN_PX, `${outline(ICON_BTN_PX, over)}<g transform="translate(5 3)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner(icon)}</g>`)
+// The strip's eye: drawn.ts's eye button, shown, so it looks as the Tasks band's eye does.
+const eyeButton = (over: boolean) => eyeSvg(true, over)
 // An icon of `size` (an svg.ts picture, whose strokes take their width from its frame) centred in a
 // picture as tall as a chip.
 const centred = (source: string, w: number, size: number) =>
@@ -146,7 +139,13 @@ function toggleMore($: EngineInterface): void {
 // nothing). True when the message was the strip's.
 export async function bandMessage($: EngineInterface, element: string, data: unknown): Promise<boolean> {
   if (!element.startsWith('ref-')) return false
-  if (!has(data, 'press') || data.press !== true) return true
+  if (has(data, 'press') && data.press === true) await stripPress($, element)
+  return true
+}
+
+// Ramzi's patch: what each of the strip's controls does, under its key, for the desktop's click layer
+// (bandMessage) and the terminal's Button alike, so a control acts the same on either surface.
+async function stripPress($: EngineInterface, element: string): Promise<void> {
   if (element.startsWith(DROP)) await dropPick($, element.slice(DROP.length))
   else if (element === MORE) toggleMore($)
   else if (element === CLOSE) {
@@ -154,7 +153,6 @@ export async function bandMessage($: EngineInterface, element: string, data: unk
     void $.ui.invalidate('ui.render')
   } else if (element === UP || element === DOWN) page($, element === UP ? -1 : 1)
   else if (element === HIDE) await setStripHidden($, true)
-  return true
 }
 
 // The strip, or null when there is nothing to show: nothing selected, or the person hid it.
@@ -251,7 +249,7 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
       <Box key="file-tree-referenced" flexDirection="column" rowGap="xs">
         {/* Ramzi's patch: the hide eye leads the strip, as it leads the Tasks bar below it. */}
         <Box flexDirection="row" alignItems="flex-start" columnGap={1}>
-          {drawnButton(HIDE, eyeSvg, 'hide this strip', EYE_PX)}
+          {drawnButton(HIDE, eyeButton, 'hide this strip', EYE_PX)}
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap="xs" flexGrow={1} flexShrink={1}>
             <Svg key="referenced-clip" source={centred(lucide(CLIP, DESK.muted), 14, 14)} alt="the file tree's selection" width={14} height={CHIP_PX} />
             {shown.map(chip)}
@@ -267,9 +265,12 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
   // The terminal, and a cloud session's desktop page: one row of chips, each with a × that unselects it,
   // cut to the band's width with the count of what did not fit; the popup lists the rest below it. The
   // desktop's fonts have no Nerd Font glyphs, so there it takes the plain ones.
-  const text = settings.glyphSetting === 'text'
-  const unicode = text || settings.glyphSetting === 'plain' || (settings.glyphSetting === 'auto' && (machine.noNerd || e.surface === 'desktop'))
-  const glyph = (n: FileNode) => (text ? '' : unicode ? (n.kind === 'dir' ? '■ ' : '∙ ') : `${fileIcon(n, false, false)} `)
+  // Ramzi's patch: the glyph mode and each chip's glyph come from entry.ts, as the tree's rows' do, so
+  // a guarded entry, a repo or a memory file looks the same in the tree and on its chip.
+  const mode = glyphMode(e.surface === 'desktop')
+  const text = mode === 'text'
+  const unicode = mode !== 'nerd'
+  const glyph = (n: FileNode) => (text ? '' : `${entryGlyph(n, entryState(t, n), unicode)} `)
   // The paperclip alone heads the row; with words for glyphs, an @.
   const head = unicode ? '@' : '\u{f0c6}'
   const eye = text ? 'hide' : unicode ? '⊙' : '\u{ea70}'
@@ -287,13 +288,13 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
     used += w
   }
   const hidden = ids.length - chips.length
-  const x = (id: string) => <Button key={`${DROP}${id}`} plain label="×" onPress={() => void dropPick($, id)} />
+  const x = (id: string) => <Button key={`${DROP}${id}`} plain label="×" onPress={() => void stripPress($, `${DROP}${id}`)} />
   const list = ids.slice(chips.length)
   const rows = fit(list)
   return (
     <Box key="file-tree-referenced" flexDirection="column">
       <Box flexDirection="row" height={1} overflow="hidden">
-        <Button key={HIDE} plain label={eye} onPress={() => void setStripHidden($, true)} />
+        <Button key={HIDE} plain label={eye} onPress={() => void stripPress($, HIDE)} />
         <Text>{'  '}</Text>
         <Text dimColor>{head}</Text>
         {chips.map(c => (
@@ -308,17 +309,17 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
           </Box>
         ))}
         {hidden ? <Text>{'  '}</Text> : null}
-        {hidden ? <Button key={MORE} plain label={more(hidden)} onPress={() => toggleMore($)} /> : null}
+        {hidden ? <Button key={MORE} plain label={more(hidden)} onPress={() => void stripPress($, MORE)} /> : null}
       </Box>
       {strip.open && list.length ? (
         <Box key="referenced-popup" flexDirection="column">
           <Box flexDirection="row" height={1}>
             <Text dimColor>{`  ${list.length > PAGE ? `${strip.top + 1}-${strip.top + rows.length} of ${list.length}` : list.length} more  `}</Text>
-            {list.length > PAGE ? <Button key={UP} plain label="▲" onPress={() => page($, -1)} /> : null}
+            {list.length > PAGE ? <Button key={UP} plain label="▲" onPress={() => void stripPress($, UP)} /> : null}
             {list.length > PAGE ? <Text> </Text> : null}
-            {list.length > PAGE ? <Button key={DOWN} plain label="▼" onPress={() => page($, 1)} /> : null}
+            {list.length > PAGE ? <Button key={DOWN} plain label="▼" onPress={() => void stripPress($, DOWN)} /> : null}
             {list.length > PAGE ? <Text>{'  '}</Text> : null}
-            <Button key={CLOSE} plain label="close" onPress={() => { strip.open = false; void $.ui.invalidate('ui.render') }} />
+            <Button key={CLOSE} plain label="close" onPress={() => void stripPress($, CLOSE)} />
           </Box>
           {rows.map(id => (
             <Box key={`referenced-row:${id}`} flexDirection="row" height={1}>

@@ -458,6 +458,26 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ type: 'Text', text: /^✦ Fable 70k \/ 70k$/ }), 'Fable share of the total').toBeDefined()
   })
 
+  // Ramzi's patch: the tile's figure and its Fable line are both usage.ts's fmtTokens, so they read
+  // alike at a unit's edge (the tile once had its own formatter, which said 1000k there).
+  test(`the Subagent tokens tile and its Fable line count tokens alike at the edge of a million (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { clock } = rig(on, {})
+    const usage = { input_tokens: 600, output_tokens: 0, cache_read_input_tokens: 999_000, cache_creation_input_tokens: 0, model: 'claude-fable-5-1' }
+    on('turn.step', async function* () {
+      return { turnId: 't1', index: 0, answer: '', toolUses: [], usage } as never
+    })
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Review the engine', subagentType: 'general-purpose' } as never)
+    await clock.settle()
+    const v = await $.ui.mount({ plugin: 'tasks-and-agents', surface, component: 'Pane', requestId: 'tasks-agents', props: props() })
+    const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-fable-5-1', messageCount: 3, agentId: 'agent-a1' } as never)
+    for await (const chunk of stream) void chunk
+    await clock.settle()
+    expect(await v.find({ type: 'Text', text: /^✦ Fable 1\.0M \/ 1\.0M$/ }), 'the Fable line').toBeDefined()
+    expect(await v.find({ type: 'Text', text: /^1\.0M$/ }), 'the tile says the same').toBeDefined()
+    expect(await v.find({ type: 'Text', text: /1000k/ }), 'never 1000k').toBeUndefined()
+  })
+
   test(`switches.json false: the pane draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const { opened, closed, clock } = rig(on, files)
@@ -1313,4 +1333,27 @@ test('a cloud session draws no Client, and the arrow, the pane eye and the band 
   expect((await pane.find({ key: 'band-toggle', type: 'Button' }))?.text, 'the pane eye says hidden').toBe('◌ chat')
   await pane.press({ key: 'band-toggle' })
   expect(await band.find({ key: 'plan-band' }), 'band back').toBeDefined()
+})
+
+// Ramzi's patch: switches.json is read through platform.ts's readSwitches, as every mod reads it; for
+// Tasks and Agents a broken file changes nothing, so a half-written file never turns it on or off.
+test('a broken switches.json leaves Tasks and Agents as it was, off or on', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  engineDescribes(on)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  files['*/.claude/mods/switches.json'] = JSON.stringify({ 'tasks-and-agents': false })
+  await clock.advance(3_100)
+  const off = await $.command.run({ command: 'tasks-agents', args: '' } as never)
+  expect(String((off as { text?: string }).text), 'off').toContain('Tasks and Agents is off')
+  files['*/.claude/mods/switches.json'] = '{"tasks-and-agents": fal'
+  await clock.advance(3_100)
+  const still = await $.command.run({ command: 'tasks-agents', args: '' } as never)
+  expect(String((still as { text?: string }).text), 'a broken file keeps it off').toContain('Tasks and Agents is off')
+  expect((await deferred($)).plan, 'its tools stay deferred').toBe(true)
+  files['*/.claude/mods/switches.json'] = '{}'
+  await clock.advance(3_100)
+  const back = await $.command.run({ command: 'tasks-agents', args: '' } as never)
+  expect(String((back as { text?: string }).text), 'a good file turns it on').not.toContain('Tasks and Agents is off')
 })

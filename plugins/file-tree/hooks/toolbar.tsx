@@ -10,6 +10,7 @@ import { ROOT_PRESS } from './consts'
 import type { HitProps } from './hit'
 import { clickEntry } from './messages'
 import { inside } from './tree'
+import { COL_PX } from './drawn'
 
 const NAME_MIN = 12
 // The folder name's icon: 16 px, with a 6 px gap before the name, as the rows draw theirs.
@@ -17,10 +18,9 @@ const ROOT_ICON_PX = 22
 const rootIconSvg = (icon: IconName, color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${ROOT_ICON_PX}" height="${ROW_PX}" viewBox="0 0 ${ROOT_ICON_PX} ${ROW_PX}"><g transform="translate(0 ${(ROW_PX - 16) / 2})">${iconSvg(icon, color, 16).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></svg>`
 // Ramzi's patch: on the desktop the fit is worked in pixels, since whole columns overstated both the
-// 24 px icons and the proportional name and folded buttons away while there was room. COL_PX is the
-// desktop's width of a column; NAME_CHAR_PX a bold name letter's, rounded up so the name never meets
-// the buttons.
-const COL_PX = 8.6
+// 24 px icons and the proportional name and folded buttons away while there was room. COL_PX
+// (drawn.ts) is the desktop's width of a column; NAME_CHAR_PX a bold name letter's, rounded up so the
+// name never meets the buttons.
 const NAME_CHAR_PX = 8
 // Ramzi's patch: the folder name is cut by its own length, never by the buttons beside it: up to
 // "ramzi_rebeiz" and two letters more it shows whole, past that it keeps its start, an ellipsis at the end.
