@@ -6,7 +6,7 @@ import { emptyTree } from './tree'
 import { loadDirs } from './listing'
 import { detectRepo, refreshGit } from './gitstate'
 import { PANE } from './consts'
-import { cwdOf, openPane } from './util'
+import { openPane, startOf } from './util'
 import { grepClear } from './grep'
 import { jumpClose, recordVisit } from './jump'
 
@@ -68,7 +68,7 @@ export async function applyStart($: EngineInterface): Promise<void> {
 }
 
 export async function settleRoot($: EngineInterface): Promise<void> {
-  const root = tree.follow || !lastRoot ? await cwdOf($) : lastRoot
+  const root = tree.follow || !lastRoot ? await startOf($) : lastRoot
   const t = await get($)
   if (t.root !== root || t.nodes.length === 0) await reset($, root)
 }

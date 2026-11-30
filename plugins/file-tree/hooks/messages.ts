@@ -1,4 +1,4 @@
-import type { Hook } from 'claude-code'
+import type { EngineInterface, Hook } from 'claude-code'
 import { has, focusPane } from './util'
 import { PANE, ROOT_PRESS, OUTSIDE } from './consts'
 import { pressHeader, selectRoot, press, navigate } from './nav'
@@ -25,6 +25,43 @@ function peekMessage(data: unknown): { key: unknown; over: unknown; scrollTo: un
 function rowsMessage(data: unknown): { press: unknown; key: unknown; ctrl: unknown; alt: unknown; shift: unknown; scrollTo: unknown; copy: unknown; menu: unknown } {
   const at = <K extends string>(key: K): unknown => (has(data, key) ? data[key] : undefined)
   return { press: at('press'), key: at('key'), ctrl: at('ctrl'), alt: at('alt'), shift: at('shift'), scrollTo: at('scrollTo'), copy: at('copy'), menu: at('menu') }
+}
+
+// A click on a row of the tree, or on the folder name above it (ROOT_PRESS), on either surface: the one
+// path every such click takes, so what selecting does (the next message's reference) cannot drift.
+export async function clickEntry($: EngineInterface, pressed: string, mods: { ctrl?: boolean; shift?: boolean } = {}): Promise<void> {
+  const t = await get($)
+  // Ramzi's patch: the folder name above the tree is the root's own row, so a click on it takes the
+  // rows' path below (a plain click selects it as the next message's reference; ctrl or shift adds it),
+  // never a path of its own that can drift from theirs. Only a range needs rows on both ends.
+  const id = pressed === ROOT_PRESS ? t.root : pressed
+  const isRoot = id === t.root
+  const ghost = ghostsOf(t).find(x => x.id === id)
+  const n = t.nodes.find(x => x.id === id)
+  if (!isRoot && !ghost && !n) return
+  // Ramzi's patch: ctrl+click alone adds or drops a row; alt stood in for it on a system Ramzi does not run.
+  const flip = mods.ctrl === true
+  if (mods.shift === true || flip) {
+    if (t.scroll === null) await patch($, () => ({ scroll: ui.view.from }))
+    await (mods.shift === true && !isRoot ? markRange($, id) : pickRow($, id))
+    if (flashing.autoOpened.size) claimMarks((await get($)).cursor)
+    return
+  }
+  pickOnly(id)
+  if (isRoot) {
+    await selectRoot($)
+    focusPane($, (await get($)).root, 'hk-tree')
+    return
+  }
+  if (ghost) {
+    await patch($, () => ({ cursor: ghost.id, selected: ghost.id }))
+    await diffFile($, ghost.id)
+    return
+  }
+  if (!n) return
+  if (t.scroll === null) await patch($, () => ({ scroll: ui.view.from }))
+  await press($, n)
+  if (flashing.autoOpened.size) claimMarks((await get($)).cursor)
 }
 
 export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
@@ -94,35 +131,8 @@ export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
     }
     return {}
   }
-  if (data.press === ROOT_PRESS) {
-    if (e.surface === 'desktop') return {}
-    pickOnly(t.root)
-    await selectRoot($)
-    focusPane($, (await get($)).root, 'hk-tree')
-    return {}
-  }
   if (typeof data.press === 'string') {
-    const ghost = ghostsOf(t).find(x => x.id === data.press)
-    const n = t.nodes.find(x => x.id === data.press)
-    if (!ghost && !n) return {}
-    // Ramzi's patch: ctrl+click alone adds or drops a row; alt stood in for it on a system Ramzi does not run.
-    const flip = data.ctrl === true
-    if (data.shift === true || flip) {
-      if (t.scroll === null) await patch($, () => ({ scroll: ui.view.from }))
-      await (data.shift === true ? markRange($, data.press) : pickRow($, data.press))
-      if (flashing.autoOpened.size) claimMarks((await get($)).cursor)
-      return {}
-    }
-    pickOnly(data.press)
-    if (ghost) {
-      await patch($, () => ({ cursor: ghost.id, selected: ghost.id }))
-      await diffFile($, ghost.id)
-      return {}
-    }
-    if (!n) return {}
-    if (t.scroll === null) await patch($, () => ({ scroll: ui.view.from }))
-    await press($, n)
-    if (flashing.autoOpened.size) claimMarks((await get($)).cursor)
+    await clickEntry($, data.press, { ctrl: data.ctrl === true, shift: data.shift === true })
     return {}
   }
   if (typeof data.key !== 'string') return {}

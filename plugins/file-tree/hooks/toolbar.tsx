@@ -7,8 +7,7 @@ import { autoCollapseOn } from './activity'
 import { ink, rowSvg, STEP_PX, GAP_PX, ROW_PX } from './svg'
 import { ROOT_PRESS } from './consts'
 import type { HitProps } from './hit'
-import { selectRoot } from './nav'
-import { focusPane } from './util'
+import { clickEntry } from './messages'
 import { inside } from './tree'
 
 export function toolbarOf(c: Look & Layout) {
@@ -84,7 +83,7 @@ export function headerBar($: EngineInterface, c: Look & Toolbar) {
     ) : (
       <Box flexDirection="row">
         <Box flexDirection="row" flexShrink={1} overflow="hidden" backgroundColor={t.cursor === t.root ? rowColors.activeBg || undefined : undefined}>
-          <Button key="root" plain onPress={() => void selectRoot($).then(() => focusPane($, t.root, 'hk-tree'))}>
+          <Button key="root" plain onPress={() => void clickEntry($, ROOT_PRESS)}>
             <Text color={theme.accent}>{`${rootGlyph} `}</Text>
             <Text bold color={theme.accent}>{header}</Text>
           </Button>

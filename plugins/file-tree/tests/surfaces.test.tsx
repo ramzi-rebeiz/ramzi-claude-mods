@@ -745,7 +745,9 @@ const shimmerConfig = (on: On, value: string) => {
 }
 const shimmerOnAgain = ($: Engine) => $.config.set({ key: 'file-tree.shimmer', value: 'on', previous: 'off', provider: { plugin: 'file-tree', tier: 'user' }, origin: { kind: 'composer' } })
 
-test('desktop: k on the first row and a click on the root header never put the cursor on the root folder', { timeoutMs: 20_000 }, async ($, on) => {
+// Ramzi's patch: the folder name above the tree takes the rows' click path (clickEntry), so a click
+// selects the root as the next message's reference, as a click on a row selects that row.
+test('desktop: k on the first row never moves onto the root, and a click on the root header selects the root as the reference', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['b.ts', 'file']] }, status: '', numstat: '' }, [])
   await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
@@ -761,8 +763,9 @@ test('desktop: k on the first row and a click on the root header never put the c
   expect(await cursorOn()).toEqual([`${root}/a.ts`])
   await ui.post({ press: '\u0000root' }, { in: 'hit:root' })
   await clock.settle()
-  expect(await cursorOn()).toEqual([`${root}/a.ts`])
-  expect(await selected($)).toContain(`${root}/a.ts`)
+  expect(await selected($), 'the root is the selection now').toContain(root)
+  expect(await selected($), 'and the row is not').not.toContain(`${root}/a.ts`)
+  expect(await noteIds($), 'the note names the root').toEqual([root])
   await ui.unmount()
 })
 
@@ -1243,7 +1246,24 @@ test('watches only git metadata, copies paths and clears search', { timeoutMs: 2
   await ui.unmount()
 })
 
-test('with the classic hooks bypassed, /clear still rebuilds the tree from session.end', { timeoutMs: 20_000 }, async ($, on) => {
+// Ramzi's patch: the session's cwd moves with every cd Claude runs; a bare /filetree (and the Mods eye,
+// which runs the same open) still opens the tree on the folder the session started in.
+test('a bare /filetree opens on the folder the session started in, after Claude moved the cwd', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/proj'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '' }
+  const clock = world(on, w, [])
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  w.cwd = `${root}/sub`
+  const r = await $.command.run({ command: 'filetree', args: 'open', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
+  await clock.settle()
+  expect(JSON.stringify(r), 'opened on the start folder').toContain('File tree on ~/proj ')
+  expect(JSON.stringify(r), 'not where the cwd moved').not.toContain('proj/sub')
+})
+
+// Ramzi's patch: the tree opens on the folder the session started in, so a /clear after Claude moved the
+// cwd rebuilds it there, not in the folder the cwd moved to.
+test('with the classic hooks bypassed, /clear still rebuilds the tree from session.end, on the start folder', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '' }
@@ -1258,8 +1278,8 @@ test('with the classic hooks bypassed, /clear still rebuilds the tree from sessi
   await clock.advance(10)
   await clock.settle()
   const shown = await texts(ui)
-  expect(shown).toContain(`"id":"${root}/sub/b.ts"`)
-  expect(shown).not.toContain(`"id":"${root}/a.ts"`)
+  expect(shown, 'rebuilt on the start folder').toContain(`"id":"${root}/a.ts"`)
+  expect(shown, 'not where the cwd moved').not.toContain(`"id":"${root}/sub/b.ts"`)
   await ui.unmount()
 })
 

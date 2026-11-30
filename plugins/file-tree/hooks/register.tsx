@@ -10,7 +10,7 @@ import { allGuards, GUARD_TOOLS, guardIn, loadGuards, noteOutside, guardFor } fr
 import { emptyTree, inside, posix, relative, useDrives } from './tree'
 import { scrollShortcuts } from './keys'
 import { settings, machine, tree, vcs, ui, previewing, pics, working, guarding, grep, zjump, strip } from './state'
-import { exists, shortPath, cwdOf, has, strings, openPane } from './util'
+import { exists, shortPath, cwdOf, has, strings, openPane, startOf } from './util'
 import { get, patch, setActivities, activities } from './store'
 import { readConfig, isButtonKey, syncAgeTick } from './buttons'
 import { watchTree, sinceNow } from './listing'
@@ -115,7 +115,8 @@ async function boot($: EngineInterface, opening: boolean): Promise<void> {
     if (t.flashOn) await patch($, () => ({ flash: [], flashDim: [], flashOn: false, flashTones: {} }))
     if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
     await setActivities($, cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${a.kind} interrupted` } : a)))
-    const cwd = await cwdOf($)
+    if (!machine.startCwd) machine.startCwd = await cwdOf($)
+    const cwd = await startOf($)
     const shown = !t.root || t.nodes.length === 0 || (tree.follow && t.root !== cwd) ? reset($, cwd, false, ready) : ready.then(() => (settings.noDock ? undefined : openPane($, t.root)))
     await ready
     if (!power.off) startTimers($)
@@ -180,7 +181,7 @@ export const register: Register = (on, options) => {
     if (terminal && e.presentation.columns < 110) return { text: 'File Tree shows in the sidebar, which needs a terminal at least 110 columns wide. Widen it, then run /filetree.' }
     const arg = given === 'open' ? '' : given
     // Ramzi's patch: a bare open is openBare, which the switchboard's open request runs too.
-    if (!arg) return { text: `File tree on ${shortPath(await openBare($, given !== '' || mine?.isPlaced === true))} (opens on the cwd each session).` }
+    if (!arg) return { text: `File tree on ${shortPath(await openBare($, given !== '' || mine?.isPlaced === true))} (opens on the folder the session started in).` }
     settings.noDock = false
     tree.follow = false
     const root = resolve(await cwdOf($), arg, machine.home)
@@ -409,7 +410,7 @@ export const register: Register = (on, options) => {
     const t = await get($)
     const context = [...(e.context ?? [])]
     // Ramzi's patch: the note names what the strip above the prompt shows, hidden or not (referenced.tsx).
-    const note = noteOf((await referenced($, t)).ids, t.root)
+    const note = noteOf((await referenced($, t)).ids)
     if (note) context.push(note)
     const mentions = [...e.text.matchAll(/@([^\s"'`]+)/g)]
       .map(m => (m[1] ?? '').replace(/[.,;:!?)]+$/, ''))

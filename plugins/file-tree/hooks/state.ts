@@ -99,6 +99,9 @@ type Machine = {
   inHerdr: boolean
   kittyTerm: boolean
   cellPx: { cw: number; ch: number } | null
+  // Ramzi's patch: the folder the session started in, which the tree opens on; the session's cwd moves
+  // with every cd Claude runs, so it is kept from the first start.
+  startCwd: string
   termColors: TermColors
   pointer: boolean
   home: string
@@ -113,6 +116,7 @@ export const machine: Machine = {
   inHerdr: false,
   kittyTerm: false,
   cellPx: null,
+  startCwd: '',
   termColors: { palette: {} },
   pointer: true,
   home: '',

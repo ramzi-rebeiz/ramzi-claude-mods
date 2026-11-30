@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { settings, tree, zjump } from './state'
 import { PANE } from './consts'
-import { cwdOf, osName } from './util'
+import { osName, startOf } from './util'
 import { reset } from './root'
 import { jumpClose } from './jump'
 
@@ -78,7 +78,7 @@ export async function endAsks($: EngineInterface): Promise<void> {
 // /filetree only.
 export async function openBare($: EngineInterface, focus: boolean, fromEye = false): Promise<string> {
   settings.noDock = false
-  const root = await cwdOf($)
+  const root = await startOf($)
   tree.follow = true
   await reset($, root, !fromEye && (settings.focusOnOpen || focus))
   return root

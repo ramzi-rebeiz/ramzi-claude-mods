@@ -19,15 +19,12 @@ export async function referenced($: EngineInterface, t: FileTree): Promise<{ ids
   return { ids: picked.marked ? live : live.slice(0, 1), marked: picked.marked }
 }
 
-// The root alone is the whole tree rather than a pick from it: neither the note nor the strip names it.
-const named = (ids: string[], root: string) => (ids.length === 1 && ids[0] === root ? [] : ids)
 
 // The note rides on every message sent while something is selected, so it is as short as Claude still
 // reads without doubt (Mods-3): who chose these entries, where, and which words of the prompt mean them.
-export function noteOf(ids: string[], root: string): string {
-  const shown = named(ids, root)
-  if (!shown.length) return ''
-  return shown.length === 1 ? `The user's file tree selection (what "this"/"it" means): ${shown[0]}` : `The user's file tree selection (what "these"/"them" means):\n${shown.join('\n')}`
+export function noteOf(ids: string[]): string {
+  if (!ids.length) return ''
+  return ids.length === 1 ? `The user's file tree selection (what "this"/"it" means): ${ids[0]}` : `The user's file tree selection (what "these"/"them" means):\n${ids.join('\n')}`
 }
 
 const STRIP = { plugin: 'file-tree', key: 'strip' } as const
@@ -158,10 +155,9 @@ export async function bandMessage($: EngineInterface, element: string, data: unk
   return true
 }
 
-// The strip, or null when there is nothing to show: nothing selected, the root alone, or the person
-// hid it.
+// The strip, or null when there is nothing to show: nothing selected, or the person hid it.
 export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTree): Promise<RenderElement | null> {
-  const ids = named((await referenced($, t)).ids, t.root)
+  const ids = (await referenced($, t)).ids
   if ((await readHidden($)) || !ids.length) return null
   const shown = ids.slice(0, CHIPS)
   // Clamped to the list as it stands, which a ✕ shortens; emptied, the popup closes.

@@ -17,6 +17,11 @@ export async function cwdOf($: EngineInterface): Promise<string> {
   return posix(await $.session.cwd())
 }
 
+// Ramzi's patch: where the tree opens: the folder the session started in, else the cwd.
+export async function startOf($: EngineInterface): Promise<string> {
+  return machine.startCwd || (await cwdOf($))
+}
+
 export function clean(segs: Seg[]): Seg[] {
   for (const seg of segs) for (const [k, v] of Object.entries(seg)) if (v === undefined) Reflect.deleteProperty(seg, k)
   return segs
