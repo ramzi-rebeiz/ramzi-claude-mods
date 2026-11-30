@@ -17,6 +17,7 @@ import { searchBar } from './searchbar'
 import type { RowsProps } from './rows'
 import { grepId, type GrepHit } from './grep'
 import type { FitProps } from './fit'
+import { DESK_SLACK, holdPane } from './deskscroll'
 
 const JUMP_BLUR_MS = 400
 
@@ -57,9 +58,11 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
   const f = { ...d, ...footerOf($, d) }
   const { t, Box, Text, Client, desk, ground, rowColors, room, grepping, inSet, specs, bar, headerRow, headerRule, overlay, keyRows, deskShortcuts, flush } = f
   const bodyRows = Math.max(1, e.props.scroll?.bodyRows ?? 1)
-  // Ramzi's patch: a pane exactly the body's height left the app nothing to scroll, and the wheel never
-  // reached ui.scroll (File Tree 0.19.0 could not scroll at all); one row more keeps it coming.
-  const SLACK_ROWS = 1
+  // Ramzi's patch: the app sends the wheel to ui.scroll only while the pane itself could move that way:
+  // a pane exactly the body's height got no wheel at all (0.19.0), and one with a spare row only at the
+  // end got it downward only, a row a tick (0.20.0). So a spare row sits above the top and another past
+  // the end, and the pane is held on the one above (DESK_SLACK, register.tsx), where both ways move.
+  if (ui.deskWindow) holdPane($, e.props.scroll?.offset ?? 0)
   // Ramzi's patch: on the desktop the pane is exactly the body's height and the tree a window under the
   // search bar and headings, which the plugin moves itself (register.tsx, ui.scroll), so the bar and
   // headings stay put with nothing laid over them. A probe behind the window measures it (fit.tsx).
@@ -72,13 +75,14 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
     </Box>
   ) : desk ? (overlay ? deskShortcuts() : deskTree(f)) : null
   return (
-    <Box flexDirection="column" {...(ui.deskWindow ? { height: bodyRows + SLACK_ROWS } : { minHeight: bodyRows })} backgroundColor={ground}>
+    <Box flexDirection="column" {...(ui.deskWindow ? { height: bodyRows + 2 * DESK_SLACK } : { minHeight: bodyRows })} backgroundColor={ground}>
+      {ui.deskWindow ? <Box key="scroll-slack-top" height={DESK_SLACK} flexShrink={0} /> : null}
       {headerBar($, f)}
       {moreList(f)}
       {settings.splitAt === 'top' ? split : null}
       {branchRow(f)}
       {gitHint(f)}
-      {settings.searchGap ? <Text key="gap-above"> </Text> : null}
+      {settings.searchGap && !desk ? <Text key="gap-above"> </Text> : null}
       {searchBar($, f)}
       {settings.sortHeader ? headerRow() : null}
       {settings.sortHeader ? headerRule() : settings.searchGap ? <Text key="gap-below"> </Text> : null}
@@ -94,9 +98,7 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
       {activityRow(f)}
       {footerBar($, f)}
       {hotkeys($, f)}
-      {/* A spare row past the body's end: the pane always has something to scroll, so the app always
-          sends the wheel to ui.scroll, which moves the tree's window and never the pane. */}
-      {ui.deskWindow ? <Box key="scroll-slack" height={SLACK_ROWS} flexShrink={0} /> : null}
+      {ui.deskWindow ? <Box key="scroll-slack" height={DESK_SLACK} flexShrink={0} /> : null}
     </Box>
   )
 }

@@ -10,6 +10,30 @@ async function hit(v: View, surface: string, key: string) {
   else await v.press({ key })
 }
 
+// Ramzi's patch: a drawn control's plain look in place (moved out of the site under the
+// pointer), its grey look out of the site (moved in under the pointer), its room, then its click layer.
+type Node = { type?: string; props?: Record<string, unknown>; hover?: Record<string, unknown>; children?: unknown[] }
+const isNode = (n: unknown): n is Node => !!n && typeof n === 'object'
+function nodeOf(tree: unknown, match: (n: Node) => boolean): Node | undefined {
+  if (!isNode(tree)) return undefined
+  if (match(tree)) return tree
+  for (const c of tree.children ?? []) {
+    const hit = nodeOf(c, match)
+    if (hit) return hit
+  }
+  return undefined
+}
+function expectTwoLooks(box: Node | undefined, grey: RegExp) {
+  const kids = (box?.children ?? []).filter(isNode)
+  const source = (n: Node | undefined) => String(nodeOf(n, k => k.type === 'Svg')?.props?.source ?? '')
+  expect(kids.map(k => k.type), 'plain, grey, room, click layer').toEqual(['Box', 'Box', 'Svg', 'Box'])
+  const [plain, lit] = kids
+  expect([plain?.props?.top, plain?.props?.bottom, plain?.hover], 'the plain look in place, away under the pointer').toEqual([0, 0, { top: -999, bottom: 999 }])
+  expect([lit?.props?.top, lit?.props?.bottom, lit?.hover], 'the grey look away, in place under the pointer').toEqual([-999, 999, { top: 0, bottom: 0 }])
+  expect(source(plain), 'the plain look has no grey').not.toMatch(grey)
+  expect(source(lit), 'the grey look fills its own rounded shape').toMatch(grey)
+}
+
 // Ramzi's patch: what a pane mod's eye reads: the drawn eye's alt on the desktop app, the button's
 // word in the terminal.
 type Found = { text?: string; props: Record<string, unknown> }
@@ -183,15 +207,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // the drawn eye's alt there.
     if (surface === 'desktop') {
       expect((await v.findAll({ type: 'Svg' })).some(p => String((p as Found).props.alt) === 'Cache Clock hidden'), 'the eye reads hidden').toBe(true)
-      // A Box's hover grey has square corners past the rounded outline, and a grey copy laid over the eye
-      // drew offset; the eye redraws itself grey while hit.tsx reports the pointer on it.
-      expect((await v.find({ key: 'box-show-cache-clock' }))?.props.hover, 'no square hover background').toBeUndefined()
-      const greyed = async () => (await v.findAll({ type: 'Svg' })).some(p => /rx="6" fill="#8080802e"/.test(String((p as Found).props.source)))
-      expect(await greyed(), 'no grey before the pointer comes').toBe(false)
-      await v.post({ over: true }, { in: 'show-cache-clock' })
-      expect(await greyed(), 'grey under the pointer').toBe(true)
-      await v.post({ over: false }, { in: 'show-cache-clock' })
-      expect(await greyed(), 'and not once it leaves').toBe(false)
+      // A Box's hover grey has square corners past the rounded outline, and a redraw on the pointer's
+      // report came a beat late: both looks are drawn and the keyed Box's own hover swaps them.
+      for (const key of ['show-cache-clock', 'toggle-cache-clock']) {
+        const box = nodeOf(await (v as unknown as { drawn: () => Promise<unknown> }).drawn(), n => n.props?.key === `box-${key}`)
+        expect(box?.hover, 'no square hover background').toBeUndefined()
+        expectTwoLooks(box, key === 'show-cache-clock' ? /rx="6" fill="#8080802e"/ : /rx="9" fill="#8080802e"/)
+      }
     } else expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
     expect(find('/.claude/mods/.open-cache-clock-sid-123'), 'a band mod needs no open request').toBeUndefined()
 

@@ -66,9 +66,10 @@ const order = (tree: unknown) => all(tree, n => keyOf(n) !== '').map(keyOf)
 
 async function mounted($: Engine, on: On) {
   const clock = world(on)
+  // After the plugin's hook in the chain: the offsets the plugin hands on, which hold the pane on the
+  // spare row above the top (DESK_SLACK), whatever the tick asked.
   const appScrolls: number[] = []
-  // After the plugin's hook in the chain: it hears a tick only when the plugin passes it on.
-  on('ui.scroll', (_$, e) => (appScrolls.push(e.by), {}))
+  on('ui.scroll', (_$, e) => (appScrolls.push(e.offset), {}))
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props })
@@ -83,11 +84,12 @@ async function mounted($: Engine, on: On) {
   return { ui, clock, appScrolls }
 }
 
-test('desktop: the search bar and the column headings are drawn above a window of rows that fits the measured room, and the pane is one row past the body, so the app always has the wheel to give', { timeoutMs: 20_000 }, async ($, on) => {
+test('desktop: the search bar and the column headings are drawn above a window of rows that fits the measured room, with a spare row above the top and past the end, so the app gives the wheel both ways', { timeoutMs: 20_000 }, async ($, on) => {
   const { ui } = await mounted($, on)
   const tree = await ui.drawn()
   expect(rowsIn(tree)).toEqual(Array.from({ length: FITS + 1 }, (_, i) => name(i)))
-  expect((tree as Node).props?.height, 'one spare row past the body keeps the wheel coming').toBe(21)
+  expect((tree as Node).props?.height, 'a spare row above the top and past the end').toBe(22)
+  expect(order(tree)[0], 'the spare row above comes first').toBe('scroll-slack-top')
   const keys = order(tree)
   expect(keys.indexOf('search-bar')).toBeGreaterThanOrEqual(0)
   expect(keys.indexOf('sort-header')).toBeGreaterThan(keys.indexOf('search-bar'))
@@ -97,22 +99,24 @@ test('desktop: the search bar and the column headings are drawn above a window o
   await ui.unmount()
 })
 
-test('desktop: a wheel tick moves the window by the rows it asks for, the pane itself never moves, and the bar and headings stay at the top', { timeoutMs: 20_000 }, async ($, on) => {
+// Ramzi's patch: a tick moves three rows, as the app's own scroll does, and the pane stays held.
+test('desktop: a wheel tick moves the window three rows a tick, both ways, the pane stays held, and the bar and headings stay at the top', { timeoutMs: 20_000 }, async ($, on) => {
   const { ui, clock, appScrolls } = await mounted($, on)
+  appScrolls.length = 0
   expect(await $.ui.scroll(tick(1))).toEqual({})
   await clock.settle()
   let tree = await ui.drawn()
-  expect(rowsIn(tree)[0]).toBe(name(1))
+  expect(rowsIn(tree)[0]).toBe(name(3))
   expect(await $.ui.scroll(tick(3))).toEqual({})
   await clock.settle()
   tree = await ui.drawn()
-  expect(rowsIn(tree)[0]).toBe(name(4))
+  expect(rowsIn(tree)[0]).toBe(name(12))
   expect(rowsIn(tree)).toHaveLength(FITS + 1)
   expect(await $.ui.scroll(tick(-2))).toEqual({})
   await clock.settle()
   tree = await ui.drawn()
-  expect(rowsIn(tree)[0]).toBe(name(2))
-  expect(appScrolls).toEqual([])
+  expect(rowsIn(tree)[0]).toBe(name(6))
+  expect(appScrolls, 'every tick hands on the held offset, never its own').toEqual([1, 1, 1])
   const keys = order(tree)
   expect(keys.indexOf('search-bar')).toBeLessThan(keys.indexOf('tree-window'))
   expect(keys.indexOf('sort-header')).toBeLessThan(keys.indexOf('tree-window'))

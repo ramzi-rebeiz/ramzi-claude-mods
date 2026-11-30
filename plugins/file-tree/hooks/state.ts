@@ -191,15 +191,12 @@ type Strip = {
   hidden: boolean
   open: boolean
   top: number
-  // The strip control the pointer is on (button.tsx's { over }), which redraws grey.
-  hover: string
 }
 
 export const strip: Strip = {
   hidden: false,
   open: false,
   top: 0,
-  hover: '',
 }
 
 type Ui = {

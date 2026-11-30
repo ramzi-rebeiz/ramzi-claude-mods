@@ -4,7 +4,7 @@
     "name": "Ramzi Rebeiz"
   },
   "metadata": {
-    "description": "The Claude Code mods Ramzi runs on every machine: some by link to their authors' repos, pinned to reviewed commits, and Ben AI's copied here and patched."
+    "description": "The Claude Code mods Ramzi runs on every machine, each copied in from its author and patched."
   },
   "plugins": [
     {
@@ -16,13 +16,13 @@
       },
       "homepage": "https://github.com/data-goblin/claude-code-filetree",
       "license": "MIT",
-      "version": "0.20.0"
+      "version": "0.21.0"
     },
     {
       "name": "tasks-and-agents",
       "source": "./plugins/tasks-and-agents",
       "description": "Tasks and Agents: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane, Tasks, with the task list and one live card per subagent",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
@@ -32,7 +32,7 @@
       "name": "context-inventory",
       "source": "./plugins/context-inventory",
       "description": "Context Inventory: a side pane, Context, that lists the connectors, context files and skills this chat used",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
@@ -42,7 +42,7 @@
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every installed mod by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

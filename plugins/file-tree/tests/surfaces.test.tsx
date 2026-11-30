@@ -601,15 +601,15 @@ test('long trees scroll: wheel, scrollbar drag, and a click does not jump the vi
   await ui.unmount()
 })
 
-test('desktop: a long tree draws a window of rows and moves it on the wheel itself, so the pane never scrolls', { timeoutMs: 20_000 }, async ($, on) => {
+test('desktop: a long tree draws a window of rows and moves it on the wheel itself, the pane held on its spare row', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/big'
   const names = Array.from({ length: 60 }, (_, i): [string, 'file'] => [`f${String(i).padStart(2, '0')}.txt`, 'file'])
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k', TMPDIR: '/tmp/' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, [])
   const appScrolls: number[] = []
-  on('ui.scroll', (_$, e) => (appScrolls.push(e.by), {}))
+  on('ui.scroll', (_$, e) => (appScrolls.push(e.offset), {}))
   await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
   await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
+  const props = { ...paneProps(60), scroll: { offset: 1, bodyRows: 20 } }
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props })
   await clock.settle()
   const rowsOf = async () => deskRows(await ui.drawn())
@@ -620,10 +620,10 @@ test('desktop: a long tree draws a window of rows and moves it on the wheel itse
   expect(p).not.toContain(`${root}/f59.txt`)
   const wheel = { component: 'Pane', requestId: 'file-tree', by: 1, offset: 1, bodyRows: 20, contentRows: 20, origin: { kind: 'person' } } satisfies UiScrollInput
   expect(await $.ui.scroll(wheel)).toEqual({})
-  expect(appScrolls).toEqual([])
+  expect(appScrolls, 'the pane is held on its spare row above the top').toEqual([1])
   await clock.settle()
   p = await rowsOf()
-  expect(p[0]).toBe(`${root}/f01.txt`)
+  expect(p[0], 'a tick moves three rows').toBe(`${root}/f03.txt`)
   await ui.unmount()
 })
 
@@ -1269,7 +1269,8 @@ for (const surface of ['desktop', 'terminal'] as const)
     const before = await keys()
     expect(before, 'a ⋯ button').toContain('button-more')
     expect(before, 'something folded behind it').not.toContain('button-autocollapse')
-    expect(JSON.stringify(await ui.drawn()), 'the name is cut at its start').toContain('"wrap":"truncate-start"')
+    // Ramzi's patch: the name is cut by its own length (14 letters, keeping its end), never by the buttons.
+    expect(JSON.stringify(await ui.drawn()), 'the name is cut by its own length').toContain('…t-folder-name')
     await ui.post({ press: true }, { in: 'button-more' })
     await clock.settle()
     expect(await keys(), 'the list shows the folded buttons').toContain('button-autocollapse')
@@ -4081,7 +4082,10 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const tip = /"wrap":"truncate-end"\},"children":\["([^"]+)"\]/.exec(after.slice(after.lastIndexOf('"wrap":"truncate-end"') - 40))?.[1] ?? ''
       expect([id, tip.trim().length > 0]).toEqual([id, true])
       if (surface === 'terminal') expect(await head()).not.toContain(tip.trim())
-      expect(before).not.toBe(await texts(ui))
+      // Ramzi's patch: on the desktop the button lights and its tooltip shows by the surface's own hover,
+      // at once, so nothing redraws as the pointer comes.
+      if (surface === 'terminal') expect(before).not.toBe(await texts(ui))
+      else expect([id, await texts(ui)], 'nothing redraws under the pointer').toEqual([id, before])
       await ui.pointer({ type: 'leave', x: 0, y: 0, in: `button-${id}` })
       await clock.settle()
     }
@@ -4094,6 +4098,16 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const icon = (word: string) => svgs(tree).find(s => s.alt === `${word} button`)?.source
       expect(icon('fold')).toBeDefined()
       expect(icon('fold')).not.toBe(icon('auto'))
+      // Ramzi's patch: a button's icon lights under the pointer by its keyed Box's own hover: both looks
+      // are drawn, the lit one out of the site until the pointer comes.
+      for (const id of ids) {
+        const cell = search(tree, n => isKeyed(n, 'Box', `tool-${id}`))
+        // Its tooltip is the other hover in the cell, a reveal.
+        const looks = every(cell, n => has(n, 'type') && n.type === 'Box' && has(n, 'hover') && has(n.hover, 'top'))
+        expect([id, looks.map(n => (has(n, 'hover') ? n.hover : undefined))]).toEqual([id, [{ top: -999, bottom: 999 }, { top: 0, bottom: 0 }]])
+        const [plain = '', lit = ''] = looks.map(n => svgs(n)[0]?.source ?? '')
+        expect([id, plain !== lit && plain.length > 0], 'the lit look differs').toEqual([id, true])
+      }
     }
     await ui.unmount()
     if (surface === 'terminal') {
@@ -4739,22 +4753,31 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const plain = pics.find(s => s.alt === `file ${root}/b.txt`)
       expect(plain?.source, 'a rounded outline with no fill').toMatch(/rx="6" fill="none" stroke=/)
       expect(plain?.source, 'the name in the picture, fitted to its outline').toMatch(/textLength="\d+"[^>]*>b\.txt</)
-      // Under the pointer the icon's spot redraws the chip filled grey with an ✕ (button.tsx reports the
-      // pointer); a revealed copy laid over it drew offset in the band.
-      const icon = search(chip, n => isKeyed(n, 'Box', `referenced-icon:${root}/b.txt`))
-      expect(icon, 'the icon spot is a Box of its own').toBeDefined()
-      expect(search(icon, n => isKeyed(n, 'Client', `ref-drop:${root}/b.txt`)), 'with a click layer over it').toBeDefined()
-      expect(JSON.stringify(chip), 'no tooltip and no hidden copy').not.toContain('"display":"none"')
-      await band.pointer({ type: 'enter', x: 0, y: 0, in: `ref-drop:${root}/b.txt` })
-      await clock.settle()
-      const lit = search(await band.drawn(), n => isKeyed(n, 'Box', `referenced:${root}/b.txt`))
-      const pic = svgs(lit).find(x => x.alt === `unselect ${root}/b.txt`)
+      // Ramzi's patch: the whole chip is the button. Its click layer covers all of it, and with the pointer
+      // anywhere on it the whole chip greys with an ✕ for its icon: both looks are drawn and the keyed
+      // Box's own hover moves the plain one out of the site and the grey one in, at once, with nothing
+      // redrawn (a redraw on button.tsx's report came a beat late; a copy laid over the in-flow picture
+      // drew offset in the band).
+      expect(search(chip, n => isKeyed(n, 'Box', `referenced-icon:${root}/b.txt`)), 'no icon-only spot').toBeUndefined()
+      const layer = search(chip, n => kids(n).some(c => isKeyed(c, 'Client', `ref-drop:${root}/b.txt`)))
+      expect(propsOf(layer), 'a click layer over the whole chip').toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 })
+      const [plainLook, greyLook, ...more] = every(chip, n => has(n, 'type') && n.type === 'Box' && has(n, 'hover'))
+      expect(more, 'two looks, no other hover').toEqual([])
+      const hoverOf = (n: unknown) => (has(n, 'hover') ? n.hover : undefined)
+      expect([propsOf(plainLook), hoverOf(plainLook)], 'the plain look in place, away under the pointer').toMatchObject([{ position: 'absolute', top: 0, bottom: 0 }, { top: -999, bottom: 999 }])
+      expect([propsOf(greyLook), hoverOf(greyLook)], 'the grey look away, in place under the pointer').toMatchObject([{ position: 'absolute', top: -999, bottom: 999 }, { top: 0, bottom: 0 }])
+      expect(svgs(plainLook).map(x => x.alt), 'the plain look').toEqual([`file ${root}/b.txt`])
+      const pic = svgs(greyLook).find(x => x.alt === `unselect ${root}/b.txt`)
       expect(pic?.source, 'grey inside the rounded outline').toMatch(/rx="6" fill="#8080802e"/)
       const wide = (src = '') => /width="(\d+)"/.exec(src)?.[1]
-      expect(wide(pic?.source), 'as wide as the chip').toBe(wide(svgs(chip).find(x => x.alt === `file ${root}/b.txt`)?.source))
+      expect(wide(pic?.source), 'as wide as the chip').toBe(wide(svgs(plainLook)[0]?.source))
+      expect(JSON.stringify(chip), 'no tooltip and no hidden copy').not.toContain('"display":"none"')
+      const drawnBefore = JSON.stringify(await band.drawn())
+      await band.pointer({ type: 'enter', x: 0, y: 0, in: `ref-drop:${root}/b.txt` })
+      await clock.settle()
+      expect(JSON.stringify(await band.drawn()), 'nothing redraws as the pointer comes').toBe(drawnBefore)
       await band.pointer({ type: 'leave', x: 0, y: 0, in: `ref-drop:${root}/b.txt` })
       await clock.settle()
-      expect(svgs(search(await band.drawn(), n => isKeyed(n, 'Box', `referenced:${root}/b.txt`))).some(x => x.alt === `unselect ${root}/b.txt`), 'plain again once it leaves').toBe(false)
     } else {
       expect(JSON.stringify(search(tree, n => has(n, 'type') && n.type === 'Box' && keyOf(n) === 'file-tree-referenced'))).toContain('"height":1')
       expect((await (band as unknown as { find: (q: { key: string }) => Promise<{ props: Record<string, unknown> } | undefined> }).find({ key: `ref-drop:${root}/b.txt` }))?.props.label, 'a × before each name').toBe('×')
@@ -4854,6 +4877,17 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await bandChips(band)).toEqual([`${root}/a.txt`])
     if (surface === 'desktop') expect(open, 'the header eye is open while the strip shows').toBe('hide the strip above the prompt')
     else expect(['⊙', '\u{ea70}']).toContain(open)
+    if (surface === 'desktop') {
+      // Ramzi's patch: both eyes change under the pointer by their keyed Box's own hover, at once: the
+      // plain look moves out of the site and the lit or grey one in. An eye has no tooltip.
+      const swaps = async (v: { drawn: () => Promise<unknown> }, key: string) => {
+        const cell = search(await v.drawn(), n => isKeyed(n, 'Box', key))
+        expect(JSON.stringify(cell), `${key}: no tooltip`).not.toContain('"display":"none"')
+        return every(cell, n => has(n, 'type') && n.type === 'Box' && has(n, 'hover')).map(n => (has(n, 'hover') ? n.hover : undefined))
+      }
+      expect(await swaps(ui, 'strip-eye-cell'), 'the header eye').toEqual([{ top: -999, bottom: 999 }, { top: 0, bottom: 0 }])
+      expect(await swaps(band, 'referenced-ref-hide'), "the strip's eye").toEqual([{ top: -999, bottom: 999 }, { top: 0, bottom: 0 }])
+    }
 
     await hit(band, 'ref-hide')
     await clock.settle()

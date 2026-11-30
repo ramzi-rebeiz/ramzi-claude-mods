@@ -35,7 +35,6 @@ def git(*args: str, cwd: pathlib.Path = ROOT) -> str:
 
 
 market = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text())
-readme = (ROOT / 'README.md').read_text()
 mods_src = hooks_source(ROOT / 'plugins/mods')
 ai_table = mods_src[mods_src.find('const AI: Record'):]
 ai_table = ai_table[: ai_table.find('\n}\n')]
@@ -45,13 +44,9 @@ for entry in market['plugins']:
     plugin = ROOT / entry['source']
     manifest = json.loads((plugin / '.claude-plugin/plugin.json').read_text())
 
-    # Mods-4: one version in three places.
+    # Mods-4: one version in two places.
     if manifest.get('version') != version:
         fail(f'{name}: plugin.json says {manifest.get("version")}, marketplace.json says {version}')
-    row = next((ln for ln in readme.splitlines() if ln.startswith(f'| `{name}`')), '')
-    got = re.search(r'patched \(([0-9.]+)\)', row)
-    if not got or got.group(1) != version:
-        fail(f'{name}: README row says {got.group(1) if got else "no version"}, marketplace.json says {version}')
 
     if name == 'mods':
         continue

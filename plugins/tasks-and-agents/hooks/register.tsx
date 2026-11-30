@@ -57,18 +57,43 @@ const FABLE = '#a78bfa'
 const EYE_ON = '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
 const EYE_OFF = '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>'
 // Ramzi's patch: an eye button drawn as one picture, as the Mods pane's eyes are: a rounded border,
-// no fill (its Box greys under the pointer), the eye, and "chat" after it when `label` says so. One
-// row tall: a Box border would take a row above and below on the desktop.
+// no fill (`over` fills it grey), the eye, and "chat" after it when `label` says so. One row tall: a
+// Box border would take a row above and below on the desktop.
 const EYE_CHIP_H = 20
 const eyeChipW = (label: boolean) => (label ? 56 : 26)
 const eyeChipSvg = (open: boolean, label: boolean, over = false) => {
   const w = eyeChipW(label)
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${EYE_CHIP_H}" viewBox="0 0 ${w} ${EYE_CHIP_H}"><style>.r{stroke:#80808080}.t{fill:#6b6b6b}@media (prefers-color-scheme: dark){.t{fill:#a3a3a3}}</style><rect class="r" x="0.5" y="0.5" width="${w - 1}" height="${EYE_CHIP_H - 1}" rx="6" fill="${over ? '#8080802e' : 'none'}"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? EYE_ON : EYE_OFF}</g>${label ? `<text class="t" x="24" y="14" font-family="${FONT}" font-size="12">chat</text>` : ''}</svg>`
 }
-// Ramzi's patch: under the pointer an eye chip redraws filled grey inside its own outline (`over`):
-// hit.tsx reports the pointer, and `hovered` names the chip it is on. A grey copy laid over the chip
-// drew offset in the band, as an oval above the eye.
-let hovered = ''
+// Ramzi's patch: an eye chip on the desktop, in its keyed Box under a click layer (hit.tsx). Its plain
+// look and its grey one (`over`, filled inside its own outline) are both drawn, the grey one moved out
+// of the site, and the keyed Box's own hover swaps them in place, so the grey comes the moment the
+// pointer does: no hook runs and nothing redraws (a redraw on hit.tsx's report came a beat late). A
+// blank picture holds the room and both looks lie in layers laid out as it is, placed at 0/0/0/0 with
+// the picture centred, so they never drift apart (a copy laid over the in-flow eye drew as an oval
+// above the band's eye). A hover may move a placed Box but never hide one, hence AWAY.
+const EYE_LAYER = { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center' } as const
+const EYE_HERE = { top: 0, bottom: 0 }
+const EYE_AWAY = { top: -999, bottom: 999 }
+function eyeChip(els: Pick<Elements['desktop'], 'Box' | 'Svg' | 'Client'>, key: string, open: boolean, label: boolean, alt: string) {
+  const { Box, Svg, Client } = els
+  const w = eyeChipW(label)
+  const state = `${key}-${open ? 'open' : 'shut'}`
+  return (
+    <Box key={`${key}-box`} position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
+      <Box {...EYE_LAYER} {...EYE_HERE} hover={EYE_AWAY}>
+        <Svg key={`${state}-pic`} source={eyeChipSvg(open, label)} alt={alt} width={w} height={EYE_CHIP_H} />
+      </Box>
+      <Box {...EYE_LAYER} {...EYE_AWAY} hover={EYE_HERE}>
+        <Svg key={`${state}-lit`} source={eyeChipSvg(open, label, true)} alt={alt} width={w} height={EYE_CHIP_H} />
+      </Box>
+      <Svg key={`${key}-room`} source={`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${EYE_CHIP_H}" viewBox="0 0 ${w} ${EYE_CHIP_H}"/>`} alt={alt} width={w} height={EYE_CHIP_H} />
+      <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+        <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
+      </Box>
+    </Box>
+  )
+}
 // The task bar is a purple gradient, light at the start and deep at the head (after Johnny's Savvy Progress).
 const P_LIGHT = '#c4b5fd'
 const P_MID = '#8b5cf6'
@@ -1612,14 +1637,8 @@ export const register: Register = on => {
   })
   // Ramzi's patch: the desktop's eye posts its press from the click layer over it (hit.tsx).
   on('ui.message', async ($, e, next) => {
-    const data = e.data as { press?: unknown; over?: unknown } | null
+    const data = e.data as { press?: unknown } | null
     if (!data || typeof data !== 'object') return next(e)
-    if (typeof data.over === 'boolean') {
-      const was = hovered
-      hovered = data.over ? e.element : hovered === e.element ? '' : hovered
-      if (hovered !== was) $.ui.invalidate('ui.render')
-      return {}
-    }
     if (data.press !== true) return next(e)
     if (e.element.startsWith('bar-steps-')) await toggleIn($, 'open', e.element.slice('bar-steps-'.length))
     else if (e.element === 'band-hide') await setBand($, false)
@@ -2002,12 +2021,7 @@ export const register: Register = on => {
     const bandCols = 8
     const bandButton =
       Svg && Client ? (
-        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
-          <Svg key={`band-eye-${bandShown ? 'open' : 'shut'}${hovered === 'band-toggle' ? '-over' : ''}`} source={eyeChipSvg(bandShown, true, hovered === 'band-toggle')} alt={bandShown ? 'bar shown in chat' : 'bar hidden from chat'} width={eyeChipW(true)} height={EYE_CHIP_H} />
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Client key="band-toggle" module="./hit.tsx" props={{ id: 'band-toggle' }} width="100%" height="100%" />
-          </Box>
-        </Box>
+        eyeChip({ Box, Svg, Client }, 'band-toggle', bandShown, true, bandShown ? 'bar shown in chat' : 'bar hidden from chat')
       ) : (
         <Button key="band-toggle" label={`${bandShown ? '◉' : '◌'} chat`} dimColor onPress={() => undefined} />
       )
@@ -2110,12 +2124,7 @@ export const register: Register = on => {
     const Client = 'Client' in els ? els.Client : null
     const dismiss =
       Svg && Client ? (
-        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
-          <Svg key={`band-hide-eye${hovered === 'band-hide' ? '-over' : ''}`} source={eyeChipSvg(true, false, hovered === 'band-hide')} alt="hide this bar from the chat" width={eyeChipW(false)} height={EYE_CHIP_H} />
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Client key="band-hide" module="./hit.tsx" props={{ id: 'band-hide' }} width="100%" height="100%" />
-          </Box>
-        </Box>
+        eyeChip({ Box, Svg, Client }, 'band-hide', true, false, 'hide this bar from the chat')
       ) : (
         <Button key="band-hide" label="◉" plain dimColor onPress={() => undefined} />
       )

@@ -91,6 +91,33 @@ async function planSvg(v: { findAll: (q: object) => Promise<unknown[]> }): Promi
   return ((await v.findAll({ type: 'Svg' })) as { props: { alt?: string; source?: string } }[]).find(s => /Tasks \d+\/\d+/.test(String(s.props.alt)))
 }
 
+/** Ramzi's patch: a drawn eye's keyed Box: its plain look in place (moved out of the site under the
+ * pointer), its grey look out of the site (moved in under the pointer), its room, then its click layer. */
+type Node = { type?: string; props?: Record<string, unknown>; hover?: Record<string, unknown>; children?: unknown[] }
+const isNode = (n: unknown): n is Node => !!n && typeof n === 'object'
+function nodeOf(tree: unknown, match: (n: Node) => boolean): Node | undefined {
+  if (!isNode(tree)) return undefined
+  if (match(tree)) return tree
+  for (const c of tree.children ?? []) {
+    const hit = nodeOf(c, match)
+    if (hit) return hit
+  }
+  return undefined
+}
+async function expectTwoLooks(v: { drawn: () => Promise<unknown> }, key: string) {
+  const box = nodeOf(await v.drawn(), n => n.props?.key === key)
+  expect(box?.hover, 'no square hover background').toBeUndefined()
+  const kids = (box?.children ?? []).filter(isNode)
+  const source = (n: Node | undefined) => String(nodeOf(n, k => k.type === 'Svg')?.props?.source ?? '')
+  expect(kids.map(k => k.type), 'plain, grey, room, click layer').toEqual(['Box', 'Box', 'Svg', 'Box'])
+  const [plain, lit] = kids
+  expect([plain?.props?.top, plain?.props?.bottom, plain?.hover], 'the plain look in place, away under the pointer').toEqual([0, 0, { top: -999, bottom: 999 }])
+  expect([lit?.props?.top, lit?.props?.bottom, lit?.hover], 'the grey look away, in place under the pointer').toEqual([-999, 999, { top: 0, bottom: 0 }])
+  expect(source(plain), 'the plain look has no grey').not.toMatch(/rx="6" fill="#8080802e"/)
+  expect(source(lit), 'the grey look fills its own rounded outline').toMatch(/rx="6" fill="#8080802e"/)
+  return source(plain)
+}
+
 /** What the band says: the drawing's alt text on desktop, every text in the terminal. */
 async function bandSays(v: { find: (q: object) => Promise<unknown>; findAll: (q: object) => Promise<unknown[]> }, surface: 'desktop' | 'terminal') {
   if (surface === 'desktop') {
@@ -927,18 +954,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
     if (surface === 'desktop') {
       expect((await pane.find({ key: 'band-toggle-box' }))?.props.position, 'a Box holds the eye and the word').toBe('relative')
-      const chip = (await pane.findAll({ type: 'Svg' })).find(x => String(x.props.alt).startsWith('bar '))
-      expect(String(chip?.props.source ?? ''), 'the word chat inside the eye button').toMatch(/>chat</)
       expect(await pane.find({ key: 'band-toggle' }), 'the click layer').toBeDefined()
-      // A Box's hover grey has square corners past the rounded outline, and a grey copy laid over the eye
-      // drew offset in the band; the eye redraws itself grey while hit.tsx reports the pointer on it.
-      expect((await pane.find({ key: 'band-toggle-box' }))?.props.hover, 'no square hover background').toBeUndefined()
-      const greyed = async () => (await pane.findAll({ type: 'Svg' })).some(x => /rx="6" fill="#8080802e"/.test(String(x.props.source)))
-      expect(await greyed(), 'no grey before the pointer comes').toBe(false)
-      await pane.post({ over: true }, { in: 'band-toggle' })
-      expect(await greyed(), 'grey under the pointer').toBe(true)
-      await pane.post({ over: false }, { in: 'band-toggle' })
-      expect(await greyed(), 'and not once it leaves').toBe(false)
+      // A Box's hover grey has square corners past the rounded outline, and a redraw on the pointer's
+      // report came a beat late: both looks are drawn and the keyed Box's own hover swaps them.
+      expect(await expectTwoLooks(pane, 'band-toggle-box'), 'the word chat inside the eye button').toMatch(/>chat</)
+      expect(await expectTwoLooks(band, 'band-hide-box'), 'the band eye has no word').not.toMatch(/>chat</)
     }
     expect(await eye(), 'shown: open eye / ◉ chat').toBe(surface === 'desktop' ? 'bar shown in chat' : '◉ chat')
 

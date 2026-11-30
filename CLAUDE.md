@@ -1,9 +1,17 @@
 # CLAUDE.md — ramzi-claude-mods
 
 Ramzi's private marketplace of Claude Code mods, each copied in from its author and patched.
-`README.md` says which mods there are, where each comes from and what was patched. This file
-holds the rules every mod here keeps, so a change to one mod, to the Mods pane, or a new mod stays
-consistent with the rest; `style-guide.md` holds how they look and behave.
+Every doc here is written for an agent. This file holds the rules every mod keeps, so a change to
+one mod, to the Mods pane, or a new mod stays consistent with the rest; each other fact lives in
+one place:
+
+| For | Read |
+| --- | --- |
+| Which mods there are: ids, versions, descriptions, authors | `.claude-plugin/marketplace.json` |
+| Where each comes from, its terms, and how to take an upstream release | [upstream.md](upstream.md) |
+| Installing on a machine, and when a chat loads a release | [install.md](install.md) |
+| How every mod looks and behaves | [style-guide.md](style-guide.md) (Mods-7) |
+| What each release changed | `git log -- plugins/<mod>` |
 
 ## The mod contract
 
@@ -29,29 +37,33 @@ and how often. Re-audit whenever a mod adds or changes text Claude reads: a tool
 note, a brief line, a prompt section. Prefer the cheapest wording Claude still reads without
 doubt.
 
-**Mods-4. One version, written in three places, raised together.** A release raises the version
-in the mod's `.claude-plugin/plugin.json`, its entry in `.claude-plugin/marketplace.json` and
-its row in `README.md` (`patched (x.y.z)`), with a dated note in the README's section for it.
+**Mods-4. One version, written in two places, raised together.** A release raises the version in
+the mod's `.claude-plugin/plugin.json` and its entry in `.claude-plugin/marketplace.json`, and
+its commit message names each mod's new version and what changed in it.
 
-**Mods-5. Release in this order, and check every copy.** Commit, push (the hook checks first),
+**Mods-5. Release in this order, and check every copy.** Commit by explicit paths, the first one
+not starting with a dot (a deny rule on Ramzi's host matches the text `git add .`, which a leading
+`.claude-plugin/` trips), push (the hook checks first),
 then `claude plugin marketplace update ramzi-claude-mods` and `claude plugin update
 <mod>@ramzi-claude-mods`, then `python3 scripts/check-mods.py --installed`, which checks that
 the three copies on the host agree: this clone, its `origin/main` on GitHub, Claude Code's
 marketplace clone under `~/.claude/plugins/marketplaces/`, and the installed versions. Other
-machines pick a release up on their next `claude plugin update`.
+machines pick a release up on their next `claude plugin update`; [install.md](install.md) says when
+a chat loads it.
 
-**Mods-6. Test what a change draws, and say what was not seen.** Run the mod's suite
-(`claude plugin test plugins/<mod>`) and type-check against the engine types. A session cannot
+**Mods-6. Test what a change draws, and say what was not seen.** Run `claude plugin validate .`
+(the marketplace), `claude plugin validate plugins/<mod>`, the mod's suite
+(`claude plugin test plugins/<mod>`), and a type-check against the engine types: file-tree's
+`npx -y -p typescript@5.6.3 tsc -p .` in place, and for a mod without a `tsconfig.json` the same
+in a scratch copy with file-tree's `tsconfig.json` and `types/engine` copied in. A session cannot
 see the desktop app: render a new picture (an SVG) in headless Chrome to check it, and say in
 the report which behaviour was not checked in the app.
 
 ## Look and feel
 
 **Mods-7. Build every control, layout and picture as [style-guide.md](style-guide.md) says, and add
-a pattern there once Ramzi settles on it.** It holds his preferences and the patterns that meet
-them: buttons drawn as rounded outlines, hover grey by redraw inside the outline, tooltips that
-wrap within the pane, controls that fold behind ⋯ instead of vanishing. Read it before drawing
-anything, so a new mod looks and behaves like the others.
+a pattern there once Ramzi settles on it.** Read it before drawing anything, so a new mod looks
+and behaves like the others.
 
 ## One logic per feature
 

@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import type { Look } from './look'
+import { type Look, twoLooks } from './look'
 import type { Layout } from './layout'
 import { type Grid, GIT_COLS, type Col, COLS } from './cells'
 import { relative, age, stamp } from './tree'
@@ -12,12 +12,12 @@ import { setStripHidden } from './referenced'
 import type { Seg } from './rows'
 
 export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, unicode, theme, accentInk, accentText, mutedInk, tint, glow, tip, now, widths } = c
+  const { e, t, Box, Text, Button, Client, Svg, desk, unicode, theme, accentInk, accentText, mutedInk, tint, tip, now, widths } = c
   const scopeName = t.searchScope ? `${relative(t.root, t.searchScope)}/` : ''
   const scopeChip = () => !scopeName ? null : desk ? (
     <Box key="scope-chip" position="relative" flexShrink={0} flexDirection="row" alignItems="center" marginLeft={1} paddingX={1} backgroundColor={DESK.toolOn}>
       <Text color={accentText}>{`in ${scopeName}`}</Text>
-      <Text color={glow(mutedInk, 'scope')} hover={{ color: lighten(mutedInk) }}>{' ×'}</Text>
+      <Text color={mutedInk} hover={{ color: lighten(mutedInk) }}>{' ×'}</Text>
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key="button-scope" module="./button.tsx" props={{ id: 'scope', label: '', dim: false } satisfies ButtonProps} width="100%" height="100%" />
       </Box>
@@ -36,7 +36,7 @@ export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
     const color = active ? accentInk : mutedInk
     return desk ? (
       <Box key={`sort-${col}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
-        <Text color={glow(color, `sort-${col}`)} hover={{ color: lighten(color) }} weight={active ? 'semibold' : 'regular'}>{label}</Text>
+        <Text color={color} hover={{ color: lighten(color) }} weight={active ? 'semibold' : 'regular'}>{label}</Text>
         {mark ? <Text dimColor>{mark}</Text> : null}
         <Box position="absolute" top={0} left={0} right={0} bottom={0}>
           <Client key={`button-sort-${col}`} module="./button.tsx" props={{ id: `sort-${col}`, label: '', dim: !active } satisfies ButtonProps} width="100%" height="100%" />
@@ -57,19 +57,16 @@ export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
   const metricLabel = zjump.on ? 'Last accessed' : t.column === 'size' ? 'Size' : t.column === 'loc' ? 'LOC' : t.column === 'files' ? '# Files' : 'Modified'
   const headCell = (col: 'name' | 'git' | 'metric', label: string) => (!zjump.on ? sortCell(col, label) : desk ? <Text key={`head-${col}`} color={mutedInk}>{label}</Text> : <Text key={`head-${col}`} dimColor>{label}</Text>)
   // Ramzi's patch: the eye left of Name shows or hides the selection strip above the prompt
-  // (referenced.tsx), in the icon column the rows' icons sit in: open while the strip shows.
+  // (referenced.tsx), in the icon column the rows' icons sit in: open while the strip shows. It lights
+  // under the pointer at once (twoLooks) and, as an eye, has no tooltip.
   const stripShown = !strip.hidden
-  const stripHint = stripShown ? 'hide the selection strip above the prompt' : 'show the selection strip above the prompt'
+  const stripEyeAlt = `${stripShown ? 'hide' : 'show'} the strip above the prompt`
   const stripEye = () => desk && Svg ? (
     <Box key="strip-eye-cell" position="relative" flexShrink={0} flexDirection="row" alignItems="center">
-      <Svg key={`strip-eye-${stripShown ? 'on' : 'off'}`} source={rowSvg(0, null, stripShown ? 'eye' : 'eye-off', mutedInk)} alt={`${stripShown ? 'hide' : 'show'} the strip above the prompt`} width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
-      <Box position="absolute" top={0} left={0} display="none" hover={{ display: 'flex' }}>
-        <Svg key={`strip-eye-lit-${stripShown ? 'on' : 'off'}`} source={rowSvg(0, null, stripShown ? 'eye' : 'eye-off', lighten(mutedInk))} alt="" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
-      </Box>
+      {twoLooks({ Box, Svg }, `strip-eye-${stripShown ? 'on' : 'off'}`, { source: rowSvg(0, null, stripShown ? 'eye' : 'eye-off', mutedInk), alt: stripEyeAlt }, { source: rowSvg(0, null, stripShown ? 'eye' : 'eye-off', lighten(mutedInk)), alt: stripEyeAlt }, STEP_PX * 2 + GAP_PX, ROW_PX)}
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key="strip-eye" module="./button.tsx" props={{ id: 'strip-eye', label: '', dim: false } satisfies ButtonProps} width="100%" height="100%" />
       </Box>
-      {tip('strip-eye', stripHint, { side: 'left' })}
     </Box>
   ) : (
     <>

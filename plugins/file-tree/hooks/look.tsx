@@ -1,4 +1,4 @@
-import type { RenderInputOf, EngineInterface } from 'claude-code'
+import type { Elements, RenderElement, RenderInputOf, EngineInterface } from 'claude-code'
 import { settings, machine, guarding, ui } from './state'
 import { get } from './store'
 import type { Theme } from '../types'
@@ -20,6 +20,33 @@ const TIP_BG = 'text'
 const TIP_INK = 'inverseText'
 
 export type PaneEvent = RenderInputOf<'Pane', 'terminal'> | RenderInputOf<'Pane', 'desktop'>
+
+// Ramzi's patch: a drawn control's look on the desktop, plain and under the pointer (lit, grey, a chip's
+// ✕), for every drawn button in the pane and the strip above the prompt. Both looks are drawn at once,
+// the second moved out of the site, and the surface's own hover swaps them in place, so the change
+// comes the moment the pointer does: no hook runs and nothing redraws (a redraw on button.tsx's report
+// came a beat late). A blank picture holds the room and each look lies in a layer laid out as the room
+// is (placed at 0/0/0/0, its picture centred), so the two never drift apart (a copy laid over the
+// in-flow picture drew offset in the band). A hover may move a placed Box but never hide one, hence
+// AWAY. Draw it inside the control's keyed Box, whose hover it follows, with the click layer after it.
+export type Pic = { source: string; alt: string }
+const LAYER = { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center' } as const
+const HERE = { top: 0, bottom: 0 }
+const AWAY = { top: -999, bottom: 999 }
+export function twoLooks(els: Pick<Elements['desktop'], 'Box' | 'Svg'>, key: string, plain: Pic, lit: Pic, width: number, height: number): RenderElement {
+  const { Box, Svg } = els
+  return (
+    <Box position="relative" flexShrink={0} flexDirection="row" alignItems="center">
+      <Box {...LAYER} {...HERE} hover={AWAY}>
+        <Svg key={`${key}-pic`} source={plain.source} alt={plain.alt} width={width} height={height} />
+      </Box>
+      <Box {...LAYER} {...AWAY} hover={HERE}>
+        <Svg key={`${key}-lit`} source={lit.source} alt={lit.alt} width={width} height={height} />
+      </Box>
+      <Svg key={`${key}-room`} source={`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"/>`} alt={plain.alt} width={width} height={height} />
+    </Box>
+  )
+}
 
 const SHIMMER = Object.fromEntries(Object.entries(TONES).map(([k, v]) => [k, { bright: v.bright, dim: v.dim }]))
 const LIGHT_SHIMMER = Object.fromEntries(Object.entries(LIGHT_TONES).map(([k, v]) => [k, { bright: v.bright, dim: v.dim }]))
@@ -101,7 +128,6 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const clear = e.surface === 'terminal' && Boolean(settings.paneGround.backgroundColor)
   const ground = clear ? undefined : theme.bg || undefined
   const searchBg = clear ? undefined : bgRgb ? toHex(over(bgRgb, rgbOf(theme.fg) ?? (light ? [0, 0, 0] : [255, 255, 255]), 0.07)) : light ? 'ansi256(254)' : 'ansi256(236)'
-  const glow = (color: string, id: string) => (ui.hovered === id ? lighten(color) : color)
   // Ramzi's patch: a tooltip for a control on the desktop, drawn in the control's keyed Box and shown
   // only while the pointer is over it (the engine's hover reveal: no hook runs, nothing redraws).
   // `side` is the edge it hangs from, so one near the pane's edge stays inside; `above` for the footer;
@@ -122,8 +148,8 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     return desk ? (
       <Box key={`tool-${id}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
         {id === 'content' && Svg
-          ? <Svg key={`search-${id}-icon-${active ? 'on' : 'off'}`} source={iconSvg('file-text', glow(color, id), 16)} alt={`search file contents ${active ? 'on' : 'off'}`} width={16} height={16} />
-          : <Text color={glow(color, id)} hover={{ color: lighten(color) }} weight={active ? 'semibold' : 'regular'}>{label}</Text>}
+          ? twoLooks({ Box, Svg }, `search-${id}-icon-${active ? 'on' : 'off'}`, { source: iconSvg('file-text', color, 16), alt: `search file contents ${active ? 'on' : 'off'}` }, { source: iconSvg('file-text', lighten(color), 16), alt: `search file contents ${active ? 'on' : 'off'}` }, 16, 16)
+          : <Text color={color} hover={{ color: lighten(color) }} weight={active ? 'semibold' : 'regular'}>{label}</Text>}
         <Box position="absolute" top={0} left={0} right={0} bottom={0}>
           <Client key={`button-${id}`} module="./button.tsx" props={{ id, label: '', dim: !active } satisfies ButtonProps} width="100%" height="100%" />
         </Box>
@@ -147,17 +173,27 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const on = isCursor && !isPicked ? deskCursor : isPicked ? deskCur : undefined
     return { backgroundColor: on, hover: { backgroundColor: on ?? deskHover } }
   }
-  const button = (b: ButtonProps & { icon?: IconName; hint?: string; count?: number; room?: number }) => desk && Svg && b.icon ? (
+  // A toolbar button's icon and count, lit while the pointer is on the button (twoLooks and the Texts'
+  // own hover, at once).
+  const button = (b: ButtonProps & { icon?: IconName; hint?: string; count?: number; room?: number }) => {
+    if (!(desk && Svg && b.icon)) return <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim, ...(TOGGLES.includes(b.id) ? { color: theme.accent } : b.id === 'outside' ? { color: warnColor } : {}) } satisfies ButtonProps} />
+    const warn = ink(warnColor, DESK_GIT.M ?? DESK.accent)
+    const color = b.id === 'outside' ? warn : b.dim && !(b.id === 'refresh' && ui.reloading) ? mutedInk : accentInk
+    const spin = b.id === 'refresh' && ui.reloading ? SPIN_MS : 0
+    const alt = `${WORDS[b.id] ?? b.id} button`
+    const lit = (c: string) => ({ color: c, hover: { color: lighten(c) } })
+    return (
     <Box key={`tool-${b.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
-      <Svg key={`tool-icon-${b.id}${b.id === 'refresh' ? `-${ui.reloading ? 'spin' : ui.reloadSpin}` : ''}`} source={toolSvg(b.icon, glow(b.id === 'outside' ? ink(warnColor, DESK_GIT.M ?? DESK.accent) : b.dim && !(b.id === 'refresh' && ui.reloading) ? mutedInk : accentInk, b.id), b.id === 'refresh' && ui.reloading ? SPIN_MS : 0)} alt={`${WORDS[b.id] ?? b.id} button`} width={24} height={24} />
-      {b.id === 'outside' ? <Text key="outside-count" color={glow(ink(warnColor, DESK_GIT.M ?? DESK.accent), b.id)} tabular>{`${guarding.outside.length} `}</Text> : null}
-      {b.id === 'edits' && b.count ? <Text key="edits-count" color={glow(accentInk, b.id)} tabular>{`${b.count} `}</Text> : null}
+      {twoLooks({ Box, Svg }, `tool-icon-${b.id}${b.id === 'refresh' ? `-${ui.reloading ? 'spin' : ui.reloadSpin}` : ''}`, { source: toolSvg(b.icon, color, spin), alt }, { source: toolSvg(b.icon, lighten(color), spin), alt }, 24, 24)}
+      {b.id === 'outside' ? <Text key="outside-count" {...lit(warn)} tabular>{`${guarding.outside.length} `}</Text> : null}
+      {b.id === 'edits' && b.count ? <Text key="edits-count" {...lit(accentInk)} tabular>{`${b.count} `}</Text> : null}
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>
         <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: '', dim: b.dim } satisfies ButtonProps} width="100%" height="100%" />
       </Box>
       {tip(b.id, b.hint ?? '', { room: b.room })}
     </Box>
-  ) : <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim, ...(TOGGLES.includes(b.id) ? { color: theme.accent } : b.id === 'outside' ? { color: warnColor } : {}) } satisfies ButtonProps} />
+    )
+  }
   const hint = (buttons: { id: string; label: string; hint: string; dim: boolean }[], title: number) => {
     const over = buttons.find(b => b.id === ui.hovered)
     const text = over?.hint
@@ -166,7 +202,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const room = e.props.bodyColumns - title - buttons.reduce((w, b) => w + (desk ? DESK_ICON_COLS : b.label.length + 1), 0) - 2
     return text.length <= room ? <Text color={tint} wrap="truncate-end">{`${text} `}</Text> : null
   }
-  return { e, unicode, elements, Box, Text, Button, Input, Client, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, glow, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, button, hint, tip }
+  return { e, unicode, elements, Box, Text, Button, Input, Client, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, button, hint, tip }
 }
 
 export type Look = Awaited<ReturnType<typeof lookOf>>

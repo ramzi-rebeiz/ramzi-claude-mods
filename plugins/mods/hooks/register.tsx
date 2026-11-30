@@ -79,9 +79,17 @@ const ASK_MS = 10_000
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
 }
-// The grey a control takes under the pointer, inside its own rounded shape (style-guide.md); the
-// control redraws with it while hit.tsx reports the pointer over it.
+// The grey a control takes under the pointer, inside its own rounded shape (style-guide.md): its grey
+// look, which hitBox draws beside the plain one.
 const HOVER_FILL = '#8080802e'
+// A blank picture that holds a drawn control's room in the flow.
+const roomSvg = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"/>`
+// A layer laid out as the control's room is (placed at 0/0/0/0, its picture centred), so the plain look
+// and the grey one line up with the room and with each other; AWAY moves a layer out of the site, since
+// a hover may move a placed Box but never hide one.
+const LAYER = { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center' } as const
+const HERE = { top: 0, bottom: 0 }
+const AWAY = { top: -999, bottom: 999 }
 function toggleSvg(on: boolean, over = false) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="20" viewBox="0 0 36 20"><rect x="1" y="1" width="34" height="18" rx="9" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 26 : 10}" cy="10" r="7" fill="#ffffff"/>${over ? `<rect x="1" y="1" width="34" height="18" rx="9" fill="${HOVER_FILL}"/>` : ''}</svg>`
 }
@@ -142,8 +150,6 @@ let cache: { at: number; rows: Row[] } | null = null
 // Ramzi's patch: the press each pane mod's eye last made in this chat, and the eyes last drawn.
 const asked = new Map<string, { open: boolean; at: number }>()
 let eyesDrawn = ''
-// The control the pointer is on (hit.tsx's { over }), drawn grey.
-let hovered = ''
 
 const NOT_SWITCHABLE = 'Not switchable: it is not installed as a plugin, so only removing its folder turns it off.'
 
@@ -564,15 +570,9 @@ export const register: Register = on => {
     return { element: e.element }
   })
   on('ui.message', async ($, e, next) => {
-    const data = e.data as { press?: unknown; over?: unknown } | null
+    const data = e.data as { press?: unknown } | null
     if (e.requestId !== PANE || !data || typeof data !== 'object') return next(e)
     const el = e.element
-    if (typeof data.over === 'boolean') {
-      const was = hovered
-      hovered = data.over ? el : hovered === el ? '' : hovered
-      if (hovered !== was) $.ui.invalidate('ui.render')
-      return {}
-    }
     if (data.press !== true) return next(e)
     if (el.startsWith('toggle-')) await pressToggle($, el.slice('toggle-'.length))
     else if (el.startsWith('show-')) await pressEye($, el.slice('show-'.length))
@@ -604,13 +604,23 @@ export const register: Register = on => {
     const eyes = await eyesOf($, list)
     eyesDrawn = eyesSig(eyes)
 
-    // A drawn picture with a Client layer over it: the layer takes the click. The picture's
-    // key carries its state, so a flip draws the new one.
-    // `draw(over)` is the control's picture, grey while the pointer is on it (hit.tsx reports it).
+    // A drawn control with a Client layer over it: the layer takes the click. `draw(over)` is its
+    // picture, plain or grey. Ramzi's patch: both are drawn at once, the grey one moved out of the site,
+    // and the keyed Box's own hover swaps them in place, so the grey comes the moment the pointer does:
+    // no hook runs and nothing redraws (a redraw on hit.tsx's report came a beat late). A blank picture
+    // holds the room and both looks lie in layers laid out as it is, so they never drift apart (a copy
+    // laid over the in-flow picture drew as an oval above the band's eye). The keys carry the state, so
+    // a flip draws the new pictures.
     const hitBox = (key: string, state: string, draw: (over: boolean) => string, alt: string, width: number, height: number) =>
       Svg && Client ? (
         <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
-          <Svg key={`${key}-pic-${state}${hovered === key ? '-over' : ''}`} source={draw(hovered === key)} alt={alt} width={width} height={height} />
+          <Box {...LAYER} {...HERE} hover={AWAY}>
+            <Svg key={`${key}-pic-${state}`} source={draw(false)} alt={alt} width={width} height={height} />
+          </Box>
+          <Box {...LAYER} {...AWAY} hover={HERE}>
+            <Svg key={`${key}-lit-${state}`} source={draw(true)} alt={alt} width={width} height={height} />
+          </Box>
+          <Svg key={`${key}-room`} source={roomSvg(width, height)} alt={alt} width={width} height={height} />
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
           </Box>
@@ -763,9 +773,6 @@ export const register: Register = on => {
           ) : null}
           <Text dimColor wrap="wrap">
             Off means off in every chat. An eye opens or closes its mod's pane in this chat. Changes apply within 3 seconds.
-          </Text>
-          <Text dimColor wrap="wrap">
-            A mod without its own switch is switched by Claude Code, from the next chat.
           </Text>
           <Text dimColor wrap="wrap">
             New mods appear here by themselves.

@@ -8,6 +8,7 @@ import { deskEntryLook } from './entry'
 import { fileIcon } from './icons'
 import { relative } from './tree'
 import type { ButtonProps } from './button'
+import { twoLooks } from './look'
 
 export type BandEvent = RenderInputOf<'AbovePrompt', 'terminal'> | RenderInputOf<'AbovePrompt', 'desktop'>
 
@@ -141,18 +142,10 @@ function toggleMore($: EngineInterface): void {
 }
 
 // A press on one of the strip's desktop click layers (button.tsx posts { press: true } on a click and
-// { over } as the pointer comes and goes, which the keyed Boxes' hovers already show). True when the
-// message was the strip's.
+// { over } as the pointer comes and goes, which the keyed Boxes' own hovers already show, so it redraws
+// nothing). True when the message was the strip's.
 export async function bandMessage($: EngineInterface, element: string, data: unknown): Promise<boolean> {
   if (!element.startsWith('ref-')) return false
-  // Ramzi's patch: the pointer coming and going redraws the control under it grey (and a chip's icon
-  // as an ✕). A grey copy laid over a control, and a tooltip, both drew offset above the band.
-  if (has(data, 'over') && typeof data.over === 'boolean') {
-    const was = strip.hover
-    strip.hover = data.over ? element : strip.hover === element ? '' : strip.hover
-    if (strip.hover !== was) void $.ui.invalidate('ui.render')
-    return true
-  }
   if (!has(data, 'press') || data.press !== true) return true
   if (element.startsWith(DROP)) await dropPick($, element.slice(DROP.length))
   else if (element === MORE) toggleMore($)
@@ -192,48 +185,40 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
         <Client key={key} module="./button.tsx" props={{ id: key, label: '', dim: false } satisfies ButtonProps} width="100%" height="100%" />
       </Box>
     )
-    // Ramzi's patch: the band's controls carry no tooltip and no revealed copy, which both drew offset
-    // above the band; each redraws itself while the pointer is on it (strip.hover), the only cue.
-    const over = (key: string) => strip.hover === key
+    // Ramzi's patch: the band's controls carry no tooltip, which drew offset above the band. Each control
+    // changes under the pointer at once by the surface's own hover (twoLooks), the only cue.
+    const X = iconSvg('x', lighten(DESK.muted, 0.15), 12)
     // An entry's icon, or the ✕ that unselects it while the pointer is on it, in a popup row.
     const unselect = (id: string, n: FileNode) => {
-      const dir = n.kind === 'dir'
-      const key = `${DROP}${id}`
       const look = deskEntryLook(t, n)
       return (
         <Box key={`referenced-icon:${id}`} position="relative" flexShrink={0}>
-          {over(key)
-            ? <Svg key={`referenced-x:${id}`} source={centred(iconSvg('x', lighten(DESK.muted, 0.15), 12), ICON_PX, 12)} alt={`unselect ${id}`} width={ICON_PX} height={CHIP_PX} />
-            : <Svg key={`referenced-pic:${id}`} source={centred(iconSvg(look.icon, look.color, 12), ICON_PX, 12)} alt={`${dir ? 'folder' : 'file'} ${id}`} width={ICON_PX} height={CHIP_PX} />}
-          {layer(key)}
+          {twoLooks({ Box, Svg }, `referenced-pic:${id}`, { source: centred(iconSvg(look.icon, look.color, 12), ICON_PX, 12), alt: `${n.kind === 'dir' ? 'folder' : 'file'} ${id}` }, { source: centred(X, ICON_PX, 12), alt: `unselect ${id}` }, ICON_PX, CHIP_PX)}
+          {layer(`${DROP}${id}`)}
         </Box>
       )
     }
-    // A drawn button: `draw(over)` is its picture, filled grey while the pointer is on it; the click
-    // layer over it reports the pointer and the click.
+    // A drawn button: `draw(over)` is its picture, filled grey for under the pointer; the click layer
+    // over it takes the click.
     const drawnButton = (key: string, draw: (over: boolean) => string, alt: string, width: number) => (
       <Box key={`referenced-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
-        <Svg key={`referenced-${key}-pic${over(key) ? '-over' : ''}`} source={draw(over(key))} alt={alt} width={width} height={CHIP_PX} />
+        {twoLooks({ Box, Svg }, `referenced-${key}-pic`, { source: draw(false), alt }, { source: draw(true), alt }, width, CHIP_PX)}
         {layer(key)}
       </Box>
     )
-    // A chip: the tree's icon and the name in one outlined picture. While the pointer is on the icon the
-    // chip redraws grey with an ✕ for its icon; a click there unselects the entry in the tree and drops
-    // it from the strip. The click layer covers the icon alone, so the name never unselects.
+    // A chip: the tree's icon and the name in one outlined picture. With the pointer anywhere on it the
+    // whole chip greys with an ✕ for its icon, and a click anywhere on it unselects the entry in the tree
+    // and drops it from the strip.
     const chip = (id: string) => {
       const n = node(id)
       const name = cut(n.name)
-      const dir = n.kind === 'dir'
-      const key = `${DROP}${id}`
       // The tree's own icon and colour for this entry (entry.ts), so a repo shows its GitHub logo here too.
       const look = deskEntryLook(t, n)
-      const pic = over(key) ? chipSvg(name, iconSvg('x', lighten(DESK.muted, 0.15), 12), true) : chipSvg(name, iconSvg(look.icon, look.color, 12), false)
+      const plain = chipSvg(name, iconSvg(look.icon, look.color, 12), false)
       return (
         <Box key={`referenced:${id}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
-          <Svg key={`referenced-chip:${id}${over(key) ? '-over' : ''}`} source={pic.source} alt={over(key) ? `unselect ${id}` : `${dir ? 'folder' : 'file'} ${id}`} width={pic.width} height={CHIP_PX} />
-          <Box key={`referenced-icon:${id}`} position="absolute" top={0} left={0} bottom={0} width={3}>
-            {layer(key)}
-          </Box>
+          {twoLooks({ Box, Svg }, `referenced-chip:${id}`, { source: plain.source, alt: `${n.kind === 'dir' ? 'folder' : 'file'} ${id}` }, { source: chipSvg(name, X, true).source, alt: `unselect ${id}` }, plain.width, CHIP_PX)}
+          {layer(`${DROP}${id}`)}
         </Box>
       )
     }

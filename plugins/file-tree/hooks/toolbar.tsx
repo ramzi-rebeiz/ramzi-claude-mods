@@ -4,7 +4,7 @@ import type { Layout } from './layout'
 import type { Seg } from './rows'
 import { guarding, tree, ui, settings } from './state'
 import { autoCollapseOn } from './activity'
-import { ink, rowSvg, toolSvg, STEP_PX, GAP_PX, ROW_PX, type IconName } from './svg'
+import { ink, toolSvg, iconSvg, ROW_PX, type IconName } from './svg'
 import type { ButtonProps } from './button'
 import { ROOT_PRESS } from './consts'
 import type { HitProps } from './hit'
@@ -12,12 +12,21 @@ import { clickEntry } from './messages'
 import { inside } from './tree'
 
 const NAME_MIN = 12
+// The folder name's icon: 16 px, with a 6 px gap before the name, as the rows draw theirs.
+const ROOT_ICON_PX = 22
+const rootIconSvg = (icon: IconName, color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${ROOT_ICON_PX}" height="${ROW_PX}" viewBox="0 0 ${ROOT_ICON_PX} ${ROW_PX}"><g transform="translate(0 ${(ROW_PX - 16) / 2})">${iconSvg(icon, color, 16).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></svg>`
 // Ramzi's patch: on the desktop the fit is worked in pixels, since whole columns overstated both the
-// 24 px icons and the proportional name and folded buttons away while there was room. The name keeps
-// at most NAME_MIN_PX before it is cut; COL_PX is the desktop's width of a column.
+// 24 px icons and the proportional name and folded buttons away while there was room. COL_PX is the
+// desktop's width of a column; NAME_CHAR_PX a bold name letter's, rounded up so the name never meets
+// the buttons.
 const COL_PX = 8.6
-const NAME_MIN_PX = 70
-const NAME_CHAR_PX = 7
+const NAME_CHAR_PX = 8
+// Ramzi's patch: the folder name is cut by its own length, never by the buttons beside it: up to
+// "ramzi_rebeiz" and two letters more it shows whole, past that it keeps its end after an ellipsis.
+// The toolbar yields to it, folding buttons behind ⋯.
+const NAME_MAX = 14
+const nameShown = (name: string) => ([...name].length > NAME_MAX ? `…${[...name].slice(-(NAME_MAX - 1)).join('')}` : name)
 const ICON_PX = 24
 const GAP_PX_HEAD = 8
 // Header buttons folded behind ⋯ first when the pane is narrow, least needed first.
@@ -58,9 +67,11 @@ export function toolbarOf(c: Look & Layout) {
   const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
   // Ramzi's patch: the buttons never all vanish. The folder name keeps NAME_MIN columns (cut at its start
   // past that), and what does not fit goes, least needed first, behind a ⋯ button that lists it below.
-  const nameIconPx = STEP_PX * 2 + GAP_PX
+  const name = nameShown(header)
+  // The name's tint: the icon and the name, with a column's padding at each end (ROOT_ICON_PX wide icon).
+  const namePx = 2 * COL_PX + ROOT_ICON_PX + [...name].length * NAME_CHAR_PX
   const toolRoom = desk
-    ? e.props.bodyColumns * COL_PX - nameIconPx - Math.min(header.length * NAME_CHAR_PX, NAME_MIN_PX) - GAP_PX_HEAD
+    ? e.props.bodyColumns * COL_PX - namePx - GAP_PX_HEAD
     : e.props.bodyColumns - Math.min(header.length, NAME_MIN) - 4
   type ToolButton = { id: string; label: string; dim: boolean; hint: string; icon: IconName; count?: number }
   // In columns (the terminal, and a tooltip's room); the desktop's fit uses fitWidth, in pixels.
@@ -81,7 +92,7 @@ export function toolbarOf(c: Look & Layout) {
   const tipButton = buttons.find(b => b.id === ui.hovered)
   const tipText = tipButton?.hint ?? ''
   const tipProps = tipButton && !tipButton.dim ? { color: desk ? accentText : theme.accent } : desk ? { color: theme.fg ? ink(theme.fg, 'text') : 'text' } : theme.fg ? { color: theme.fg } : {}
-  return { totals, rootCounts, toolButtons, toolGap, tipText, tipProps, rootGlyph, header, overflow, moreOpen }
+  return { totals, rootCounts, toolButtons, toolGap, tipText, tipProps, rootGlyph, header, name, overflow, moreOpen }
 }
 
 export type Toolbar = ReturnType<typeof toolbarOf>
@@ -112,15 +123,17 @@ export function moreList(c: Look & Toolbar) {
 }
 
 export function headerBar($: EngineInterface, c: Look & Layout & Toolbar) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, header, rowTint, inSet } = c
+  const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, name, rowTint, inSet } = c
   return (
     desk && Svg ? (
       <Box key="head" flexDirection="row" alignItems="center">
         {/* Ramzi's patch: hovering the folder's name or icon shows its full path, from the filesystem's root. */}
-        <Box key="head-name" flexDirection="row" alignItems="center" flexShrink={1} position="relative">
-        <Box flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" position="relative" {...rowTint(t.cursor === t.root, inSet.has(t.root))}>
-          <Svg key="root-icon" source={rowSvg(0, null, t.top === t.root ? 'github' : 'folder-open', e.props.isFocused ? accentInk : mutedInk)} alt="root folder" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
-          {e.props.isFocused ? <Text bold color={accentText} wrap="truncate-start">{header}</Text> : <Text {...mutedText} wrap="truncate-start">{header}</Text>}
+        {/* The name never shrinks for the buttons: it is cut by its own length (nameShown). Its tint has a
+            column's padding at each end and no chevron slot before the icon, so it sits centred. */}
+        <Box key="head-name" flexDirection="row" alignItems="center" flexShrink={0} position="relative">
+        <Box flexDirection="row" alignItems="center" flexShrink={0} position="relative" paddingX={1} {...rowTint(t.cursor === t.root, inSet.has(t.root))}>
+          <Svg key="root-icon" source={rootIconSvg(t.top === t.root ? 'github' : 'folder-open', e.props.isFocused ? accentInk : mutedInk)} alt="root folder" width={ROOT_ICON_PX} height={ROW_PX} />
+          {e.props.isFocused ? <Text bold color={accentText} wrap="truncate-end">{name}</Text> : <Text {...mutedText} wrap="truncate-end">{name}</Text>}
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="hit:root" module="./hit.tsx" props={{ id: ROOT_PRESS, keys: false } satisfies HitProps} width="100%" height="100%" />
           </Box>
@@ -137,7 +150,7 @@ export function headerBar($: EngineInterface, c: Look & Layout & Toolbar) {
         <Box flexDirection="row" flexShrink={1} overflow="hidden" backgroundColor={t.cursor === t.root ? rowColors.activeBg || undefined : undefined}>
           <Button key="root" plain onPress={() => void clickEntry($, ROOT_PRESS)}>
             <Text color={theme.accent}>{`${rootGlyph} `}</Text>
-            <Text bold color={theme.accent} wrap="truncate-start">{header}</Text>
+            <Text bold color={theme.accent} wrap="truncate-end">{name}</Text>
           </Button>
         </Box>
         <Box flexGrow={1} />

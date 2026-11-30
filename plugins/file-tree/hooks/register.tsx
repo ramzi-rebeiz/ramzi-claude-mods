@@ -17,6 +17,7 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
+import { deskScroll } from './deskscroll'
 import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
 import { grepOn } from './grep'
 import { scrollSplit, scrollPreview } from './preview'
@@ -369,16 +370,9 @@ export const register: Register = (on, options) => {
 
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (power.off) return next(e)
-    // Ramzi's patch: the desktop tree's window is the plugin's (layout.ts), so the pane itself never
-    // moves and the search bar above it stays put; a tick moves the window by the rows it asks for.
-    if (ui.deskWindow) {
-      // Only the person's wheel and keys move the window; a plugin's $.ui.scroll reveal has no rows to move.
-      if (e.origin.kind !== 'person') return {}
-      const t = await get($)
-      const to = Math.max(0, Math.min(ui.view.max, (t.scroll ?? ui.view.from) + e.by))
-      if (to !== t.scroll) await patch($, () => ({ scroll: to }))
-      return {}
-    }
+    // Ramzi's patch: the desktop tree's window is the plugin's (deskscroll.ts), so the search bar and
+    // headings above it never move.
+    if (ui.deskWindow) return deskScroll($, e, next)
     if (ui.nativeScroll) return next(e)
     const t = await get($)
     if (t.preview) {

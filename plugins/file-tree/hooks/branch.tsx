@@ -61,7 +61,8 @@ export function branchRow(c: Look & Layout & Toolbar & Grid & Columns) {
 export function gitHint(c: Look & Layout) {
   const { t, unicode, Box, Text, Svg, desk, mutedText, mutedInk, hintOn } = c
   return (
-    !t.top && settings.showHints && (!hintOn ? (desk && Svg ? <Svg key="git-hint" source={rowSvg(0, null, null, mutedInk)} alt="git status" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : <Text key="git-hint">{' '}</Text>) : desk && Svg ? (
+    // Ramzi's patch: on the desktop no blank row is held for the hint, which left a gap above the search bar.
+    !t.top && settings.showHints && (!hintOn ? (desk ? null : <Text key="git-hint">{' '}</Text>) : desk && Svg ? (
       <Box key="git-hint" flexDirection="row" alignItems="center">
         <Svg key="git-hint-icon" source={rowSvg(0, null, 'git-branch', mutedInk)} alt="no git repo" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
         <Text {...mutedText}>not a Git repo</Text>
