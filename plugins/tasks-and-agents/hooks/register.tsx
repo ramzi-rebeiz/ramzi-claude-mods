@@ -1868,6 +1868,8 @@ export const register: Register = on => {
     // A running pet steps through its frames on the clock tick; a finished one stands still.
     const frameOf = (hp: Helper) => (hp.phase === 'working' ? Math.floor(clk.tick / FRAME_TICKS) % FRAMES : 0)
 
+    // Ramzi's patch: the pet keeps to the card's top line, so opening the card's steps grows the card
+    // below it and never moves the crab (the app centred it in the taller row).
     const pet = (hp: Helper) => {
       const hue = hueOf(hp.hue)
       const frame = frameOf(hp)
@@ -1876,13 +1878,13 @@ export const register: Register = on => {
         const [pw, ph] = [PET_PX_W_C, PET_PX_H_C]
         const source = hp.phase === 'working' ? petAnimSvg(hp.hue, hp.seat, pw, ph) : petSvg(hp.hue, 0, pw, ph)
         return (
-          <Box key={`pet-${hp.id}`} width={petW} flexShrink={0}>
+          <Box key={`pet-${hp.id}`} width={petW} flexShrink={0} alignSelf="flex-start">
             <Svg source={source} alt={`Claude crab, the ${costumeOf(hp.hue).name}, holding ${costumeOf(hp.hue).prop}`} width={pw} height={ph} />
           </Box>
         )
       }
       return (
-        <Box key={`pet-${hp.id}`} width={petW} flexShrink={0} flexDirection="column">
+        <Box key={`pet-${hp.id}`} width={petW} flexShrink={0} flexDirection="column" alignSelf="flex-start">
           <Text color={hue.color}>{frame % 2 ? ' ▜█▛' : ' ▟█▙'}</Text>
           <Text color={hue.color}>{frame % 2 ? ' ▘ ▝' : '  ▘▝'}</Text>
         </Box>

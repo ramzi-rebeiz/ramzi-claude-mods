@@ -679,6 +679,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await toggleSteps(v, surface, 'agent-a1')
     expect(await arrowOf(v, surface, 'agent-a1'), 'open shows the down arrow').toBe('▾')
     expect(await has('agent-a1'), 'its steps show').toBe(true)
+    // Ramzi's patch: the crab keeps to the card's top line, so opening the steps never moves it.
+    expect(nodeOf(await v.drawn(), n => n.props?.key === 'pet-agent-a1')?.props?.alignSelf, 'the pet stays at the top of its open card').toBe('flex-start')
     expect(String((await v.find({ key: 's-agent-a1-0' }))?.text).trim(), 'the first row is a done step').toBe('✓Read the brief')
     expect(await v.find({ text: /Draft the page/ }), 'the step under way shows').toBeDefined()
     expect(await has('agent-a2'), 'another card stays closed').toBe(false)
