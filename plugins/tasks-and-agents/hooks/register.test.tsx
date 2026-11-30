@@ -1278,3 +1278,39 @@ test('tool.describe: switched off, both tools are deferred; switching off or on 
   expect(back.plan, 'plan back in front').toBeFalsy()
   expect(back.step, 'step back in front').toBeFalsy()
 })
+
+// Ramzi's patch: a claude.ai cloud session's page loads no surface module, so a Client there prints an
+// error over the rows. Its container sets CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE; there the desktop draws
+// no Client, and every control a click layer would take is a Button pressed by its key.
+test('a cloud session draws no Client, and the arrow, the pane eye and the band eye still press', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = {}
+  const { clock } = rig(on, files)
+  mock.env(on, { CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE: 'cloud_default' })
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
+  await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the landing page', subagentType: 'general-purpose' } as never)
+  await clock.settle()
+  await callTool({ tool: 'TodoWrite', tool_use_id: 't1', todos: [{ content: 'Read the brief', status: 'completed', activeForm: 'Reading' }, { content: 'Draft the page', status: 'in_progress', activeForm: 'Drafting' }], agentId: 'agent-a1' })
+  await callTool({ tool: 'mcp__tasks-and-agents__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(1, true) })
+  await clock.advance(1_000)
+  const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props(70) })
+  const band = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'AbovePrompt', props: bandProps(80) })
+  expect(await pane.findAll({ type: 'Client' }), 'the pane draws no Client').toEqual([])
+  expect(await band.findAll({ type: 'Client' }), 'the band draws no Client').toEqual([])
+  expect(await planSvg(band), 'the bar is still a picture').toBeDefined()
+
+  // The card's arrow is a Button, before its bar picture.
+  expect((await pane.find({ key: 'steps-agent-a1', type: 'Button' }))?.text, 'a closed arrow').toBe('▸')
+  expect(await pane.find({ key: 's-agent-a1-0' }), 'closed lists no steps').toBeUndefined()
+  await pane.press({ key: 'steps-agent-a1' })
+  expect((await pane.find({ key: 'steps-agent-a1' }))?.text, 'open').toBe('▾')
+  expect(await pane.find({ key: 's-agent-a1-0' }), 'its steps show').toBeDefined()
+
+  // The band's eye hides the band; the pane's eye-and-chat Button brings it back.
+  expect(await band.find({ key: 'band-hide', type: 'Button' }), 'the band eye is a Button').toBeDefined()
+  await band.press({ key: 'band-hide' })
+  expect(await band.find({ key: 'plan-band' }), 'band hidden').toBeUndefined()
+  expect((await pane.find({ key: 'band-toggle', type: 'Button' }))?.text, 'the pane eye says hidden').toBe('◌ chat')
+  await pane.press({ key: 'band-toggle' })
+  expect(await band.find({ key: 'plan-band' }), 'band back').toBeDefined()
+})

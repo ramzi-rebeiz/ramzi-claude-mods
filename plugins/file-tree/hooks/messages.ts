@@ -1,4 +1,4 @@
-import type { EngineInterface, Hook } from 'claude-code'
+import type { EngineInterface, Hook, RenderSurface } from 'claude-code'
 import { has, focusPane } from './util'
 import { PANE, ROOT_PRESS, OUTSIDE } from './consts'
 import { pressHeader, selectRoot, press, navigate } from './nav'
@@ -64,15 +64,42 @@ export async function clickEntry($: EngineInterface, pressed: string, mods: { ct
   if (flashing.autoOpened.size) claimMarks((await get($)).cursor)
 }
 
+// A press of a pane button (`id` without its `button-` prefix): from its click layer, or from the
+// Button drawn in a cloud session in its place. Ramzi's patch: it closes the GitHub menu as a click on a
+// row does.
+export async function pressButton($: EngineInterface, id: string): Promise<void> {
+  closeMenu($)
+  await pressHeader($, id)
+}
+
+// A left click on a row: a folder in the jump list, a grep hit, or an entry of the tree. From a row's
+// click layer (hit.tsx), or from the Button drawn in a cloud session in its place. A click closes the
+// GitHub menu; a press with no id (a note's row) does only that.
+export async function pressRow($: EngineInterface, id: string, mods: { ctrl?: boolean; shift?: boolean }, surface: RenderSurface): Promise<void> {
+  void sync($)
+  closeMenu($)
+  if (zjump.on) {
+    if (zjump.rows.includes(id)) await jumpTo($, id)
+    return
+  }
+  if (id.startsWith('grep:')) {
+    const at = grep.rows.findIndex(h => grepId(h) === id)
+    const hit = grep.rows[at]
+    if (hit) {
+      grep.sel = at
+      await openHit($, hit, surface)
+    }
+    return
+  }
+  await clickEntry($, id, mods)
+}
+
 export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
   if (e.requestId === PANE && e.element.startsWith('button-') && e.data && typeof e.data === 'object') {
     const id = e.element.slice('button-'.length)
     const data = headerMessage(e.data)
-    // Ramzi's patch: a click on a header button closes the GitHub menu as a click on a row does.
-    if (data.press) {
-      closeMenu($)
-      await pressHeader($, id)
-    } else if (data.over === true || ui.hovered === id) {
+    if (data.press) await pressButton($, id)
+    else if (data.over === true || ui.hovered === id) {
       ui.hovered = data.over === true ? id : ''
       void $.ui.invalidate('ui.render')
     }
@@ -99,6 +126,10 @@ export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
   }
   if (e.requestId !== PANE || (e.element !== 'rows' && e.element !== 'treemap' && !e.element.startsWith('hit:')) || !e.data || typeof e.data !== 'object') return next(e)
   const data = rowsMessage(e.data)
+  if (typeof data.press === 'string') {
+    await pressRow($, data.press, { ctrl: data.ctrl === true, shift: data.shift === true }, e.surface)
+    return {}
+  }
   void sync($)
   const t = await get($)
   // Ramzi's patch: shift+right-click copies the path the copy setting names; a plain right-click opens or closes the GitHub menu, and a click or a key closes it, the key still acting unless it is Escape.
@@ -112,27 +143,10 @@ export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
     await toggleMenu($, data.menu, path, dir)
     return {}
   }
-  if ((typeof data.press === 'string' || typeof data.key === 'string') && closeMenu($) && data.key === 'escape') return {}
+  if (typeof data.key === 'string' && closeMenu($) && data.key === 'escape') return {}
   if (typeof data.scrollTo === 'number') {
     const to = Math.round(Math.max(0, Math.min(1, data.scrollTo)) * ui.view.max)
     if (to !== t.scroll) await patch($, () => ({ scroll: to }))
-    return {}
-  }
-  if (typeof data.press === 'string' && zjump.on) {
-    if (zjump.rows.includes(data.press)) await jumpTo($, data.press)
-    return {}
-  }
-  if (typeof data.press === 'string' && data.press.startsWith('grep:')) {
-    const at = grep.rows.findIndex(h => grepId(h) === data.press)
-    const hit = grep.rows[at]
-    if (hit) {
-      grep.sel = at
-      await openHit($, hit, e.surface)
-    }
-    return {}
-  }
-  if (typeof data.press === 'string') {
-    await clickEntry($, data.press, { ctrl: data.ctrl === true, shift: data.shift === true })
     return {}
   }
   if (typeof data.key !== 'string') return {}

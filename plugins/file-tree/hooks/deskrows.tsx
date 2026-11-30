@@ -6,7 +6,6 @@ import { type Specs, ROWS_BUDGET } from './specs'
 import { nodeIcon, ink, DESK, DESK_GIT, barSvg, ROW_PX, rowSvg, STEP_PX, GAP_PX, iconSvg, dotSvg, DOT_PX } from './svg'
 import { clean, weigh, shortPath } from './util'
 import type { RowsProps } from './rows'
-import type { HitProps } from './hit'
 import { zjump, grep, ui, settings } from './state'
 import { type GrepHit, grepId } from './grep'
 import { dirname } from './tree'
@@ -25,7 +24,7 @@ const DESK_SHIMMER_MAX = 4
 const DESK_ROW_CHARS = 40
 
 export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
-  const { e, t, Box, Text, Client, Svg, desk, theme, tones, rowColors, accentInk, accentText, mutedInk, rowTint, tint, at, from, grepping, drawn, deskFrom, rowParts, tailCols, grepNote } = c
+  const { e, t, Box, Text, Client, clicks, Svg, desk, theme, tones, rowColors, accentInk, accentText, mutedInk, rowTint, rowLayer, rowPress, tint, at, from, grepping, drawn, deskFrom, rowParts, tailCols, grepNote } = c
   const editInk = (k: Edit) => (k === 'D' ? ink(theme.urgent, DESK.urgent) : ink(settings.palette.git[k], DESK_GIT[k] ?? DESK.accent))
   const deskRow = (p: ReturnType<typeof rowParts>, deskShimmer: boolean) => {
     const r = p.r
@@ -34,7 +33,7 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
     const tone = tones[p.tone]
     const iconInk = p.lit ? (tone?.solid ?? accentInk) : p.isGuard ? ink(theme.urgent, DESK.urgent) : deskIconInk(n, p.iconColor, theme)
     const strike = p.status === 'D' && n.kind !== 'dir'
-    const name = p.lit && deskShimmer
+    const name = p.lit && deskShimmer && clicks
       ? <Client key={`lit:${n.id}`} module="./rows.tsx" props={{ rows: [{ id: '', left: clean([{ t: n.name, sh: p.tone, b: p.isBright }]), right: [] }], active: '', activeBg: '', hoverBg: '', tones: rowColors.tones, pointer: false } satisfies RowsProps} />
       : p.lit
       ? <Text color={tone?.solid ?? accentText} bold={p.isBright || undefined} strikethrough={strike || undefined} wrap="truncate-end">{n.name}</Text>
@@ -52,7 +51,7 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
       <Box key={`row:${n.id}`} position="relative" flexDirection="row" alignItems="center" {...rowTint(n.id === t.cursor, p.isPicked)}>
         {n.id === t.cursor && (e.props.isFocused || !p.isPicked) && Svg ? <Box key={`bar:${n.id}`} position="absolute" top={0} left={0} bottom={0}><Svg key={`bar-svg:${n.id}`} source={barSvg(accentInk)} alt="cursor" width={2} height={ROW_PX} /></Box> : null}
         {Svg ? <Svg key={`icon:${n.id}`} source={rowSvg(r.depth, n.kind === 'dir' ? (r.open ? 'open' : 'closed') : null, icon, iconInk)} alt={`${p.isGuard ? 'guarded ' : ''}${n.kind === 'dir' ? 'folder' : n.kind === 'link' ? 'link' : 'file'} ${n.name}`} width={r.depth * STEP_PX + STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : null}
-        <Box flexGrow={tight ? 0 : 1} flexShrink={1} overflow="hidden">{name}</Box>
+        <Box flexGrow={tight ? 0 : 1} flexShrink={1} overflow="hidden">{rowPress(n.id, n.name, name)}</Box>
         {p.isLink ? <Text key={`link:${n.id}`} {...tint(p.linkColor)}>{` → `}</Text> : null}
         {mark}
         {tight ? <Box flexGrow={1} /> : null}
@@ -60,9 +59,7 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
         <Box width={2} flexShrink={0} flexDirection="row" justifyContent="flex-end" alignItems="center">
           {p.status ? <Text {...tint(p.gitColor)} bold>{p.status}</Text> : p.isIgnored && Svg ? <Svg key={`ignored:${n.id}`} source={iconSvg('ban', mutedInk, 12)} alt="ignored by git" width={12} height={12} /> : null}
         </Box>
-        <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-          <Client key={`hit:${n.id}`} module="./hit.tsx" props={{ id: n.id } satisfies HitProps} width="100%" height="100%" />
-        </Box>
+        {rowLayer(`hit:${n.id}`, n.id)}
       </Box>
     )
   }
@@ -121,7 +118,7 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
 type DeskRows = ReturnType<typeof deskRowsOf>
 
 export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
-  const { Box, Text, Client, Svg, elements, accentText, mutedText, mutedInk, deskSel, deskHover, jumpSel, rows, shown, grepping, metricSpan, metricLabel, jumpWhen, grepDigits, grepNode, grepName, deskGrep, deskGrepNote, deskRow, deskParts, deskStart, deskShimmer } = c
+  const { Box, Text, Svg, elements, accentText, mutedText, mutedInk, deskSel, deskHover, jumpSel, rows, shown, grepping, metricSpan, metricLabel, jumpWhen, grepDigits, grepNode, grepName, deskGrep, deskGrepNote, deskRow, deskParts, deskStart, deskShimmer, rowLayer, rowPress } = c
   // Ramzi's patch: the GitHub menu is one more row right under the row right-clicked, in line with its name: a Link that opens in the person's own browser, or why there is none.
   const { Link } = elements
   const menuRow = (id: string, depth: number) => {
@@ -141,25 +138,21 @@ export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
           {g.line ? <Box key={`grep-line:${grepId(g)}`} flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} overflow="hidden">
             {Svg ? <Svg key={`grep-guide:${grepId(g)}`} source={rowSvg(1, null, null, mutedInk)} alt={`line ${g.line}`} width={STEP_PX * 3 + GAP_PX} height={ROW_PX} /> : null}
             <Text dimColor tabular mono>{`${String(g.line).padStart(grepDigits)} `}</Text>
-            <Box flexGrow={1} flexShrink={1} overflow="hidden"><Text mono wrap="truncate-end">{g.text}</Text></Box>
+            <Box flexGrow={1} flexShrink={1} overflow="hidden">{rowPress(grepId(g), g.text, <Text mono wrap="truncate-end">{g.text}</Text>)}</Box>
           </Box> : <Box key={`grep-file:${grepId(g)}`} flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} overflow="hidden">
             {Svg ? <Svg key={`grep-icon:${grepId(g)}`} source={rowSvg(0, null, nodeIcon(grepNode(g.path), false), mutedInk)} alt={`file ${grepName(g.path)}`} width={STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : null}
-            <Box flexGrow={1} flexShrink={1} overflow="hidden"><Text weight="semibold" wrap="truncate-start">{grepName(g.path)}</Text></Box>
+            <Box flexGrow={1} flexShrink={1} overflow="hidden">{rowPress(grepId(g), grepName(g.path), <Text weight="semibold" wrap="truncate-start">{grepName(g.path)}</Text>)}</Box>
             <Text dimColor tabular>{g.text}</Text>
             <Box width={2} flexShrink={0} />
           </Box>}
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Client key={`hit:${grepId(g)}`} module="./hit.tsx" props={{ id: grepId(g) } satisfies HitProps} width="100%" height="100%" />
-          </Box>
+          {rowLayer(`hit:${grepId(g)}`, grepId(g))}
         </Box>,
         menuRow(grepId(g), 0),
       ])}
       {deskGrepNote ? (
         <Box key="grep-note" position="relative" flexDirection="row" alignItems="center">
           <Text {...mutedText}>{deskGrepNote}</Text>
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Client key="hit:grep-note" module="./hit.tsx" props={{ id: '' } satisfies HitProps} width="100%" height="100%" />
-          </Box>
+          {rowLayer('hit:grep-note', '')}
         </Box>
       ) : null}
     </Box>
@@ -169,21 +162,17 @@ export function deskTree(c: Look & Layout & Columns & Specs & DeskRows) {
       {zjump.rows.length ? zjump.rows.flatMap((dir, k) => [
         <Box key={`jump:${dir}`} position="relative" flexDirection="row" alignItems="center" overflow="hidden" backgroundColor={k === zjump.sel ? jumpSel : undefined} hover={{ backgroundColor: k === zjump.sel ? jumpSel : deskHover }}>
           {Svg ? <Svg key={`jump-icon:${dir}`} source={rowSvg(0, null, 'folder', settings.palette.jump ?? DESK.jump)} alt={`folder ${dir}`} width={STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : null}
-          <Box flexShrink={1} overflow="hidden"><Text wrap="truncate-end">{dir.split('/').filter(Boolean).pop() ?? dir}</Text></Box>
+          <Box flexShrink={1} overflow="hidden">{rowPress(dir, dir.split('/').filter(Boolean).pop() ?? dir, <Text wrap="truncate-end">{dir.split('/').filter(Boolean).pop() ?? dir}</Text>)}</Box>
           <Box flexGrow={1} flexShrink={3} overflow="hidden" marginLeft={1}><Text {...mutedText} wrap="truncate-start">{shortPath(dirname(dir))}</Text></Box>
           {metricSpan ? <Box width={Math.max(metricSpan, metricLabel.length + 3)} flexShrink={0} flexDirection="row" justifyContent="flex-end"><Text {...mutedText}>{jumpWhen(dir)}</Text></Box> : null}
           <Box width={2} flexShrink={0} />
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Client key={`hit:${dir}`} module="./hit.tsx" props={{ id: dir } satisfies HitProps} width="100%" height="100%" />
-          </Box>
+          {rowLayer(`hit:${dir}`, dir)}
         </Box>,
         menuRow(dir, 0),
       ]) : (
         <Box key="jump-none" position="relative" flexDirection="row" alignItems="center">
           <Text {...mutedText}>no matching folder</Text>
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Client key="hit:jump-none" module="./hit.tsx" props={{ id: '' } satisfies HitProps} width="100%" height="100%" />
-          </Box>
+          {rowLayer('hit:jump-none', '')}
         </Box>
       )}
     </Box>

@@ -107,6 +107,9 @@ type Machine = {
   home: string
   imageDenied: boolean
   imageChecked: boolean
+  // Ramzi's patch: a claude.ai cloud session (its container sets CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE),
+  // whose page loads no plugin surface module, so a Client there prints an error over the rows.
+  cloud: boolean
 }
 
 export const machine: Machine = {
@@ -122,6 +125,15 @@ export const machine: Machine = {
   home: '',
   imageDenied: false,
   imageChecked: false,
+  cloud: false,
+}
+
+// Whether a Client can lay a click layer over a drawn control on the desktop: not in a cloud session,
+// where every such control is drawn as a Button instead, which keeps its press and loses its drawn
+// hover look. Every desktop click layer asks this; the terminal's own Clients do not run in a cloud page.
+// (The layer itself stays spelled <Client module="./x.tsx">: the engine finds the modules by that.)
+export function clicksOf(elements: object): boolean {
+  return !machine.cloud && 'Client' in elements
 }
 
 type Tree = {

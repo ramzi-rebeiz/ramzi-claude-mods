@@ -1,5 +1,5 @@
-import type { EngineInterface, Register } from 'claude-code'
-import { claudeDirOf, findPaths, homeOf, isWin, mkdirs, MODS_FRONT_MS, paneFile, removeIfThere, writeEmpty } from './platform'
+import type { EngineInterface, Register, RenderElement } from 'claude-code'
+import { claudeDirOf, clientOf, findPaths, homeOf, isWin, loadCloud, mkdirs, MODS_FRONT_MS, paneFile, removeIfThere, writeEmpty } from './platform'
 
 // The Mods pane: one row per knowledge-work mod, with an On/Off switch that works
 // in every chat (switches.json). Mods that draw something also get Shown/Hidden,
@@ -33,9 +33,8 @@ const GOOD = '#16a34a'
 // pictures line up; the cells left over go to the title.
 const DRAWN_EYE_COLS = 4
 const DRAWN_SWITCH_COLS = 5
-const DRAWN_CONTROLS_COLS = DRAWN_EYE_COLS + DRAWN_SWITCH_COLS
-// The icon (2), the gaps either side of the text (2) and the controls.
-const DRAWN_COLS = 2 + 2 + DRAWN_CONTROLS_COLS
+// The icon (2) and the gaps either side of the text (2), before the controls.
+const DRAWN_ICON_COLS = 2 + 2
 const INK = '#9ca3af'
 const DIM = '#6b7280'
 const SWITCH_ON = '#34c759'
@@ -536,6 +535,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     try {
       await findPaths($)
+      await loadCloud($)
       sid = await $.session.id()
       cache = null
       asked.clear()
@@ -598,14 +598,19 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e)
     const { Box, Text, Button } = elements
     const Svg = 'Svg' in elements ? elements.Svg : undefined
-    const Client = 'Client' in elements ? elements.Client : undefined
-    const drawn = e.surface === 'desktop' && !!Svg && !!Client
+    const Client = clientOf(elements)
+    // Ramzi's patch: the desktop app draws the pictures; the switch and the eye are drawn too where a
+    // Client layer can take their click, and are Buttons in a cloud session, which has none.
+    const drawn = e.surface === 'desktop' && !!Svg
+    const layered = drawn && !!Client
+    const eyeCols = layered ? DRAWN_EYE_COLS : EYE_COLS
+    const switchCols = layered ? DRAWN_SWITCH_COLS : SWITCH_COLS
     const noop = () => undefined
     const note = (await $.state.get(NOTE)).value ?? ''
     const json = await readSwitches($)
     const settings = await readSettings($)
     const cols = Math.max(24, e.props.bodyColumns)
-    const left = Math.max(10, cols - (drawn ? DRAWN_COLS : BUTTONS_COLS))
+    const left = Math.max(10, cols - (drawn ? DRAWN_ICON_COLS + eyeCols + switchCols : BUTTONS_COLS))
 
     let list: Row[] = []
     try {
@@ -624,7 +629,8 @@ export const register: Register = on => {
     // holds the room and both looks lie in layers laid out as it is, so they never drift apart (a copy
     // laid over the in-flow picture drew as an oval above the band's eye). The keys carry the state, so
     // a flip draws the new pictures.
-    const hitBox = (key: string, state: string, draw: (over: boolean) => string, alt: string, width: number, height: number) =>
+    // Without a Client layer it is the Button the terminal draws, holding the same word.
+    const hitBox = (key: string, state: string, draw: (over: boolean) => string, alt: string, width: number, height: number, word: RenderElement) =>
       Svg && Client ? (
         <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
           <Box {...LAYER} {...HERE} hover={AWAY}>
@@ -638,7 +644,11 @@ export const register: Register = on => {
             <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
           </Box>
         </Box>
-      ) : null
+      ) : (
+        <Button key={key} onPress={noop}>
+          {word}
+        </Button>
+      )
 
     const rows = list.map(m => {
       const off = m.via === 'file' ? isOff(json, m.name) : m.via === 'plugin' ? pluginOff(settings, m.plugin) : false
@@ -647,6 +657,9 @@ export const register: Register = on => {
       const canHide = !panel && m.hide && m.via === 'file'
       const up = eyes.get(m.name) === true
       const controls = m.switchable || panel
+      // What the eye's and the switch's Buttons say, drawn or not.
+      const eyeWord = canHide ? hidden ? <Text dimColor>Hidden</Text> : <Text color={GOOD}>Shown</Text> : up ? <Text color={GOOD}>Open</Text> : <Text dimColor>Closed</Text>
+      const switchWord = off ? <Text dimColor>Off</Text> : <Text color={GOOD}>On</Text>
       const width = controls ? left : cols - (drawn ? 3 : 0)
       // The desktop app draws proportional text, narrower than a cell per letter, so a cut by
       // letter count stops short; there the box's own truncate-end cuts at its real edge.
@@ -719,13 +732,13 @@ export const register: Register = on => {
             </Box>
             {about}
             {controls ? (
-              <Box flexDirection="row" alignItems="center" flexShrink={0} width={DRAWN_CONTROLS_COLS}>
-                <Box flexShrink={0} width={DRAWN_EYE_COLS} flexDirection="row" justifyContent="flex-end">
-                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 20) : null}
-                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 20) : null}
+              <Box flexDirection="row" alignItems="center" flexShrink={0} width={eyeCols + switchCols}>
+                <Box flexShrink={0} width={eyeCols} flexDirection="row" justifyContent="flex-end">
+                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 20, eyeWord) : null}
+                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 20, eyeWord) : null}
                 </Box>
-                <Box flexShrink={0} width={DRAWN_SWITCH_COLS} flexDirection="row" justifyContent="flex-end">
-                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, 36, 20) : null}
+                <Box flexShrink={0} width={switchCols} flexDirection="row" justifyContent="flex-end">
+                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, 36, 20, switchWord) : null}
                 </Box>
               </Box>
             ) : null}
@@ -750,7 +763,7 @@ export const register: Register = on => {
                   <Text dimColor>{hidden ? 'Hidden' : 'Shown'}</Text>
                 ) : (
                   <Button key={`show-${m.name}`} onPress={noop}>
-                    {hidden ? <Text dimColor>Hidden</Text> : <Text color={GOOD}>Shown</Text>}
+                    {eyeWord}
                   </Button>
                 )
               ) : panel ? (
@@ -758,7 +771,7 @@ export const register: Register = on => {
                   <Text dimColor>Closed</Text>
                 ) : (
                   <Button key={`show-${m.name}`} onPress={noop}>
-                    {up ? <Text color={GOOD}>Open</Text> : <Text dimColor>Closed</Text>}
+                    {eyeWord}
                   </Button>
                 )
               ) : null}
@@ -766,7 +779,7 @@ export const register: Register = on => {
             <Box flexShrink={0} width={SWITCH_COLS}>
               {m.switchable ? (
                 <Button key={`toggle-${m.name}`} onPress={noop}>
-                  {off ? <Text dimColor>Off</Text> : <Text color={GOOD}>On</Text>}
+                  {switchWord}
                 </Button>
               ) : null}
             </Box>

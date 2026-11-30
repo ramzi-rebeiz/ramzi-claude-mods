@@ -441,3 +441,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ type: 'Text', text: /^Files read$/ }), 'Files read line').toBeDefined()
   })
 }
+
+// Ramzi's patch: a claude.ai cloud session's page loads no surface module, so a Client there prints an
+// error over the rows. Its container sets CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE. The pane draws no Client
+// anywhere, so there it still draws its logos, and each control is a Button that presses.
+test('a cloud session draws no Client, and the connector, section and page Buttons press', { timeoutMs: 30000 }, async ($, on) => {
+  const clock = setup(on, {}, [], [])
+  mock.env(on, { CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE: 'cloud_default' })
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
+  for (let i = 1; i <= 20; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'context-inventory', surface: 'desktop', component: 'Pane', requestId: 'context-inventory', props: { ...(paneProps as object), scroll: { offset: 0, bodyRows: 20 } } as never })
+  expect(await ui.findAll({ type: 'Client' }), 'no Client').toEqual([])
+  expect(String((await ui.findAll({ type: 'Svg' }))[0]?.props.alt), 'the logo is still drawn').toContain('Gmail')
+  const gmail = ((await ui.findAll({ type: 'Button' })) as { props: { key?: string } }[]).map(b => String(b.props.key)).find(k => k.startsWith('c:'))
+  expect(gmail, 'the connector is a Button').toBeDefined()
+  expect(await ui.find({ key: `calls:${gmail?.slice(2)}` }), 'its calls start folded').toBeUndefined()
+  await ui.press({ key: gmail! })
+  expect(await ui.find({ key: `calls:${gmail?.slice(2)}` }), 'a press lists its calls').toBeDefined()
+  expect(await ui.find({ text: /note20\.md/ }), 'the newest file on the first page').toBeDefined()
+  await ui.press({ key: 'files-down' })
+  expect(await ui.find({ text: /note20\.md/ }), 'Down turns the page').toBeUndefined()
+})

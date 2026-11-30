@@ -2,7 +2,7 @@ import type { EngineInterface, RenderElement, RenderInputOf } from 'claude-code'
 import type { FileNode, FileTree } from '../types'
 import { dropPick, picks } from './select'
 import { exists, has } from './util'
-import { settings, machine, strip } from './state'
+import { settings, machine, strip, clicksOf } from './state'
 import { DESK, iconSvg, lighten } from './svg'
 import { deskEntryLook } from './entry'
 import { fileIcon } from './icons'
@@ -172,12 +172,15 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
   const els = $.ui.resolve(e)
   const { Box, Text, Button, Client } = els
   const Svg = e.surface === 'desktop' && 'Svg' in els ? els.Svg : null
+  // Ramzi's patch: the drawn strip's controls are pictures under click layers; a cloud session has no
+  // Client for them, so it draws the strip of Buttons below instead (state.ts).
+  const clicks = clicksOf(els)
   const node = (id: string): FileNode => t.nodes.find(n => n.id === id) ?? { id, parent: '', name: nameOf(id), kind: id === t.root ? 'dir' : 'file', hidden: false, mtime: 0, size: 0, loaded: false }
   const where = (id: string) => {
     const dir = relative(t.root, id.slice(0, id.lastIndexOf('/')))
     return id.startsWith(`${t.root}/`) ? (dir ? `${dir}/` : '') : id.slice(0, id.lastIndexOf('/') + 1)
   }
-  if (Svg) {
+  if (Svg && clicks) {
     const rest = ids.slice(shown.length)
     const rows = fit(rest)
     const layer = (key: string) => (
@@ -261,10 +264,11 @@ export async function referencedBand($: EngineInterface, e: BandEvent, t: FileTr
       </Box>
     )
   }
-  // The terminal: one row of chips, each with a × that unselects it, cut to the band's width with the
-  // count of what did not fit; the popup lists the rest below it.
+  // The terminal, and a cloud session's desktop page: one row of chips, each with a × that unselects it,
+  // cut to the band's width with the count of what did not fit; the popup lists the rest below it. The
+  // desktop's fonts have no Nerd Font glyphs, so there it takes the plain ones.
   const text = settings.glyphSetting === 'text'
-  const unicode = text || settings.glyphSetting === 'plain' || (settings.glyphSetting === 'auto' && machine.noNerd)
+  const unicode = text || settings.glyphSetting === 'plain' || (settings.glyphSetting === 'auto' && (machine.noNerd || e.surface === 'desktop'))
   const glyph = (n: FileNode) => (text ? '' : unicode ? (n.kind === 'dir' ? '■ ' : '∙ ') : `${fileIcon(n, false, false)} `)
   // The paperclip alone heads the row; with words for glyphs, an @.
   const head = unicode ? '@' : '\u{f0c6}'

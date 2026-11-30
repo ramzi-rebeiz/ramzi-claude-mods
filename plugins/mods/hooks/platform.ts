@@ -1,4 +1,19 @@
-import type { EngineInterface } from 'claude-code'
+import type { Elements, EngineInterface } from 'claude-code'
+
+// ---- Cloud sessions draw no Client ----
+// Ramzi's patch: a claude.ai cloud session's page loads no plugin surface module, so a Client there
+// prints the app's error string over the rows around it. Its container sets
+// CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE; there every control is drawn as a Button instead, and its
+// look under the pointer falls back to the Button's own. loadCloud reads it at a session's start;
+// clientOf is what every drawing asks for its Client, absent in a cloud session.
+let cloud = false
+export async function loadCloud($: EngineInterface) {
+  cloud = Boolean(await $.env.get('CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE').catch(() => undefined))
+  return cloud
+}
+export function clientOf(elements: object): Elements['desktop']['Client'] | undefined {
+  return !cloud && 'Client' in elements ? (elements as Elements['desktop']).Client : undefined
+}
 
 // ---- One build for Windows and Linux (WSL too) ----
 // Every mod in the pack carries this same file. Ramzi's patch: Ramzi works only on PCs, so

@@ -17,12 +17,12 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
-import { PANE_START_DELAY_MS } from './consts'
+import { PANE_START_DELAY_MS, PRESS } from './consts'
 import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
 import { grepOn } from './grep'
 import { scrollSplit, scrollPreview } from './preview'
 import { canClearPane, CLEAR_PANE_VERSION, clearPane, readOptions } from './options'
-import { onMessage } from './messages'
+import { onMessage, pressButton, pressRow } from './messages'
 import { renderPane } from './pane'
 import { closeTree, endAsks, markShown, openBare, serveAsks, startAsks } from './asks'
 import { power, readOff } from './switch'
@@ -91,6 +91,7 @@ async function boot($: EngineInterface, opening: boolean): Promise<void> {
   useDrives(windows)
   machine.inTmux = !windows && Boolean(await $.env.get('TMUX'))
   machine.inHerdr = !windows && Boolean(await $.env.get('HERDR_ENV'))
+  machine.cloud = Boolean(await $.env.get('CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE'))
   pics.pictureSession = (await $.session.id()).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'session'
   pics.pictureBase = ((await $.env.get('XDG_RUNTIME_DIR')) || (await $.env.get('TMPDIR')) || '/tmp').replace(/\/+$/, '') || '/'
   machine.home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
@@ -313,6 +314,14 @@ export const register: Register = (on, options) => {
   // mod is off, so then it passes every message on untouched; the module loader refuses a wrapper,
   // since onMessage is a function expression in another file.
   on('ui.message', onMessage)
+  // Ramzi's patch: in a cloud session, which draws no Client, a pane button or a row is a Button, and its
+  // press comes here by its key and takes the path its click layer's message takes in onMessage.
+  on('ui.press', { requestId: PANE, element: /^(button-|press:)/ }, async ($, e, next) => {
+    if (power.off) return next(e)
+    if (e.element.startsWith(PRESS)) await pressRow($, e.element.slice(PRESS.length), {}, e.surface)
+    else await pressButton($, e.element.slice('button-'.length))
+    return { element: e.element }
+  })
 
   on('session.end', async ($, e, next) => {
     await endAsks($).catch(() => undefined)

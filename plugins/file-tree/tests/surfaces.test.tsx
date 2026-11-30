@@ -6961,3 +6961,60 @@ test('desktop: a changed file draws a solid dot right after its name, the folder
   expect(JSON.stringify(await ui.drawn())).not.toContain('"key":"button-edits"')
   await ui.unmount()
 })
+
+// Ramzi's patch: a claude.ai cloud session's page loads no surface module, so a Client there prints an
+// error over the rows. Its container sets CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE; there the desktop pane and
+// strip draw no Client, and every control a click layer would take is a Button pressed by its key.
+test('a cloud session draws no Client: rows, the root, the header buttons and the strip are Buttons that press', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const clock = world(on, {
+    os: 'linux', env: { HOME: '/home/k', CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE: 'cloud_default' }, cwd: root, top: root,
+    dirs: { [root]: [['src', 'dir'], ['.env', 'file'], ['README.md', 'file']], [`${root}/src`]: [['a.ts', 'file']] },
+    status: '## main\0', numstat: '',
+  }, ran)
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
+  await clock.settle()
+  const clients = async (v: { drawn: () => Promise<unknown> }) => every(await v.drawn(), n => has(n, 'type') && n.type === 'Client')
+  const isButton = (v: unknown, key: string) => Boolean(search(v, n => isKeyed(n, 'Button', key)))
+  expect(await clients(ui), 'the pane draws no Client').toEqual([])
+  expect(every(await ui.drawn(), n => has(n, 'type') && n.type === 'Svg').length, 'the rows keep their pictures').toBeGreaterThan(0)
+  for (const key of [`press:${root}/README.md`, `press:${root}/src`, 'button-hidden', 'button-up', 'root']) expect(isButton(await ui.drawn(), key), `${key} is a Button`).toBe(true)
+
+  // A row's name: a click selects it as the reference, a second opens it, as on the click layer.
+  await ui.press({ key: `press:${root}/README.md` })
+  await clock.settle()
+  expect(await noteIds($), 'a press selects the row').toEqual([`${root}/README.md`])
+  await ui.press({ key: `press:${root}/README.md` })
+  await clock.settle()
+  expect(ran, 'a second press opens it').toContainEqual(DEFAULT_OPEN(`${root}/README.md`))
+  // A folder's name opens the folder.
+  expect(deskRows(await ui.drawn())).not.toContain(`${root}/src/a.ts`)
+  await ui.press({ key: `press:${root}/src` })
+  await clock.settle()
+  expect(deskRows(await ui.drawn()), 'the folder opens').toContain(`${root}/src/a.ts`)
+  // A header button, by its glyph.
+  expect(deskRows(await ui.drawn())).toContain(`${root}/.env`)
+  await ui.press({ key: 'button-hidden' })
+  await clock.settle()
+  expect(deskRows(await ui.drawn()), 'dots hides the hidden file').not.toContain(`${root}/.env`)
+  // The folder name above the tree selects the root.
+  await ui.press({ key: 'root' })
+  await clock.settle()
+  expect(await noteIds($), 'the root is the reference').toEqual([root])
+
+  // The strip above the prompt: its chips' ✕ and its eye are Buttons too.
+  const band = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'AbovePrompt', props: BAND() })
+  await clock.settle()
+  expect(await clients(band), 'the strip draws no Client').toEqual([])
+  expect(await bandChips(band), 'the root is the chip').toEqual([root])
+  expect(isButton(await band.drawn(), 'ref-hide'), 'the eye is a Button').toBe(true)
+  expect(NERD.test(JSON.stringify(await band.drawn())), 'no Nerd Font glyph on the desktop').toBe(false)
+  await band.press({ key: `ref-drop:${root}` })
+  await clock.settle()
+  expect(await noteIds($), 'its ✕ unselects it').toEqual([])
+  await band.unmount()
+  await ui.unmount()
+})

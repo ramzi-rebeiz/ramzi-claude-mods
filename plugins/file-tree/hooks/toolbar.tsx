@@ -98,12 +98,12 @@ export function toolbarOf(c: Look & Layout) {
 export type Toolbar = ReturnType<typeof toolbarOf>
 
 export function moreList(c: Look & Toolbar) {
-  const { Box, Text, Client, Svg, desk, mutedInk, accentInk, deskHover, overflow, moreOpen } = c
+  const { Box, Text, Client, clicks, Svg, desk, mutedInk, accentInk, deskHover, overflow, moreOpen, labelButton } = c
   if (!moreOpen) return null
   return (
     <Box key="more-list" flexDirection="column">
       {overflow.map(b =>
-        desk && Svg ? (
+        desk && Svg && clicks ? (
           <Box key={`more-${b.id}`} position="relative" flexDirection="row" alignItems="center" hover={{ backgroundColor: deskHover }}>
             <Svg key={`more-icon-${b.id}`} source={toolSvg(b.icon, b.dim ? mutedInk : accentInk)} alt={`${b.id} button`} width={24} height={24} />
             <Text dimColor={b.dim}>{b.hint}</Text>
@@ -113,7 +113,7 @@ export function moreList(c: Look & Toolbar) {
           </Box>
         ) : (
           <Box key={`more-${b.id}`} flexDirection="row" gap={1}>
-            <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />
+            {labelButton(b)}
             <Text dimColor>{b.hint}</Text>
           </Box>
         ),
@@ -123,7 +123,8 @@ export function moreList(c: Look & Toolbar) {
 }
 
 export function headerBar($: EngineInterface, c: Look & Layout & Toolbar) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, name, rowTint, inSet } = c
+  const { e, t, Box, Text, Button, Client, clicks, Svg, desk, theme, mutedText, rowColors, accentInk, accentText, mutedInk, button, tip, toolButtons, toolGap, rootGlyph, name, rowTint, inSet } = c
+  const rootName = e.props.isFocused ? <Text bold color={accentText} wrap="truncate-end">{name}</Text> : <Text {...mutedText} wrap="truncate-end">{name}</Text>
   return (
     desk && Svg ? (
       <Box key="head" flexDirection="row" alignItems="center">
@@ -133,10 +134,13 @@ export function headerBar($: EngineInterface, c: Look & Layout & Toolbar) {
         <Box key="head-name" flexDirection="row" alignItems="center" flexShrink={0} position="relative">
         <Box flexDirection="row" alignItems="center" flexShrink={0} position="relative" paddingX={1} {...rowTint(t.cursor === t.root, inSet.has(t.root))}>
           <Svg key="root-icon" source={rootIconSvg(t.top === t.root ? 'github' : 'folder-open', e.props.isFocused ? accentInk : mutedInk)} alt="root folder" width={ROOT_ICON_PX} height={ROW_PX} />
-          {e.props.isFocused ? <Text bold color={accentText} wrap="truncate-end">{name}</Text> : <Text {...mutedText} wrap="truncate-end">{name}</Text>}
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Client key="hit:root" module="./hit.tsx" props={{ id: ROOT_PRESS, keys: false } satisfies HitProps} width="100%" height="100%" />
-          </Box>
+          {/* In a cloud session, with no click layer, the name is the Button that selects the root. */}
+          {clicks ? rootName : <Button key="root" plain label={name} onPress={() => void clickEntry($, ROOT_PRESS)}>{rootName}</Button>}
+          {clicks ? (
+            <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+              <Client key="hit:root" module="./hit.tsx" props={{ id: ROOT_PRESS, keys: false } satisfies HitProps} width="100%" height="100%" />
+            </Box>
+          ) : null}
         </Box>
         {tip('root-path', t.root, { side: 'left', cut: 'start' })}
         </Box>

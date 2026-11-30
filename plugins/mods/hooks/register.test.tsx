@@ -6,6 +6,9 @@ const props = { title: 'Mods', isFocused: false, bodyColumns: 60, placement: 'do
 // Ramzi's patch: on the desktop app the switch and the eye are drawn, and a Client layer over
 // each takes the click; the terminal keeps its buttons.
 type View = { press: (q: { key: string }) => Promise<unknown>; post: (data: { press: true }, scope?: { in?: string }) => Promise<void> }
+// A cloud session ('cloud', the desktop surface with CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE set) has no
+// Client, so there the switch and the eye are Buttons, pressed as the terminal's are.
+const CLOUD = { CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE: 'cloud_default' }
 async function hit(v: View, surface: string, key: string) {
   if (surface === 'desktop') await v.post({ press: true }, { in: key })
   else await v.press({ key })
@@ -67,7 +70,7 @@ function knownList(path: string) {
   return []
 }
 
-for (const surface of ['desktop', 'terminal'] as const) {
+for (const surface of ['desktop', 'terminal', 'cloud'] as const) {
   test(`switches a mod off, and the eye opens and closes a side pane in this chat (${surface})`, { timeoutMs: 20000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const opened: string[] = []
@@ -100,9 +103,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
       return { value: undefined } as never
     })
     on('fs.list', async ($, e) => ({ value: knownList((e as { path?: string }).path ?? '') }) as never)
-    mock.env(on, {})
+    mock.env(on, surface === 'cloud' ? CLOUD : {})
 
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: surface === 'cloud' ? 'desktop' : surface, isInteractive: true } as never)
     await clock.settle()
     // Ramzi's patch: the switchboard opens by itself at a session's start.
     expect(opened, 'opens at session start').toContain('mods')
@@ -110,8 +113,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(opened, '/mods opens the pane').toContain('mods')
 
-    const v = await $.ui.mount({ plugin: 'mods', surface, component: 'Pane', requestId: 'mods', props })
+    const v = await $.ui.mount({ plugin: 'mods', surface: surface === 'cloud' ? 'desktop' : surface, component: 'Pane', requestId: 'mods', props })
     expect(await v.find({ text: 'Cache Clock' }), 'first row').toBeDefined()
+    if (surface === 'cloud') {
+      expect(await v.findAll({ type: 'Client' }), 'a cloud session draws no Client').toEqual([])
+      expect(((await v.findAll({ type: 'Svg' })) as Found[]).some(p => p.props.alt === 'Cache Clock icon'), 'it still draws the pictures').toBe(true)
+      for (const key of ['toggle-cache-clock', 'show-tasks-and-agents', 'toggle-tasks-and-agents']) expect(await v.find({ key, type: 'Button' }), `${key} is a Button`).toBeDefined()
+    }
     expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
     for (const line of ['Off means off in every chat.', "An eye opens or closes its mod's pane in this chat.", 'Changes apply within 3 seconds.']) expect(await v.find({ text: line }), 'footer, one sentence a line').toBeDefined()
     expect(await v.find({ text: 'New mods appear here by themselves.' }), 'footer line on new mods').toBeDefined()

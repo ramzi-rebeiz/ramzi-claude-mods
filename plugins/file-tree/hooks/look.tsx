@@ -1,5 +1,6 @@
 import type { Elements, RenderElement, RenderInputOf, EngineInterface } from 'claude-code'
-import { settings, machine, guarding, ui } from './state'
+import { settings, machine, guarding, ui, clicksOf } from './state'
+import type { HitProps } from './hit'
 import { get } from './store'
 import type { Theme } from '../types'
 import { DARK_TERMINAL_THEME, DEFAULT_THEME } from './tree'
@@ -12,7 +13,7 @@ import { faint, toHex } from './util'
 import { rgbOf, over } from './pixmap'
 import type { ButtonProps } from './button'
 import { searchFlag } from './search'
-import { SPIN_MS } from './consts'
+import { SPIN_MS, PRESS } from './consts'
 
 // Ramzi's patch: a tooltip is the theme's text colour with its inverse on top, so it stands out from
 // the pane and reads in light and dark mode alike (theme keys, never a fixed hex: see test #53).
@@ -61,6 +62,9 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const { Box, Text, Button, Input, Client } = elements
   const Svg = 'Svg' in elements ? elements.Svg : undefined
   const desk = e.surface === 'desktop' && Boolean(Svg)
+  // Whether the desktop's click layers can run: not in a cloud session, where each control one would
+  // lie over is a Button instead (state.ts).
+  const clicks = clicksOf(elements)
   const Image = 'Image' in elements ? elements.Image : undefined
   const t = await get($)
   const light = e.surface !== 'desktop' && machine.lightTerminal
@@ -143,7 +147,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const toggleTip = { case: 'match case', regex: 'regular expression', content: 'search file contents' } as const
   const toggle = (id: keyof typeof flagOf, label: string, active: boolean, bad: boolean) => {
     const color = bad ? ink(theme.urgent, DESK.urgent) : active ? accentInk : mutedInk
-    return desk ? (
+    return desk && clicks ? (
       <Box key={`tool-${id}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
         {id === 'content' && Svg
           ? twoLooks({ Box, Svg }, `search-${id}-icon-${active ? 'on' : 'off'}`, { source: iconSvg('file-text', color, 16), alt: `search file contents ${active ? 'on' : 'off'}` }, { source: iconSvg('file-text', lighten(color), 16), alt: `search file contents ${active ? 'on' : 'off'}` }, 16, 16)
@@ -173,8 +177,18 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   }
   // A toolbar button's icon and count, lit while the pointer is on the button (twoLooks and the Texts'
   // own hover, at once).
+  // A button by its label: the terminal's (button.tsx, which reports the pointer for the hint), and in a
+  // cloud session, with no Client, a Button drawn the way button.tsx draws its own. Its press reaches
+  // register.tsx's ui.press hook by its key, as the layer's message does onMessage: one pressButton.
+  const labelButton = (b: ButtonProps) => {
+    const color = TOGGLES.includes(b.id) ? theme.accent : b.id === 'outside' ? warnColor : undefined
+    if (clicks) return <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim, ...(color ? { color } : {}) } satisfies ButtonProps} />
+    const press = () => undefined
+    if (color && !b.dim) return <Button key={`button-${b.id}`} plain label={b.label} onPress={press}><Text color={color}>{b.label}</Text></Button>
+    return <Button key={`button-${b.id}`} plain dimColor={b.dim} label={b.label} onPress={press} />
+  }
   const button = (b: ButtonProps & { icon?: IconName; hint?: string; count?: number; room?: number }) => {
-    if (!(desk && Svg && b.icon)) return <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim, ...(TOGGLES.includes(b.id) ? { color: theme.accent } : b.id === 'outside' ? { color: warnColor } : {}) } satisfies ButtonProps} />
+    if (!(desk && Svg && b.icon && clicks)) return labelButton(b)
     const warn = ink(warnColor, DESK_GIT.M ?? DESK.accent)
     const color = b.id === 'outside' ? warn : b.dim && !(b.id === 'refresh' && ui.reloading) ? mutedInk : accentInk
     const spin = b.id === 'refresh' && ui.reloading ? SPIN_MS : 0
@@ -192,6 +206,17 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     </Box>
     )
   }
+  // A row's click layer (hit.tsx) over the whole row, which also takes its keys and right-click; in a
+  // cloud session, with no Client, the row's text is a Button instead, pressed as a click on the row
+  // (pressRow), and the row keeps its own tint under the pointer.
+  const rowLayer = (key: string, id: string) => clicks ? (
+    <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+      <Client key={key} module="./hit.tsx" props={{ id } satisfies HitProps} width="100%" height="100%" />
+    </Box>
+  ) : null
+  const rowPress = (id: string, label: string, text: RenderElement) => clicks ? text : (
+    <Button key={`${PRESS}${id}`} plain label={label} onPress={() => undefined}>{text}</Button>
+  )
   const hint = (buttons: { id: string; label: string; hint: string; dim: boolean }[], title: number) => {
     const over = buttons.find(b => b.id === ui.hovered)
     const text = over?.hint
@@ -200,7 +225,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const room = e.props.bodyColumns - title - buttons.reduce((w, b) => w + (desk ? DESK_ICON_COLS : b.label.length + 1), 0) - 2
     return text.length <= room ? <Text color={tint} wrap="truncate-end">{`${text} `}</Text> : null
   }
-  return { e, unicode, elements, Box, Text, Button, Input, Client, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, button, hint, tip }
+  return { e, unicode, elements, Box, Text, Button, Input, Client, clicks, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, rowLayer, rowPress, button, labelButton, hint, tip }
 }
 
 export type Look = Awaited<ReturnType<typeof lookOf>>

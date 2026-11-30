@@ -1,5 +1,5 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
-import { claudeDirOf, endPane, findPaths, markPane, mkdirs, PANE_START_DELAY_MS, servePane, startPane } from './platform'
+import { claudeDirOf, clientOf, endPane, findPaths, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, servePane, startPane } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { type Usage, usageTotal, costOf, contextOf, isFable, fmtTokens, fmtCost } from './usage'
@@ -1546,6 +1546,7 @@ const NO_PLAN = 'No task list yet.'
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     home = (await findPaths($)).home
+    await loadCloud($)
     claudeDir = claudeDirOf($)
     sessionId = await $.session.id().catch(() => '')
     await $.command.register({ name: 'tasks-agents', description: 'Show Tasks and Agents: the task list, its progress bar and one live card per subagent', immediate: true })
@@ -1844,6 +1845,8 @@ export const register: Register = on => {
     if (isOff || off) return next(e)
     const els = $.ui.resolve(e)
     const { Box, Text, Button } = els
+    // No Client in a cloud session (platform.ts): there every control is a Button.
+    const Client = clientOf(els)
     // Svg draws on desktop, the editor and mobile; the terminal gets a glyph.
     const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : null
     // Ramzi's patch: a glyph drawing keeps the 300 ms tick writing (see tick).
@@ -1949,15 +1952,22 @@ export const register: Register = on => {
           </Text>
         </Box>
       )
+      // The arrow as a Button pressed by its key: the terminal's, and a cloud session's, which has no
+      // click layer to lay over the drawn one.
+      const stepsButton = steps.length ? (
+        <Button key={`steps-${hp.id}`} plain label={isOpen ? '▾' : '▸'} onPress={() => undefined}>
+          <Text bold color={hue.color}>{isOpen ? '▾' : '▸'}</Text>
+        </Button>
+      ) : null
       const barRowEl = (
         <Box key={`bar-${hp.id}`} flexDirection="row" alignItems="center" width={cw}>
           {Svg ? (
             // Ramzi's patch: the arrow and the bar are one control: the whole of it opens and closes the
             // steps, greys under the pointer and greys the arrow with it; a picture takes no press, so a
             // click layer (hit.tsx) lies over both.
-            <Box key={`bar-box-${hp.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" {...(steps.length ? { hover: { backgroundColor: '#8080802e' } } : {})}>
+            <Box key={`bar-box-${hp.id}`} position="relative" flexDirection="row" alignItems="center" flexShrink={1} overflow="hidden" {...(steps.length && Client ? { hover: { backgroundColor: '#8080802e' } } : {})}>
               <Box position="relative" width={arrowCols} flexShrink={0} flexDirection="row" alignItems="center">
-                {steps.length ? twoPics({ Box, Svg }, `arrow-${hp.id}-${isOpen ? 'open' : 'shut'}`, arrowSvg(isOpen, hue.color), arrowSvg(isOpen, '#8a8a8f'), ARROW_PX, ARROW_PX, isOpen ? 'hide steps' : 'show steps') : null}
+                {steps.length && !Client ? stepsButton : steps.length ? twoPics({ Box, Svg }, `arrow-${hp.id}-${isOpen ? 'open' : 'shut'}`, arrowSvg(isOpen, hue.color), arrowSvg(isOpen, '#8a8a8f'), ARROW_PX, ARROW_PX, isOpen ? 'hide steps' : 'show steps') : null}
               </Box>
               <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
               {steps.length && Client ? (
@@ -1968,13 +1978,8 @@ export const register: Register = on => {
             </Box>
           ) : (
             <Box flexDirection="row">
-            {/* The terminal's arrow, a Button pressed by its key. */}
             <Box width={arrowCols} flexShrink={0}>
-              {steps.length ? (
-                <Button key={`steps-${hp.id}`} plain label={isOpen ? '▾' : '▸'} onPress={() => undefined}>
-                  <Text bold color={hue.color}>{isOpen ? '▾' : '▸'}</Text>
-                </Button>
-              ) : null}
+              {stepsButton}
             </Box>
             <Text wrap="truncate-end">
               {b0 ? <Text dimColor>{b0}</Text> : null}
@@ -2048,7 +2053,6 @@ export const register: Register = on => {
     // the mark in a fixed column and the text wrapped beside it. The button hides the band above the chat.
     // Ramzi's patch: an eye and the word "chat": the eye open while the bar shows above the chat,
     // crossed out while it is hidden. On the desktop the eye is a picture under a click layer.
-    const Client = 'Client' in els ? els.Client : null
     // The eye button's 56 pixels, at about 8 a column.
     const bandCols = 8
     const bandButton =
@@ -2153,7 +2157,7 @@ export const register: Register = on => {
     // Ramzi's patch: an open eye in place of the ✕: it hides the bar from the chat, as the Tasks
     // pane's eye-and-chat button does, which brings it back. A picture under a click layer on the
     // desktop; a ◉ button elsewhere.
-    const Client = 'Client' in els ? els.Client : null
+    const Client = clientOf(els)
     const dismiss =
       Svg && Client ? (
         eyeChip({ Box, Svg, Client }, 'band-hide', true, false, 'hide this bar from the chat')

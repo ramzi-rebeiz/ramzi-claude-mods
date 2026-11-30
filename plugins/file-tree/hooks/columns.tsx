@@ -12,9 +12,9 @@ import { setStripHidden } from './referenced'
 import type { Seg } from './rows'
 
 export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, unicode, theme, accentInk, accentText, mutedInk, tint, tip, now, widths } = c
+  const { e, t, Box, Text, Button, Client, clicks, Svg, desk, unicode, theme, accentInk, accentText, mutedInk, tint, tip, now, widths } = c
   const scopeName = t.searchScope ? `${relative(t.root, t.searchScope)}/` : ''
-  const scopeChip = () => !scopeName ? null : desk ? (
+  const scopeChip = () => !scopeName ? null : desk && clicks ? (
     <Box key="scope-chip" position="relative" flexShrink={0} flexDirection="row" alignItems="center" marginLeft={1} paddingX={1} backgroundColor={DESK.toolOn}>
       <Text color={accentText}>{`in ${scopeName}`}</Text>
       <Text color={mutedInk} hover={{ color: lighten(mutedInk) }}>{' ×'}</Text>
@@ -34,7 +34,7 @@ export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
     const active = t.sortCol === col
     const mark = active ? (t.sortDir === 'desc' ? ' ▾' : ' ▴') : ''
     const color = active ? accentInk : mutedInk
-    return desk ? (
+    return desk && clicks ? (
       <Box key={`sort-${col}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
         <Text color={color} hover={{ color: lighten(color) }} weight={active ? 'semibold' : 'regular'}>{label}</Text>
         {mark ? <Text dimColor>{mark}</Text> : null}
@@ -61,7 +61,7 @@ export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
   // under the pointer at once (twoLooks) and, as an eye, has no tooltip.
   const stripShown = !strip.hidden
   const stripEyeAlt = `${stripShown ? 'hide' : 'show'} the strip above the prompt`
-  const stripEye = () => desk && Svg ? (
+  const stripEye = () => desk && Svg && clicks ? (
     <Box key="strip-eye-cell" position="relative" flexShrink={0} flexDirection="row" alignItems="center">
       {twoLooks({ Box, Svg }, `strip-eye-${stripShown ? 'on' : 'off'}`, { source: rowSvg(0, null, stripShown ? 'eye' : 'eye-off', mutedInk), alt: stripEyeAlt }, { source: rowSvg(0, null, stripShown ? 'eye' : 'eye-off', lighten(mutedInk)), alt: stripEyeAlt }, STEP_PX * 2 + GAP_PX, ROW_PX)}
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>

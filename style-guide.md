@@ -22,6 +22,13 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   beat late).
 - **A picture takes no press on the desktop.** Lay that transparent click layer over it, absolute
   at 0/0/0/0; it posts `{ press: true }`, which a `ui.message` hook handles.
+- **A cloud session draws no Client.** A claude.ai cloud session's page loads no surface module, so
+  a Client there prints the app's error over the rows. Where `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE` is
+  set, draw every control a click layer would take as a Button (its glyph or word, the pictures
+  around it kept), pressed by its key through the same function the layer's message calls, and let
+  its look under the pointer fall back to the Button's own. One helper per mod decides: `clientOf`
+  in `platform.ts`, File Tree's `clicksOf` in `state.ts`. Keep a click layer spelled
+  `<Client module="./x.tsx">`: the engine finds the surface modules by reading that off the source.
 - **Paint order is the order drawn** (there is no z-index; a later absolute Box paints over an
   earlier one). Draw the picture first, then its click layer.
 - **Eyes** show or hide something: Lucide's eye, open while shown and crossed out while hidden, in
