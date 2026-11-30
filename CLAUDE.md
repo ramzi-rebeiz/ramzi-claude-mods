@@ -44,9 +44,7 @@ doubt.
 the mod's `.claude-plugin/plugin.json` and its entry in `.claude-plugin/marketplace.json`, and
 its commit message names each mod's new version and what changed in it.
 
-**Mods-5. Release in this order, and check every copy.** Commit by explicit paths, the first one
-not starting with a dot (a deny rule on Ramzi's host matches the text `git add .`, which a leading
-`.claude-plugin/` trips), push (the hook checks first),
+**Mods-5. Release in this order, and check every copy.** Commit, push (the hook checks first),
 then `claude plugin marketplace update ramzi-claude-mods` and `claude plugin update
 <mod>@ramzi-claude-mods`, then `python3 scripts/check-mods.py --installed`, which checks that
 the three copies on the host agree: this clone, its `origin/main` on GitHub, Claude Code's
