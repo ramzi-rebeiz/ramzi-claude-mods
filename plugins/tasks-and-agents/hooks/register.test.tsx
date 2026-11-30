@@ -963,8 +963,8 @@ test('in the desktop app, where the engine describes its task-list tool, nothing
   expect(first.context ?? [], 'no nudge on a first command').toHaveLength(0)
 })
 
-// Ramzi's patch: the band above the chat keeps its sweep still (sparkles and the step glow animate); the pane's bar keeps its sweep.
-test('the bar above the chat keeps its sweep still, while the pane bar animates', { timeoutMs: 30000 }, async ($, on) => {
+// Ramzi's patch: the band above the chat animates as the pane's bar does: sweep, sparkles and the step glow.
+test('the bar above the chat sweeps, sparkles and glows, as the pane bar does', { timeoutMs: 30000 }, async ($, on) => {
   const files: Record<string, string> = {}
   const { clock } = rig(on, files)
   await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
@@ -976,7 +976,7 @@ test('the bar above the chat keeps its sweep still, while the pane bar animates'
   const bandSrc = String((await band.findAll({ type: 'Svg' }))[0]?.props.source ?? '')
   expect(bandSrc, 'band drawn').toMatch(/<svg/)
   const bandLive = bandSrc.replace(/@media[^}]*\}\}/g, '')
-  expect(bandLive, 'band draws no sweep animation').not.toMatch(/-sh\{animation:/)
+  expect(bandLive, 'band draws the sweep').toMatch(/-sh\{animation:/)
   expect(bandLive, 'band step glow animates').toMatch(/-lv\{animation:/)
   const pane = await $.ui.mount({ plugin: 'tasks-and-agents', surface: 'desktop', component: 'Pane', requestId: 'tasks-agents', props: props() })
   const paneSrc = (await pane.findAll({ type: 'Svg' })).map(x => String(x.props.source)).find(x => x.includes('Tasks 1/3')) ?? ''

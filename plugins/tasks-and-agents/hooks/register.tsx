@@ -1272,11 +1272,10 @@ const TRACK_H = 14
 
 /** The task bar above the prompt, one drawing: dot, title, purple gradient track, ticks, Tasks pill, percent. */
 function bandSvg(p: BandPlan, W: number, where = 'band'): string {
-  // Ramzi's patch: the bar above the chat keeps its sweep still: the app redraws everything above the
-  // prompt on its own schedule (its subagent timer, for one), and each redraw restarted it, which
-  // jittered however it was timed. Its sparkles twinkle and the step under way fades in and out, as
-  // a subagent's card bar does (the stray specks once blamed on the sparkles were the monitor's).
-  const still = where === 'band'
+  // Ramzi's patch: the bar above the chat animates as the Tasks pane's does: sparkles, the sweep and
+  // the step under way fading. The app redraws everything above the prompt on its own schedule, and
+  // each redraw restarts them at the clock's phase (phaseAt); the jitter once blamed on that, and the
+  // stray specks blamed on the sparkles, were the monitor's.
   const n = p.steps.length
   const done = doneCount(p.steps)
   const ratio = n ? done / n : 0
@@ -1305,7 +1304,7 @@ function bandSvg(p: BandPlan, W: number, where = 'band'): string {
 @media (prefers-color-scheme: dark){.${S}tt{fill:#ececec}.${S}pc{fill:#a3a3a3}.${S}k{fill:#2a2640}.${S}tk{fill:#4c4470}}
 ${twinkleCss(finished)}
 .${S}lv{animation:${S}gl 1.6s ease-in-out ${phaseAt(1.6)} infinite}@keyframes ${S}gl{0%,100%{opacity:.18}50%{opacity:.5}}
-${still ? '' : `.${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}`}
+.${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}
 @media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}}
 </style>
 <defs>
@@ -1322,10 +1321,11 @@ ${still ? '' : `.${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@k
 ${liveW > 0 ? `<rect class="${S}lv" x="${fillW}" width="${liveW}" height="${TRACK_H}" fill="${P_MID}"/>` : ''}
 ${fillW > 0 ? `<rect width="${fillW}" height="${TRACK_H}" fill="url(#${S}g)"/>` : ''}
 <g clip-path="url(#${S}f)" fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>
-${fillW > 0 && !finished && !still ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" width="70" height="${TRACK_H}" fill="url(#${S}s)"/></g>` : ''}
+${fillW > 0 && !finished ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" width="70" height="${TRACK_H}" fill="url(#${S}s)"/></g>` : ''}
 <g class="${S}tk">${ticks.join('')}</g>
 </g>
 <rect x="${pillX}" width="${pillW}" height="${TRACK_H}" rx="${TRACK_H / 2}" fill="${P_DEEP}"/>
+<rect x="${pillX + pillW / 2}" width="${pillW / 2}" height="${TRACK_H}" fill="${P_DEEP}"/>
 <text x="${pillX + pillW / 2}" y="${TRACK_H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="600" fill="#ffffff">${xml(label)}</text>
 </g>
 <text class="${S}pc" x="${W - 4}" y="${BAND_H / 2 + 4.5}" text-anchor="end" font-family="${FONT}" font-size="12.5" font-variant-numeric="tabular-nums">${percent}</text>
