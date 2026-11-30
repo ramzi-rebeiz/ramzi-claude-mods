@@ -103,21 +103,22 @@ type Row = Mod & { switchable: boolean; chatOnly: boolean; via: 'file' | 'plugin
 const AI: Record<string, { uses: boolean; tip: string }> = {
   'tasks-and-agents': {
     uses: true,
-    tip: 'Uses AI tokens: its two tools ride in every request (~320 tokens, mostly cached), and subagents call its step tool (~500 a subagent). About 15-25K a session.',
+    tip: 'Uses AI tokens. Its step tool (~150 tokens of definition; ~320 with its plan tool outside the desktop app) goes with every request Claude makes: each step of a reply, in the main chat and in each subagent; mostly cached, billed at a tenth. Each subagent gets a ~50-token line asking it to report progress, then ~50 tokens per report. Off: none of this.',
   },
   'file-tree': {
     uses: true,
-    tip: 'Uses a few AI tokens: a note naming the file you selected rides on each prompt (~40-100 tokens). About 1-3K a session.',
+    tip: 'Uses AI tokens. While a file or folder is selected, each message you send carries a ~40-100-token note naming it; once sent, it stays in the chat and is re-read (cached) on later requests. Off: none of this.',
   },
-  'context-inventory': { uses: false, tip: '100% deterministic: no model, and it adds nothing to what Claude reads.' },
+  'context-inventory': { uses: false, tip: '100% deterministic: it calls no model and adds nothing to what Claude reads.' },
 }
-// The Claude crab (solid) for a mod that spends tokens, a cog for one that is pure machinery.
+// The Claude crab (solid) for a mod that spends tokens; an abacus, plain arithmetic, for one
+// that is pure machinery (a cog reads as a settings button).
 const CRAB_PATH = 'M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z'
-const COG = '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'
+const ABACUS = '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18"/><circle cx="8" cy="9" r="1.35" fill="currentColor"/><circle cx="12" cy="9" r="1.35" fill="currentColor"/><circle cx="15" cy="15" r="1.35" fill="currentColor"/><circle cx="7" cy="15" r="1.35" fill="currentColor"/><circle cx="17" cy="9" r="1.35" fill="currentColor"/>'
 const aiSvg = (uses: boolean) =>
   uses
     ? `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="#d97757" fill-rule="evenodd" d="${CRAB_PATH}"/></svg>`
-    : `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${COG}</svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${INK}" color="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ABACUS}</svg>`
 
 const MODS: readonly Mod[] = [
   { name: 'cache-clock', title: 'Cache Clock', what: 'Counts down until the cache goes cold', hide: true, ask: false, tip: '/cacheclock to show or hide' },
@@ -614,26 +615,30 @@ export const register: Register = on => {
       // letter count stops short; there the box's own truncate-end cuts at its real edge.
       const fit = (text: string) => (drawn ? text : cut(text, width))
       const ai = AI[m.name]
-      // Ramzi's patch: after the name, a crab for a mod that spends AI tokens or a cog for one that is
+      // Ramzi's patch: after the name, a crab for a mod that spends AI tokens or an abacus for one that is
       // 100% deterministic, with what it costs on hover (the engine's hover reveal, theme colours).
+      // Ramzi's patch: the tip opens as its own line under the name while the pointer is on the mark
+      // (a hover group ties the two), so the row's eye and switch, drawn after it, never cover it.
       const title =
         drawn && ai ? (
-          <Box key={`title-${m.name}`} flexDirection="row" alignItems="center">
-            <Text bold dimColor={off} wrap="truncate-end">
-              {m.title}
-            </Text>
-            <Box key={`ai-${m.name}`} position="relative" flexShrink={0} marginLeft={1}>
-              <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} />
-              <Box position="absolute" top={1} left={0} width={Math.max(20, Math.min(width, 60))} display="none" hover={{ display: 'flex' }} backgroundColor="text" paddingX={1}>
-                <Text color="inverseText" wrap="wrap">
-                  {ai.tip}
-                </Text>
+          <Box key={`title-${m.name}`} flexDirection="column">
+            <Box flexDirection="row" alignItems="center">
+              <Text bold dimColor={off} wrap="truncate-end">
+                {m.title}
+              </Text>
+              <Box key={`ai-${m.name}`} flexShrink={0} marginLeft={1} hover={{ scope: `ai-tip-${m.name}` }}>
+                <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} />
               </Box>
+            </Box>
+            <Box display="none" hover={{ display: 'flex', scope: `ai-tip-${m.name}` }} backgroundColor="text" paddingX={1} marginY={0}>
+              <Text color="inverseText" wrap="wrap">
+                {ai.tip}
+              </Text>
             </Box>
           </Box>
         ) : (
           <Text bold dimColor={off} wrap="truncate-end">
-            {fit(ai ? `${m.title} ${ai.uses ? '✦ AI' : '⚙'}` : m.title)}
+            {fit(ai ? `${m.title} ${ai.uses ? '✦ AI' : '≡ no AI'}` : m.title)}
           </Text>
         )
       const about = (

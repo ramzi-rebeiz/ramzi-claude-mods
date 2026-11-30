@@ -183,6 +183,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
+  test(`switches.json turning false closes an open pane within the poll and drops its marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const opened: string[] = []
+    const clock = setup(on, files, opened, [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+
+    // The switchboard's eye opens the pane.
+    files['~/.claude/mods/.open-context-inventory-sid'] = ''
+    await clock.advance(3500)
+    expect(opened, 'pane opened').toContain('context-inventory')
+    const marker = () => Object.keys(files).filter(k => k.includes('.shown-context-inventory'))
+    expect(marker(), 'open marker written').not.toHaveLength(0)
+
+    files['~/.claude/mods/switches.json'] = JSON.stringify({ 'context-inventory': false })
+    await clock.advance(3500)
+    expect(opened, 'pane closed once switched off').toContain('closed:context-inventory')
+    expect(marker(), 'open marker dropped').toHaveLength(0)
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
   test(`connectors are named from the server name or the tool names, never a raw id (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const clock = setup(on, {}, [], [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)

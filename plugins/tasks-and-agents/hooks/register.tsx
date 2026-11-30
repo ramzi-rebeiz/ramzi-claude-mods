@@ -2,7 +2,7 @@ import type { Elements, EngineInterface, Register } from 'claude-code'
 import { claudeDirOf, endPane, findPaths, markPane, mkdirs, servePane, startPane } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
-import { type Usage, usageTotal, costOf, contextOf, ctxPercent, isFable, fmtTokens, fmtCost } from './usage'
+import { type Usage, usageTotal, costOf, contextOf, isFable, fmtTokens, fmtCost } from './usage'
 import { connectorName, splitTool } from './connectors'
 
 const NAME = 'tasks-and-agents'
@@ -57,22 +57,16 @@ const GOOD = '#16a34a'
 const BAD = '#dc2626'
 // Ramzi's patch: a Fable model's name, and its share of the tokens, in their own colour.
 const FABLE = '#a78bfa'
-// Ramzi's patch: tooltips in the theme's text colour with its inverse on top, so they read in light and dark mode.
-const TIP_BG = 'text'
-const TIP_INK = 'inverseText'
-// Ramzi's patch: the thin rule under each card, a translucent grey that reads on light and dark.
 const EYE_ON = '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>'
 const EYE_OFF = '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>'
 const eyeSvg = (open: boolean) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? EYE_ON : EYE_OFF}</svg>`
-const RULE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="9"><rect y="4" width="4000" height="1" fill="#80808040"/></svg>'
 // The task bar is a purple gradient, light at the start and deep at the head (after Johnny's Savvy Progress).
 const P_LIGHT = '#c4b5fd'
 const P_MID = '#8b5cf6'
 const P_DEEP = '#6d28d9'
 // Quarter circles read clearly on desktop fonts and in the terminal.
 const SPIN = ['◐', '◓', '◑', '◒']
-const PULSE = ['●∙∙', '∙●∙', '∙∙●', '∙●∙']
 
 const KIND_COLOR: Record<StepKind, string> = {
   Command: '#ca8a04',
@@ -776,6 +770,8 @@ async function setOff($: EngineInterface, value: boolean) {
   }
   syncTimers($)
   syncShimmer($)
+  // Ramzi's patch: off moves its tools behind ToolSearch and on brings them back, from the next turn.
+  $.ui.invalidate('tool.describe')
 }
 
 // Ramzi's patch: the key for the bar above the prompt; it is written only as false, shown deletes it.
@@ -856,6 +852,8 @@ const MIRRORED = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate'])
 const APP_PLAN = 'mcp__ccd_turn__update_plan'
 const APP_WRAP = 'mcp__ccd_turn__wrap_up'
 let appPlanSeen = false
+// Ramzi's patch: whether the engine has asked for the plan tool's description this session.
+let planDescribed = false
 // Ramzi's patch: the to-do list is in the Tasks pane now, and the nudges say Tasks and Agents.
 const PLAN_PROMPT =
   'Where the app gives you mcp__ccd_turn__update_plan, that is your to-do list and it feeds this progress bar: keep using it and never call mcp__tasks-and-agents__plan. Otherwise: ' +
@@ -1274,12 +1272,10 @@ const TRACK_H = 14
 
 /** The task bar above the prompt, one drawing: dot, title, purple gradient track, ticks, Tasks pill, percent. */
 function bandSvg(p: BandPlan, W: number, where = 'band'): string {
-  // Ramzi's patch: the bar above the chat holds still. The app redraws everything above the prompt
-  // on its own schedule (its subagent timer, for one), and each redraw restarted the bar's
-  // animations, which jittered however they were timed; the Tasks pane's bar, which the app
-  // leaves alone, keeps them. It also draws no 1.6 px sparkle squares and no sheen: the app
-  // left stray coloured specks above the band where they were, though headless Chrome draws
-  // them clean, so the band keeps only the gradient, the ticks, the pill and the step's glow.
+  // Ramzi's patch: the bar above the chat keeps its sweep still: the app redraws everything above the
+  // prompt on its own schedule (its subagent timer, for one), and each redraw restarted it, which
+  // jittered however it was timed. Its sparkles twinkle and the step under way fades in and out, as
+  // a subagent's card bar does (the stray specks once blamed on the sparkles were the monitor's).
   const still = where === 'band'
   const n = p.steps.length
   const done = doneCount(p.steps)
@@ -1307,11 +1303,10 @@ function bandSvg(p: BandPlan, W: number, where = 'band'): string {
 <style>
 .${S}tt{fill:#1f1f1f}.${S}pc{fill:#6b6b6b}.${S}k{fill:#ece9fb}.${S}tk{fill:#c9c2f0}
 @media (prefers-color-scheme: dark){.${S}tt{fill:#ececec}.${S}pc{fill:#a3a3a3}.${S}k{fill:#2a2640}.${S}tk{fill:#4c4470}}
-${still ? '' : twinkleCss(finished)}
+${twinkleCss(finished)}
 .${S}lv{animation:${S}gl 1.6s ease-in-out ${phaseAt(1.6)} infinite}@keyframes ${S}gl{0%,100%{opacity:.18}50%{opacity:.5}}
 ${still ? '' : `.${S}sh{animation:${S}sw 2.6s linear ${phaseAt(2.6)} infinite}@keyframes ${S}sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW}px)}}`}
 @media (prefers-reduced-motion: reduce){.${S}s0,.${S}s1,.${S}s2,.${S}s3,.${S}lv,.${S}sh{animation:none}}
-${still ? `.${S}lv{animation:none}.${S}lv{opacity:.35}` : ''}
 </style>
 <defs>
 <linearGradient id="${S}g" x1="0" x2="1"><stop offset="0" stop-color="${P_LIGHT}"/><stop offset=".55" stop-color="${P_MID}"/><stop offset="1" stop-color="${P_DEEP}"/></linearGradient>
@@ -1326,7 +1321,7 @@ ${still ? `.${S}lv{animation:none}.${S}lv{opacity:.35}` : ''}
 <g clip-path="url(#${S}c)">
 ${liveW > 0 ? `<rect class="${S}lv" x="${fillW}" width="${liveW}" height="${TRACK_H}" fill="${P_MID}"/>` : ''}
 ${fillW > 0 ? `<rect width="${fillW}" height="${TRACK_H}" fill="url(#${S}g)"/>` : ''}
-${still ? '' : `<g clip-path="url(#${S}f)" fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>`}
+<g clip-path="url(#${S}f)" fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>
 ${fillW > 0 && !finished && !still ? `<g clip-path="url(#${S}f)"><rect class="${S}sh" width="70" height="${TRACK_H}" fill="url(#${S}s)"/></g>` : ''}
 <g class="${S}tk">${ticks.join('')}</g>
 </g>
@@ -1602,17 +1597,16 @@ export const register: Register = on => {
   // Ramzi's patch: the desktop's eye posts its press from the click layer over it (hit.tsx).
   on('ui.message', async ($, e, next) => {
     const data = e.data as { press?: unknown } | null
-    if (e.requestId !== PANE || e.element !== 'band-toggle' || !data || typeof data !== 'object' || data.press !== true) return next(e)
-    await setBand($, !bandOn)
+    if (!data || typeof data !== 'object' || data.press !== true) return next(e)
+    if (e.element === 'band-hide') await setBand($, false)
+    else if (e.requestId === PANE && e.element === 'band-toggle') await setBand($, !bandOn)
+    else return next(e)
     return {}
   })
 
-  // ✕ on the task bar hides it until the plan changes again.
-  on('ui.press', { plugin: NAME, element: 'plan-dismiss' }, async ($, e) => {
-    planShown = false
-    holdTimer?.cancel()
-    holdTimer = null
-    await drawPlan($).catch(err => log($, `dismiss plan: ${String(err)}`))
+  // Ramzi's patch: the eye on the bar above the chat hides it from the chat, as the pane's button does.
+  on('ui.press', { plugin: NAME, element: 'band-hide' }, async ($, e) => {
+    await setBand($, false)
     return { element: e.element }
   })
 
@@ -1732,9 +1726,23 @@ export const register: Register = on => {
   // Ramzi's patch: the engine describes every tool before each request, so the desktop app's own
   // list tool is seen before the first answer: the nudges never start, and the plan prompt, which
   // would only repeat the app's own instructions, stays out.
-  on('tool.describe', async (_$, e, next) => {
-    if (e.tool === APP_PLAN) appPlanSeen = true
-    return next(e)
+  // Ramzi's patch: the engine cannot take a registered tool back, so this mod moves its own tools
+  // behind ToolSearch, where only the name stays in what Claude reads: both while it is off (about
+  // 320 tokens a request saved), and the plan tool wherever the desktop app keeps its own task list
+  // (about 170), since Claude then uses the app's list and never this one.
+  on('tool.describe', async ($, e, next) => {
+    if (e.tool === APP_PLAN && !appPlanSeen) {
+      appPlanSeen = true
+      // The plan tool's schema may already be out in front: describe it again, deferred, from the next turn.
+      if (planDescribed) $.ui.invalidate('tool.describe')
+    }
+    const r = await next(e)
+    if (e.tool === PLAN_TOOL) {
+      planDescribed = true
+      if (off || appPlanSeen) return { ...r, isDeferred: true }
+    }
+    if (e.tool === STEP_TOOL && off) return { ...r, isDeferred: true }
+    return r
   })
 
   on('prompt.compose', async ($, e, next) => {
@@ -1839,147 +1847,115 @@ export const register: Register = on => {
       const mark = live ? '●' : hp.phase === 'done' ? '✓' : '✗'
       const markColor = live ? hue.color : hp.phase === 'failed' ? BAD : GOOD
       const time = clockTime((live ? Math.max(clk.now, hp.startedAt) : hp.endedAt) - hp.startedAt)
-      const current = hp.steps[hp.steps.length - 1]
-      // Ramzi's patch: the spinner and pulse move only on the terminal's tick; the desktop's
-      // bar and pet animate in CSS, so it draws neither (frozen, they read as stuck).
+      // Ramzi's patch: the spinner moves only on the terminal's tick; the desktop's bar and pet animate in CSS.
       const ticking = live && !Svg
       const spin = SPIN[clk.tick % SPIN.length]!
-      const pulse = PULSE[clk.tick % PULSE.length]!
       const pr = hp.progress
-      // Ramzi's patch: the card's numbers. Tokens are every request's four counts summed; ctx is the
-      // last request's context over the model's window; the cost is an estimate at list prices.
+      // Ramzi's patch: tokens are every request's four counts summed; the cost is an estimate at list prices.
       const tokens = hp.tokens + hp.turnTokens
       const usd = hp.cost + hp.turnCost
-      const stats = [hp.hasUsage ? `ctx ${ctxPercent(hp.ctx, hp.rawModel)}%` : '', hp.hasUsage ? fmtTokens(tokens) : '', hp.hasUsage ? `≈${fmtCost(usd)}` : '', time].filter(Boolean).join(' · ')
-      // Left of the numbers: n/n and its note while it reports steps, else its live call or how it ended.
-      const lead = pr
-        ? `${Math.min(pr.done, pr.total)}/${pr.total}${live && (pr.note || current?.live) ? ` · ${pr.note || current?.live}` : ''}`
-        : live
-          ? (current?.live ?? 'Getting started')
-          : hp.phase === 'done'
-            ? `Done · ${hp.count} step${hp.count === 1 ? '' : 's'}`
-            : 'Stopped before it finished'
-      const leadW = Math.max(4, cw - stats.length - 2 - (ticking ? 2 + pulse.length + 1 : 0))
+      const stats = [hp.hasUsage ? fmtTokens(tokens) : '', hp.hasUsage ? `≈${fmtCost(usd)}` : '', time].filter(Boolean).join(' · ')
+      // n/n counts the steps of its own plan, as it reports them. A subagent that finished often
+      // skips its last reports, so a finished one reads its full count, as its full bar does.
+      const nn = pr ? `${hp.phase === 'done' ? pr.total : Math.min(pr.done, pr.total)}/${pr.total}` : ''
+      const nnColor = hp.phase === 'done' ? GOOD : hp.phase === 'failed' ? BAD : undefined
       const history = (live ? hp.steps.slice(0, -1) : hp.steps).slice(-HISTORY)
-      const [b0, b1, b2, b3] = barParts(hp.phase, cw, clk.tick, hp.seat, pr)
+      const nnCols = nn ? nn.length + 1 : 0
+      const [b0, b1, b2, b3] = barParts(hp.phase, Math.max(6, cw - nnCols), clk.tick, hp.seat, pr)
       const barColor = hp.phase === 'failed' ? BAD : hue.color
       const barAlt = live ? (pr ? `Working: ${pr.done} of ${pr.total} steps done` : 'Working, no progress reported yet') : hp.phase === 'done' ? 'Done' : 'Stopped'
       const rowW = cw - TAG_W
-      // About 6.5 CSS pixels a column.
-      const barPx = Math.max(60, Math.floor(cw * 6.5))
+      // The desktop draws about 8.6 CSS pixels a column (measured on its pane); the bar fills the
+      // text column but for the n/n beside it, and its box clips it should a font run wider.
+      const barPx = Math.max(60, Math.floor((cw - nnCols - 1) * 8.6))
       const fable = isFable(hp.rawModel || hp.model)
 
-      // Ramzi's patch: model and effort on their own line; a Fable model stands out in its own colour.
+      // Ramzi's patch: one line for model, effort and its numbers, cut with … where it runs out;
+      // a Fable model stands out in its own colour.
       const modelRow = (
         <Box key={`model-${hp.id}`} flexDirection="row" width={cw}>
           <Text wrap="truncate-end">
+            {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
             {fable ? <Text bold color={FABLE}>{`✦ ${hp.model || 'Fable'}`}</Text> : <Text dimColor>{hp.model || 'model not known yet'}</Text>}
             {hp.effort ? <Text dimColor>{` · ${hp.effort}`}</Text> : null}
             {expanded && hp.type ? <Text dimColor>{` · ${hp.type}`}</Text> : null}
+            <Text dimColor>{`   ${stats}`}</Text>
           </Text>
         </Box>
       )
-      const leadRow = (
-        <Box key={`lead-${hp.id}`} flexDirection="row" width={cw} justifyContent="space-between">
-          <Box flexDirection="row" flexShrink={1}>
-            {ticking ? <Text bold color={ACCENT}>{`${spin} `}</Text> : null}
-            <Text bold={live} color={live ? undefined : hp.phase === 'done' ? GOOD : BAD} wrap="truncate-end">
-              {cut(lead, leadW)}
+      const barRowEl = (
+        <Box key={`bar-${hp.id}`} flexDirection="row" alignItems="center" width={cw} marginTop={expanded ? 1 : 0}>
+          {Svg ? (
+            <Box flexShrink={1} overflow="hidden">
+              <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
+            </Box>
+          ) : (
+            <Text wrap="truncate-end">
+              {b0 ? <Text dimColor>{b0}</Text> : null}
+              {b1 ? <Text color={barColor}>{b1}</Text> : null}
+              {b2 ? <Text color={barColor}>{b2}</Text> : null}
+              {b3 ? <Text dimColor>{b3}</Text> : null}
             </Text>
-            {ticking ? <Text color={ACCENT}>{` ${pulse}`}</Text> : null}
-          </Box>
-          <Text dimColor>{stats}</Text>
-        </Box>
-      )
-      // Ramzi's patch: hovering the bar lists the subagent's steps: its own task list when it keeps
-      // one, else its last calls. The engine's hover reveal: no hook runs, nothing redraws.
-      const stepList = hp.todo.length
-        ? hp.todo.map(st => `${st.status === 'completed' ? '✓' : st.status === 'in_progress' ? '●' : '○'} ${st.text}`)
-        : hp.steps.slice(-8).map(st => `· ${st.label}${st.dim ? `  ${st.dim}` : ''}`)
-      const tipRows = stepList.slice(0, 12)
-      const bar = Svg ? (
-        <Box key={`bar-${hp.id}`} position="relative" width={cw} marginTop={expanded ? 1 : 0}>
-          <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
-          {tipRows.length ? (
-            <Box position="absolute" top={1} left={0} width={cw} flexDirection="column" display="none" hover={{ display: 'flex' }} backgroundColor={TIP_BG} paddingX={1}>
-              <Text key={`tip-head-${hp.id}`} bold color={TIP_INK}>{hp.todo.length ? `Steps · ${hp.todo.filter(st => st.status === 'completed').length}/${hp.todo.length}` : 'Last steps'}</Text>
-              {tipRows.map((ln, i) => (
-                <Text key={`tip-${hp.id}-${i}`} color={TIP_INK} wrap="truncate-end">
-                  {cut(ln, cw - 2)}
-                </Text>
-              ))}
-              {stepList.length > tipRows.length ? <Text key={`tip-more-${hp.id}`} color={TIP_INK}>{`… ${stepList.length - tipRows.length} more`}</Text> : null}
+          )}
+          {nn ? (
+            <Box flexShrink={0} marginLeft={1}>
+              <Text bold color={nnColor}>{nn}</Text>
             </Box>
           ) : null}
         </Box>
-      ) : (
-        <Text key={`bar-${hp.id}`} wrap="truncate-end">
-          {b0 ? <Text dimColor>{b0}</Text> : null}
-          {b1 ? <Text color={barColor}>{b1}</Text> : null}
-          {b2 ? <Text color={barColor}>{b2}</Text> : null}
-          {b3 ? <Text dimColor>{b3}</Text> : null}
-        </Text>
       )
 
-      // Ramzi's patch: a card is a row, not a box: the crab, then four lines (what it does and its
-      // mark; model and effort; n/n with its numbers; the bar), and a thin rule under it. Expanded
-      // adds its recent calls and the full list behind a toggle.
+      // Ramzi's patch: a card is three lines (what it does and its mark; model, effort and numbers;
+      // the bar with n/n) and a blank line under it, so cards breathe apart. Expanded adds its recent
+      // tool calls and the full list behind a toggle.
       return (
-        <Box key={`card-${hp.id}`} flexDirection="column" width={width}>
-          <Box flexDirection="row" width={width} gap={0} paddingY={expanded ? 1 : 0}>
-            {pet(hp)}
-            <Box flexDirection="column" width={cw}>
-              <Box flexDirection="row" justifyContent="space-between" width={cw}>
-                <Box width={cw - 2}>
-                  <Text bold wrap="truncate-end">
-                    {cut(hp.description, cw - 2)}
-                  </Text>
-                </Box>
-                <Text bold color={markColor}>{mark}</Text>
+        <Box key={`card-${hp.id}`} flexDirection="row" width={width} gap={0} marginBottom={last ? 0 : 1} paddingY={expanded ? 1 : 0}>
+          {pet(hp)}
+          <Box flexDirection="column" width={cw}>
+            <Box flexDirection="row" justifyContent="space-between" width={cw}>
+              <Box width={cw - 2}>
+                <Text bold wrap="truncate-end">
+                  {cut(hp.description, cw - 2)}
+                </Text>
               </Box>
-              {modelRow}
-              {leadRow}
-              {expanded && !isOpen
-                ? history.map((st, i) => (
-                    <Text key={`h-${hp.id}-${i}`} dimColor wrap="truncate-end">
-                      {cut(`  ${st.live}`, cw)}
-                    </Text>
-                  ))
-                : null}
-              {bar}
-              {expanded && hp.steps.length ? (
-                <Button key={`steps-${hp.id}`} plain dimColor onPress={() => undefined}>
-                  {isOpen ? '▾ Hide steps' : `▸ All ${hp.count} step${hp.count === 1 ? '' : 's'}`}
-                </Button>
-              ) : null}
-              {expanded && isOpen ? (
-                <Box key={`list-${hp.id}`} flexDirection="column" width={cw}>
-                  {hp.count > hp.steps.length ? <Text dimColor>{`${hp.count - hp.steps.length} older steps not kept`}</Text> : null}
-                  {hp.steps.map((st, i) => {
-                    const [label, dim] = fitRow(st.label, st.dim, rowW)
-                    return (
-                      <Box key={`s-${hp.id}-${i}`} flexDirection="row" width={cw}>
-                        <Box width={TAG_W}>
-                          <Text color={KIND_COLOR[st.kind]}>{st.kind}</Text>
-                        </Box>
-                        <Box width={rowW}>
-                          <Text wrap="truncate-end">
-                            {label}
-                            {dim ? <Text dimColor>{`  ${dim}`}</Text> : null}
-                          </Text>
-                        </Box>
-                      </Box>
-                    )
-                  })}
-                </Box>
-              ) : null}
+              <Text bold color={markColor}>{mark}</Text>
             </Box>
+            {modelRow}
+            {expanded && !isOpen
+              ? history.map((st, i) => (
+                  <Text key={`h-${hp.id}-${i}`} dimColor wrap="truncate-end">
+                    {cut(`  ${st.live}`, cw)}
+                  </Text>
+                ))
+              : null}
+            {barRowEl}
+            {expanded && hp.steps.length ? (
+              <Button key={`steps-${hp.id}`} plain dimColor onPress={() => undefined}>
+                {isOpen ? '▾ Hide tool calls' : `▸ All ${hp.count} tool call${hp.count === 1 ? '' : 's'}`}
+              </Button>
+            ) : null}
+            {expanded && isOpen ? (
+              <Box key={`list-${hp.id}`} flexDirection="column" width={cw}>
+                {hp.count > hp.steps.length ? <Text dimColor>{`${hp.count - hp.steps.length} older calls not kept`}</Text> : null}
+                {hp.steps.map((st, i) => {
+                  const [label, dim] = fitRow(st.label, st.dim, rowW)
+                  return (
+                    <Box key={`s-${hp.id}-${i}`} flexDirection="row" width={cw}>
+                      <Box width={TAG_W}>
+                        <Text color={KIND_COLOR[st.kind]}>{st.kind}</Text>
+                      </Box>
+                      <Box width={rowW}>
+                        <Text wrap="truncate-end">
+                          {label}
+                          {dim ? <Text dimColor>{`  ${dim}`}</Text> : null}
+                        </Text>
+                      </Box>
+                    </Box>
+                  )
+                })}
+              </Box>
+            ) : null}
           </Box>
-          {last ? null : Svg ? (
-            <Svg key={`rule-${hp.id}`} source={RULE_SVG} alt="" width={4000} height={9} />
-          ) : (
-            <Text key={`rule-${hp.id}`}> </Text>
-          )}
         </Box>
       )
     }
@@ -2002,10 +1978,11 @@ export const register: Register = on => {
     // Ramzi's patch: an eye and the word "chat": the eye open while the bar shows above the chat,
     // crossed out while it is hidden. On the desktop the eye is a picture under a click layer.
     const Client = 'Client' in els ? els.Client : null
-    const bandCols = 7
+    // The eye, " chat", the border and its padding.
+    const bandCols = 11
     const bandButton =
       Svg && Client ? (
-        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
+        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} borderStyle="round" borderColor="#80808066" paddingX={1} hover={{ backgroundColor: '#8080802e', borderColor: '#808080b3' }}>
           <Svg key={`band-eye-${bandShown ? 'open' : 'shut'}`} source={eyeSvg(bandShown)} alt={bandShown ? 'bar shown in chat' : 'bar hidden from chat'} width={16} height={16} />
           <Text dimColor>{' chat'}</Text>
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
@@ -2111,9 +2088,23 @@ export const register: Register = on => {
     const els = $.ui.resolve(e)
     const { Box, Text, Button } = els
     const cols = typeof e.props.bodyColumns === 'number' && e.props.bodyColumns > 0 ? Math.floor(e.props.bodyColumns) : 0
-    const dismiss = <Button key="plan-dismiss" label="✕" plain dimColor role="dismiss" onPress={() => undefined} />
     // Ramzi's patch: the row is barRow, which the Tasks pane draws too.
     const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : null
+    // Ramzi's patch: an open eye in place of the ✕: it hides the bar from the chat, as the Tasks
+    // pane's eye-and-chat button does, which brings it back. A picture under a click layer on the
+    // desktop; a ◉ button elsewhere.
+    const Client = 'Client' in els ? els.Client : null
+    const dismiss =
+      Svg && Client ? (
+        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} borderStyle="round" borderColor="#80808066" paddingX={1} hover={{ backgroundColor: '#8080802e', borderColor: '#808080b3' }}>
+          <Svg key="band-hide-eye" source={eyeSvg(true)} alt="hide this bar from the chat" width={16} height={16} />
+          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+            <Client key="band-hide" module="./hit.tsx" props={{ id: 'band-hide' }} width="100%" height="100%" />
+          </Box>
+        </Box>
+      ) : (
+        <Button key="band-hide" label="◉" plain dimColor onPress={() => undefined} />
+      )
     if (!Svg) terminalBand = true
     const tick = Svg ? 0 : (await $.state.get(SHIM)).value ?? 0
     const { row, w, line } = barRow({ Box, Text, Svg }, p, cols, tick, dismiss, 0, 'band')

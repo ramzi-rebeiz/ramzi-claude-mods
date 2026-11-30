@@ -9,9 +9,9 @@ each mod from it, so a machine with those settings installs all of them.
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.15.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.12.0) |
-| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.0) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.0) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.13.0) |
+| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.1) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.1) |
 
 ## Renamed ids
 
@@ -68,6 +68,9 @@ machine that installed the old ids must uninstall them and install the new ones.
     Claude spend tokens (Tasks and Agents, its tools and step calls; File Tree, its selection
     note), a cog for one that is 100% deterministic (Context Inventory; Mods itself), with what
     it costs on hover. None calls a model itself; the figures are from an audit of the hooks.
+    0.6.1: the tip opens as a line under the name (a hover group ties it to the mark), so the
+    row's eye and switch never cover it; it says when and how often the tokens go; the
+    deterministic mark is an abacus, since a cog reads as a settings button.
   - `mods` 0.5.10 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
@@ -92,6 +95,7 @@ machine that installed the old ids must uninstall them and install the new ones.
   - `context-inventory` 0.5.0 (Ben AI's `chat-inventory`, command `/context-inventory`, his
     `/inventory`) is shown as Context Inventory, its tab Context, and has no To-do section: the
     task list lives in tasks-and-agents' pane.
+    0.6.1: switched off, its pane closes at once, as Tasks and Agents' does.
   - `tasks-and-agents` 0.8.0 (Ben AI's `helper-desk`, command `/tasks-agents`, his `/helpers`)
     is shown as Tasks and Agents, its tab Tasks. It follows the Claude
     desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by
@@ -132,6 +136,15 @@ machine that installed the old ids must uninstall them and install the new ones.
     (`hooks/usage.ts`) and its time; the sparkle bar filled to n/n, which lists the subagent's
     steps on hover. Group headings are quiet text, the Subagent tokens tile says how many were
     Fable's, and the bar above the chat is shown or hidden from an eye beside the word "chat".
+    0.13.0: a card is three lines and a blank one (what it does and its mark; model, effort,
+    tokens, ≈cost and time on one line; the bar the width of the column with n/n beside it, a
+    finished one's full); no ctx %, no hover list on the bar; the expanded list says tool calls,
+    since n/n counts the subagent's own plan steps, not its calls. Switched off, it moves its two
+    tools behind ToolSearch, so only their names stay in what Claude reads; in the desktop app its
+    plan tool stays there even when on, since the app keeps its own task list. The eye-and-chat
+    button has a border and lights under the pointer. The bar above the chat has an eye in place
+    of its ✕, which hides it from the chat as that button does, and its sparkles twinkle and its
+    step under way fades in and out again, as a card bar's do.
 
 ## Install
 

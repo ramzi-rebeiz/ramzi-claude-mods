@@ -393,6 +393,9 @@ async function readSwitch($: EngineInterface) {
       off = next
       await update($, offAtom, () => next)
       $.ui.invalidate('ui.render')
+      // Ramzi's patch: switched off, its pane closes at once, as Tasks and Agents' does; it reopens
+      // from the switchboard's eye or /context-inventory once it is on again.
+      if (next) await closePane($)
     }
     // Ramzi's patch: the switchboard's eye asks to open or close the pane in this chat; an open
     // request is used up, and opens nothing, while the mod is off.
