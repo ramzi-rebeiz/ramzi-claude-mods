@@ -107,7 +107,7 @@ const AI: Record<string, { uses: boolean; tip: string }> = {
   },
   'file-tree': {
     uses: true,
-    tip: 'Uses AI tokens. While a file or folder is selected, each message you send carries a ~40-100-token note naming it; once sent, it stays in the chat and is re-read (cached) on later requests. Off: none of this.',
+    tip: 'Uses AI tokens. While a file or folder is selected, each message you send carries a ~20-40-token note naming it; once sent, it stays in the chat and is re-read (cached) on later requests. Off: none of this.',
   },
   'context-inventory': { uses: false, tip: '100% deterministic: it calls no model and adds nothing to what Claude reads.' },
 }

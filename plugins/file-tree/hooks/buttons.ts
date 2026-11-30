@@ -63,7 +63,7 @@ export const BUTTONS: Record<ButtonName, Button> = {
   },
   column: {
     values: ['date', 'age', 'size', 'loc', 'files'],
-    fallback: 'date',
+    fallback: 'age',
     read: t => (t.column === 'date' ? (settings.showAge ? 'age' : 'date') : t.column),
     write: v => {
       settings.showAge = v === 'age'

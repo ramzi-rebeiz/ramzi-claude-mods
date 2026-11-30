@@ -7,11 +7,12 @@ import { DESK, lighten, rowSvg, STEP_PX, GAP_PX, ROW_PX, lineSvg } from './svg'
 import type { ButtonProps } from './button'
 import { scopeSearch, search } from './search'
 import { sortBy } from './order'
-import { settings, zjump } from './state'
+import { settings, zjump, strip } from './state'
+import { setStripHidden } from './referenced'
 import type { Seg } from './rows'
 
 export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
-  const { e, t, Box, Text, Button, Client, Svg, desk, theme, accentInk, accentText, mutedInk, tint, glow, tip, now, widths } = c
+  const { e, t, Box, Text, Button, Client, Svg, desk, unicode, theme, accentInk, accentText, mutedInk, tint, glow, tip, now, widths } = c
   const scopeName = t.searchScope ? `${relative(t.root, t.searchScope)}/` : ''
   const scopeChip = () => !scopeName ? null : desk ? (
     <Box key="scope-chip" position="relative" flexShrink={0} flexDirection="row" alignItems="center" marginLeft={1} paddingX={1} backgroundColor={DESK.toolOn}>
@@ -55,9 +56,33 @@ export function columnsOf($: EngineInterface, c: Look & Layout & Grid) {
   const gitLabel = e.props.bodyColumns - Math.max(metricSpan, 11) - 20 >= 12 ? 'Git (LOC)' : 'Git'
   const metricLabel = zjump.on ? 'Last accessed' : t.column === 'size' ? 'Size' : t.column === 'loc' ? 'LOC' : t.column === 'files' ? '# Files' : 'Modified'
   const headCell = (col: 'name' | 'git' | 'metric', label: string) => (!zjump.on ? sortCell(col, label) : desk ? <Text key={`head-${col}`} color={mutedInk}>{label}</Text> : <Text key={`head-${col}`} dimColor>{label}</Text>)
+  // Ramzi's patch: the eye left of Name shows or hides the selection strip above the prompt
+  // (referenced.tsx), in the icon column the rows' icons sit in: open while the strip shows.
+  const stripShown = !strip.hidden
+  const stripHint = stripShown ? 'hide the selection strip above the prompt' : 'show the selection strip above the prompt'
+  const stripEye = () => desk && Svg ? (
+    <Box key="strip-eye-cell" position="relative" flexShrink={0} flexDirection="row" alignItems="center">
+      <Svg key={`strip-eye-${stripShown ? 'on' : 'off'}`} source={rowSvg(0, null, stripShown ? 'eye' : 'eye-off', mutedInk)} alt={`${stripShown ? 'hide' : 'show'} the strip above the prompt`} width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
+      <Box position="absolute" top={0} left={0} display="none" hover={{ display: 'flex' }}>
+        <Svg key={`strip-eye-lit-${stripShown ? 'on' : 'off'}`} source={rowSvg(0, null, stripShown ? 'eye' : 'eye-off', lighten(mutedInk))} alt="" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} />
+      </Box>
+      <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+        <Client key="strip-eye" module="./button.tsx" props={{ id: 'strip-eye', label: '', dim: false } satisfies ButtonProps} width="100%" height="100%" />
+      </Box>
+      {tip('strip-eye', stripHint, { side: 'left' })}
+    </Box>
+  ) : (
+    <>
+      <Text> </Text>
+      <Button key="strip-eye" plain label={unicode ? (stripShown ? '⊙' : '○') : stripShown ? '\u{ea70}' : '\u{eae7}'} onPress={() => void setStripHidden($, stripShown)}>
+        <Text dimColor>{unicode ? (stripShown ? '⊙' : '○') : stripShown ? '\u{ea70}' : '\u{eae7}'}</Text>
+      </Button>
+      <Text>{'  '}</Text>
+    </>
+  )
   const headerRow = () => (
     <Box key="sort-header" flexDirection="row" alignItems="center" {...(desk ? {} : { width: e.props.bodyColumns, height: 1 })}>
-      {desk && Svg ? <Svg key="sort-indent" source={rowSvg(0, null, null, mutedInk)} alt="column headers" width={STEP_PX * 2 + GAP_PX} height={ROW_PX} /> : <Text>{'    '}</Text>}
+      {stripEye()}
       {headCell('name', 'Name')}
       <Box flexGrow={1} />
       {gitSpan ? <Box key="sort-git-cell" width={Math.max(gitSpan, gitLabel.length + 3)} flexShrink={0} flexDirection="row" justifyContent="flex-end">{headCell('git', gitLabel)}</Box> : null}

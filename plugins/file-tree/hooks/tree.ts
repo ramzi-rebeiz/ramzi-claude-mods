@@ -30,8 +30,9 @@ export function emptyTree(root: string): FileTree {
     searchRegex: false,
     searchContent: false,
     searchScope: '',
-    sortCol: '',
-    sortDir: 'desc',
+    // Ramzi's patch: sorted A-Z by name from the start (folders stay first under every sort).
+    sortCol: 'name',
+    sortDir: 'asc',
     showHidden: true,
     column: 'date',
     dirSizes: {},

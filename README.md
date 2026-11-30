@@ -12,10 +12,10 @@ checks before each push; `CLAUDE.md` also holds Ramzi's standing style preferenc
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
-| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.17.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.1) |
+| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.18.0) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.2) |
 | `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.2) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.3) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.4) |
 
 ## Renamed ids
 
@@ -63,9 +63,15 @@ machine that installed the old ids must uninstall them and install the new ones.
     open it; on brings the hooks back with the pane closed until its eye or `/filetree` opens it.
     The sticky search bar carries the column headings and paints over its strip (0.16.0).
   - A strip above the prompt lists what the next message will reference: the marked rows, else
-    the one selected (never the root alone), as chips with "Will be referenced:", from the same
-    `hooks/referenced.tsx` the prompt's note uses, so the two always agree. The stuck search bar
-    is an absolute box laid over its strip, so the field and its icon draw too (0.17.0).
+    the one selected (never the root alone), as chips, from the same `hooks/referenced.tsx` the
+    prompt's note uses, so the two always agree. The stuck search bar is an absolute box laid
+    over its strip, so the field and its icon draw too (0.17.0).
+    0.18.0 (2026-11-29): the strip has no label; each chip is one compact row (about 2 px between
+    wrapped rows), and a click on its icon, which shows an ✕ under the pointer, unselects it; five
+    chips, then "+N more" opens a paged popup with the same unselect. An eye in the strip hides
+    it, and an eye left of "Name" shows or hides it. The prompt note is shorter and says plainly
+    that "this"/"it" means the selection. The right column shows ages, and the tree starts sorted
+    A-Z by name (folders first).
   - Its id is `file-tree` (upstream's is `filetree`), in its manifest, `$.state` keys, pane id
     and option keys; the command stays `/filetree`.
   - It runs on Windows and Linux only, as Ben AI's mods do (below): the third system's
@@ -88,6 +94,7 @@ machine that installed the old ids must uninstall them and install the new ones.
     hovering the name or mark (the keyed title box), the pattern that works in the app.
     0.6.3: the token tip shows only while the pointer is on the mark, drawn over the rows below
     and kept out of the eye and switch columns; the eyes and switches grey under the pointer.
+    0.6.4 (2026-11-29): File Tree's tip names its shorter prompt note (about 20-40 tokens).
   - `mods` 0.5.10 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
@@ -169,11 +176,12 @@ machine that installed the old ids must uninstall them and install the new ones.
     0.14.0: an expanded card lists the subagent's steps (✓ ● ○), not its tool calls: its own task
     list, else the steps its reports counted, each named by its report's note ("Step 4" before it
     is reached), at no extra token cost. The eye buttons are one row tall, a soft fill that
-    brightens under the pointer; a press redraws the bar and the pane at once, and is logged in
-    `~/.claude/mods-logs/tasks-and-agents.log`.
+    brightens under the pointer; a press redraws the bar and the pane at once.
     0.15.0: no pane-wide Expand; an arrow left of each card's bar opens that card's step list.
     0.15.1: the eye buttons are one picture each, a rounded outline with no fill that greys under
     the pointer; the step tool's definition and brief line say the same in fewer words.
+    0.15.2 (2026-11-29): the card's arrow is bold, in the card's colour; a click anywhere on the
+    bar opens and closes the step list as the arrow does, and the bar greys under the pointer.
 
 ## Install
 

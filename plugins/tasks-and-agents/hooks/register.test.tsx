@@ -611,6 +611,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await v.press({ key: 'steps-agent-a1' })
     expect((await v.find({ key: 'steps-agent-a1' }))?.text ?? '', 'closed again').toContain('▸')
     expect(await has('agent-a1'), 'pressing again hides them').toBe(false)
+
+    // Ramzi's patch: on the desktop a click anywhere on the bar does what the arrow does.
+    if (surface === 'desktop') {
+      expect(await v.find({ key: 'bar-steps-agent-a2' }), 'the bar has a click layer').toBeDefined()
+      expect(await v.find({ key: 'bar-steps-agent-a3' }), 'a card with no steps has none').toBeUndefined()
+      await v.post({ press: true }, { in: 'bar-steps-agent-a2' })
+      expect(await has('agent-a2'), 'a click on the bar opens its steps').toBe(true)
+      await v.post({ press: true }, { in: 'bar-steps-agent-a2' })
+      expect(await has('agent-a2'), 'and another closes them').toBe(false)
+    }
   })
 
   test(`nothing opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

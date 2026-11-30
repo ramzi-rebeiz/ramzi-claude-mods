@@ -85,6 +85,8 @@ declare module 'claude-code' {
       theme: Theme
       activity: Activity[]
       visits: Record<string, { n: number; at: number }>
+      // Ramzi's patch: whether the person hid the strip above the prompt, for the rest of the chat.
+      strip: { hidden: boolean }
     }
   }
 }

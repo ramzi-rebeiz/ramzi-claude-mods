@@ -9,7 +9,7 @@ import { fileRefs, refHref, refsIn, openRef } from './refs'
 import { allGuards, GUARD_TOOLS, guardIn, loadGuards, noteOutside, guardFor } from './guard'
 import { emptyTree, inside, posix, relative, useDrives } from './tree'
 import { scrollShortcuts } from './keys'
-import { settings, machine, tree, vcs, ui, previewing, pics, working, guarding, grep, zjump } from './state'
+import { settings, machine, tree, vcs, ui, previewing, pics, working, guarding, grep, zjump, strip } from './state'
 import { exists, shortPath, cwdOf, has, strings, openPane } from './util'
 import { get, patch, setActivities, activities } from './store'
 import { readConfig, isButtonKey, syncAgeTick } from './buttons'
@@ -17,7 +17,7 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
-import { referenced, referencedBand } from './referenced'
+import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
 import { grepOn } from './grep'
 import { scrollSplit, scrollPreview } from './preview'
 import { canClearPane, CLEAR_PANE_VERSION, clearPane, readOptions } from './options'
@@ -399,10 +399,9 @@ export const register: Register = (on, options) => {
     if (!(await followCwd($))) void sync($)
     const t = await get($)
     const context = [...(e.context ?? [])]
-    const picked = await referenced($, t)
-    if (picked.marked && picked.ids.length) context.push(`The user has marked these entries in the file tree; "these" or "them" in the prompt likely refers to them:\n${picked.ids.join('\n')}`)
-    // Ramzi's patch: the root alone is the tree itself, not a reference; the strip above the prompt skips it too.
-    else if (!picked.marked && picked.ids[0] && picked.ids[0] !== t.root) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${picked.ids[0]}`)
+    // Ramzi's patch: the note names what the strip above the prompt shows, hidden or not (referenced.tsx).
+    const note = noteOf((await referenced($, t)).ids, t.root)
+    if (note) context.push(note)
     const mentions = [...e.text.matchAll(/@([^\s"'`]+)/g)]
       .map(m => (m[1] ?? '').replace(/[.,;:!?)]+$/, ''))
       .filter(Boolean)
@@ -461,6 +460,18 @@ export const register: Register = (on, options) => {
         {row}
       </Box>
     )
+  })
+
+  // The strip's desktop click layers (a chip's ✕, +N more, the popup's controls, its eye) and the eye
+  // left of Name in the pane's column header. Registered after onMessage, which passes every message
+  // but the pane's rows, hits and header buttons on to here.
+  on('ui.message', { element: /^(ref-|strip-eye$)/ }, async ($, e, next) => {
+    if (power.off) return next(e)
+    if (e.element === 'strip-eye') {
+      if (has(e.data, 'press') && e.data.press === true) await setStripHidden($, !strip.hidden)
+      return {}
+    }
+    return (await bandMessage($, e.element, e.data)) ? {} : next(e)
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {

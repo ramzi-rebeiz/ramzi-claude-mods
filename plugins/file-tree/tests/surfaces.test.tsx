@@ -1558,12 +1558,12 @@ test('switched off in switches.json, the tree closes within the poll, stops its 
   await ui.post({ press: `${root}/a.txt` }, { in: `hit:${root}/a.txt` })
   await clock.settle()
   const sent = async () => JSON.stringify(await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } }))
-  expect(await sent(), 'on, a prompt carries the selection').toContain('selected in the file tree')
+  expect(await sent(), 'on, a prompt carries the selection').toContain(NOTE_ONE)
 
   w.files = { ...w.files, [switches]: '{"file-tree": false}' }
   await clock.advance(3_100)
   expect(shown(), 'off closes the tree within the poll').toBe(false)
-  expect(await sent(), 'off, a prompt goes out untouched').not.toContain('selected in the file tree')
+  expect(await sent(), 'off, a prompt goes out untouched').not.toContain(NOTE_ONE)
   const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
   expect(JSON.stringify(await $.command.run(bare)), '/filetree says it is off').toContain('File Tree is off. Turn it on with /mods.')
   expect(shown(), 'and opens nothing').toBe(false)
@@ -1580,7 +1580,7 @@ test('switched off in switches.json, the tree closes within the poll, stops its 
   await clock.settle()
   await ui.post({ press: `${root}/b.txt` }, { in: `hit:${root}/b.txt` })
   await clock.settle()
-  expect(await sent(), 'on, a prompt carries the selection again').toMatch(new RegExp(`selected in the file tree;.*: ${root}/b\\.txt`))
+  expect(await sent(), 'on, a prompt carries the selection again').toContain(`${NOTE_ONE} ${root}/b.txt`)
   await ui.unmount()
 })
 
@@ -3529,7 +3529,7 @@ for (const [name, options, font, labels, lens, dirGlyph, fileGlyph] of GLYPH_SET
   })
 }
 
-test('terminal: i scopes search to the folder under the cursor, × drops it, and n cycles the Name header desc, asc, off with folders first', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
+test('terminal: i scopes search to the folder under the cursor, × drops it, and n cycles the Name header from A-Z to off, desc, asc with folders first', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, ICON_WORLD(root), [])
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
@@ -3537,20 +3537,22 @@ test('terminal: i scopes search to the folder under the cursor, × drops it, and
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'terminal', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
   const ids = async () => treeRows(await ui.drawn()).rows.map(r => r.id.slice(root.length + 1))
-  expect(JSON.stringify(await ui.drawn())).toContain('"label":"Name"')
-  expect(JSON.stringify(await ui.drawn())).toContain('"label":"Modified"')
+  // Ramzi's patch: the tree starts sorted A-Z by name, so n goes off, then desc, then back to A-Z.
+  expect(JSON.stringify(await ui.drawn())).toContain('"label":"Name ▴"')
   const start = await ids()
+  expect(start).toEqual(['src', '.gitignore', 'logo.png', 'README.md'])
+  await ui.post({ key: 'n' }, { in: 'rows' })
+  await clock.settle()
+  expect(JSON.stringify(await ui.drawn())).not.toContain('"label":"Name ▴"')
+  expect(JSON.stringify(await ui.drawn())).not.toContain('"label":"Name ▾"')
   await ui.post({ key: 'n' }, { in: 'rows' })
   await clock.settle()
   expect(await ids()).toEqual(['src', 'README.md', 'logo.png', '.gitignore'])
   expect(JSON.stringify(await ui.drawn())).toContain('"label":"Name ▾"')
   await ui.post({ key: 'n' }, { in: 'rows' })
   await clock.settle()
-  expect(await ids()).toEqual(['src', '.gitignore', 'logo.png', 'README.md'])
-  expect(JSON.stringify(await ui.drawn())).toContain('"label":"Name ▴"')
-  await ui.post({ key: 'n' }, { in: 'rows' })
-  await clock.settle()
   expect(await ids()).toEqual(start)
+  expect(JSON.stringify(await ui.drawn())).toContain('"label":"Name ▴"')
   await ui.post({ key: 'home' }, { in: 'rows' })
   await clock.settle()
   expect(treeRows(await ui.drawn()).active).toBe(`${root}/src`)
@@ -4539,6 +4541,9 @@ async function rangeMount($: Engine, surface: 'terminal' | 'desktop') {
   return { ui, zone, click, marked, shaded, selBg }
 }
 
+// Ramzi's patch: the prompt note's two forms, as JSON.stringify writes them.
+const NOTE_ONE = `file tree selection (what \\"this\\"/\\"it\\" means):`
+const NOTE_MANY = `file tree selection (what \\"these\\"/\\"them\\" means):`
 const sentTo = async ($: Engine) => JSON.stringify(await $.prompt.submit({ text: 'look at these', wait: false, origin: { kind: 'composer' } }))
 
 // Ramzi's patch: the strip above the prompt lists what the prompt note will name (hooks/referenced.tsx).
@@ -4549,9 +4554,9 @@ const noteIds = async ($: Engine): Promise<string[]> => {
   const found: string[] = []
   const walk = (v: unknown): void => (typeof v === 'string' ? void found.push(v) : v && typeof v === 'object' ? Object.values(v).forEach(walk) : undefined)
   walk(await $.prompt.submit({ text: 'look at these', wait: false, origin: { kind: 'composer' } }))
-  const note = found.find(x => x.startsWith('The user has')) ?? ''
-  if (note.startsWith('The user has marked')) return note.split('\n').slice(1)
-  const one = /refers to it: (.*)$/.exec(note)?.[1]
+  const note = found.find(x => x.startsWith("The user's file tree selection")) ?? ''
+  if (note.includes('"these"')) return note.split('\n').slice(1)
+  const one = /means\): (.*)$/.exec(note)?.[1]
   return one ? [one] : []
 }
 
@@ -4565,14 +4570,14 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const band = await $.ui.mount({ plugin: 'file-tree', surface, component: 'AbovePrompt', props: BAND() })
     await clock.settle()
     expect(await bandChips(band), 'nothing selected, no chip').toEqual([])
-    expect(await bandText(band)).not.toContain('Will be referenced:')
+    expect(await bandText(band)).not.toContain('file-tree-referenced')
     expect(await noteIds($)).toEqual([])
 
     await click(`${root}/a.txt`)
     await clock.settle()
     expect(await bandChips(band), 'one selected file, one chip').toEqual([`${root}/a.txt`])
     const one = await bandText(band)
-    expect(one).toContain('Will be referenced:')
+    expect(one).toContain('file-tree-referenced')
     expect(one).toContain('a.txt')
     expect(await noteIds($), 'the note names the same file').toEqual(await bandChips(band))
 
@@ -4587,7 +4592,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const alts = svgs(await band.drawn()).map(x => x.alt)
       for (const id of three) expect(alts, 'each chip carries its full path').toContain(`file ${id}`)
     } else {
-      await band.redraw(BAND(40))
+      await band.redraw(BAND(30))
       const cut = await bandChips(band)
       expect(cut.length, 'a narrow band shows what fits').toBeLessThan(3)
       expect(await bandText(band)).toContain(`+${3 - cut.length} more`)
@@ -4619,9 +4624,199 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.advance(3_100)
     await clock.settle()
     expect(await bandChips(band), 'off, no chip').toEqual([])
-    expect(await bandText(band)).not.toContain('Will be referenced:')
+    expect(await bandText(band)).not.toContain('file-tree-referenced')
     expect(await noteIds($), 'and no note').toEqual([])
     await band.unmount()
+    await ui.unmount()
+  })
+}
+
+// Ramzi's patch: the strip's chips unselect from their icon, five show before "+N more", whose popup
+// pages the rest, an eye on each side hides and shows the strip, and the note is short.
+const MANY_WORLD = (root: string, n: number): World => ({ ...RANGE_WORLD(root), dirs: { [root]: Array.from({ length: n }, (_, i): [string, 'file'] => [`f${String(i).padStart(2, '0')}.txt`, 'file']) } })
+const fNamed = (root: string, i: number) => `${root}/f${String(i).padStart(2, '0')}.txt`
+const noteText = async ($: Engine): Promise<string> => {
+  const found: string[] = []
+  const walk = (v: unknown): void => (typeof v === 'string' ? void found.push(v) : v && typeof v === 'object' ? Object.values(v).forEach(walk) : undefined)
+  walk(await $.prompt.submit({ text: 'look at this', wait: false, origin: { kind: 'composer' } }))
+  return found.find(x => x.includes('file tree selection')) ?? ''
+}
+const bandRows = async (band: { drawn: () => Promise<unknown> }) => every(await band.drawn(), n => keyOf(n).startsWith('referenced-row:')).map(n => keyOf(n).slice('referenced-row:'.length))
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  type Band = { drawn: () => Promise<unknown>; press: (t: { key: string }) => Promise<unknown>; pointer: (e: { type: 'up'; x: number; y: number; in: string }) => Promise<unknown> }
+  // A desktop control is a click layer under its key; a terminal one a Button pressed by it.
+  const hit = (band: Band, key: string) => (surface === 'desktop' ? band.pointer({ type: 'up', x: 0, y: 0, in: key }) : band.press({ key }))
+
+  test(`a chip's icon unselects its entry, its name stays plain text, and the chip is one row tall, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const root = '/home/k/proj'
+    const clock = world(on, RANGE_WORLD(root), [])
+    await $.session.start({ cwd: root, surface, isInteractive: true })
+    await clock.settle()
+    const { click, marked, ui } = await rangeMount($, surface)
+    const band = (await $.ui.mount({ plugin: 'file-tree', surface, component: 'AbovePrompt', props: BAND() })) as unknown as Band & { unmount: () => Promise<void> }
+    await clock.settle()
+    await click(`${root}/a.txt`)
+    await clock.advance(1000)
+    await click(`${root}/c.txt`, { shift: true })
+    await clock.settle()
+    expect(await bandChips(band)).toEqual([`${root}/a.txt`, `${root}/b.txt`, `${root}/c.txt`])
+    const tree = await band.drawn()
+    const chip = search(tree, n => isKeyed(n, 'Box', `referenced:${root}/b.txt`))
+    if (surface === 'desktop') {
+      const props = propsOf(chip) as Record<string, unknown>
+      expect(props.borderStyle, 'no border, which takes a row above and below').toBeUndefined()
+      expect(props.paddingY ?? props.padding, 'no vertical padding').toBeUndefined()
+      expect(svgs(chip).every(s => !s.source.includes('height="') || s.source.includes('height="18"')), 'every picture of the chip is one text row, 18 px, tall').toBe(true)
+      const icon = search(chip, n => isKeyed(n, 'Box', `referenced-icon:${root}/b.txt`))
+      expect(icon, 'the icon sits in a keyed Box of its own').toBeDefined()
+      const reveal = search(icon, n => has(n, 'type') && n.type === 'Box' && (propsOf(n) as { display?: string }).display === 'none')
+      expect(has(reveal, 'hover') ? reveal.hover : undefined, 'an ✕ revealed while the pointer is on the icon').toEqual({ display: 'flex' })
+      expect(keyOf(reveal), 'the hidden Box is never keyed').toBe('')
+      expect(svgs(reveal).map(s => s.alt)).toEqual([`unselect ${root}/b.txt`])
+      const moved = search(icon, n => has(n, 'type') && n.type === 'Box' && has(n, 'hover') && has(n.hover, 'top'))
+      expect(svgs(moved).map(s => s.alt), 'the icon moves out of sight under the pointer').toEqual([`file ${root}/b.txt`])
+      expect(search(icon, n => isKeyed(n, 'Client', `ref-drop:${root}/b.txt`)), 'with a click layer over it').toBeDefined()
+      expect(JSON.stringify(icon)).not.toContain('"b.txt"')
+      const name = search(chip, n => has(n, 'type') && n.type === 'Text' && kids(n).includes('b.txt'))
+      expect(name, 'the name is plain text beside it, to select and copy').toBeDefined()
+      expect(search(icon, n => n === name), 'outside the icon and its click layer').toBeUndefined()
+    } else {
+      expect(JSON.stringify(search(tree, n => has(n, 'type') && n.type === 'Box' && keyOf(n) === 'file-tree-referenced'))).toContain('"height":1')
+      expect((await (band as unknown as { find: (q: { key: string }) => Promise<{ props: Record<string, unknown> } | undefined> }).find({ key: `ref-drop:${root}/b.txt` }))?.props.label, 'a × before each name').toBe('×')
+    }
+    await hit(band, `ref-drop:${root}/b.txt`)
+    await clock.settle()
+    expect(await bandChips(band), 'b.txt dropped').toEqual([`${root}/a.txt`, `${root}/c.txt`])
+    expect(await marked(), 'and its mark with it').toEqual(['a.txt', 'c.txt'])
+    expect(await noteIds($)).toEqual([`${root}/a.txt`, `${root}/c.txt`])
+    await hit(band, `ref-drop:${root}/c.txt`)
+    await hit(band, `ref-drop:${root}/a.txt`)
+    await clock.settle()
+    expect(await bandChips(band), 'the last mark dropped, nothing falls back in').toEqual([])
+    expect(await noteIds($)).toEqual([])
+
+    await clock.advance(1000)
+    await click(`${root}/d.txt`)
+    await clock.settle()
+    expect(await bandChips(band), 'one selected row').toEqual([`${root}/d.txt`])
+    await hit(band, `ref-drop:${root}/d.txt`)
+    await clock.settle()
+    expect(await bandChips(band), 'unselected').toEqual([])
+    expect(await noteIds($)).toEqual([])
+    await band.unmount()
+    await ui.unmount()
+  })
+
+  test(`the strip shows five chips and "+N more", whose popup pages the rest with ▲ ▼, unselects from it, and closes by its button or when emptied, on the ${surface}`, { timeoutMs: 30_000 }, async ($, on) => {
+    const root = '/home/k/proj'
+    const clock = world(on, MANY_WORLD(root, 14), [])
+    await $.session.start({ cwd: root, surface, isInteractive: true })
+    await clock.settle()
+    const { click, ui } = await rangeMount($, surface)
+    const band = (await $.ui.mount({ plugin: 'file-tree', surface, component: 'AbovePrompt', props: BAND(120) })) as unknown as Band & { unmount: () => Promise<void> }
+    await clock.settle()
+    await click(fNamed(root, 0))
+    await clock.advance(1000)
+    await click(fNamed(root, 13), { shift: true })
+    await clock.settle()
+    const all = Array.from({ length: 14 }, (_, i) => fNamed(root, i))
+    expect(await bandChips(band), 'five chips').toEqual(all.slice(0, 5))
+    expect(await bandText(band)).toContain('+9 more')
+    expect(await bandRows(band), 'the popup is closed').toEqual([])
+    expect(await noteIds($), 'the note still names all fourteen').toEqual(all)
+
+    await hit(band, 'ref-more')
+    await clock.settle()
+    expect(await bandRows(band), 'the first page of the rest').toEqual(all.slice(5, 11))
+    await hit(band, 'ref-down')
+    await clock.settle()
+    expect(await bandRows(band), 'the next page ends at the last entry, keeping the list six tall').toEqual(all.slice(8, 14))
+    await hit(band, 'ref-down')
+    await clock.settle()
+    expect(await bandRows(band), 'past the end, it stays').toEqual(all.slice(8, 14))
+    await hit(band, 'ref-up')
+    await clock.settle()
+    expect(await bandRows(band), 'back').toEqual(all.slice(5, 11))
+
+    await hit(band, `ref-drop:${all[6]}`)
+    await clock.settle()
+    const left = all.filter(id => id !== all[6])
+    expect(await bandRows(band), 'unselected from the popup').toEqual(left.slice(5, 11))
+    expect(await bandText(band)).toContain('+8 more')
+    expect(await noteIds($)).toEqual(left)
+
+    await hit(band, 'ref-close')
+    await clock.settle()
+    expect(await bandRows(band), 'the close button closes it').toEqual([])
+    await hit(band, 'ref-more')
+    await clock.settle()
+    expect((await bandRows(band)).length, 'open again').toBe(6)
+    for (const id of left.slice(5)) await hit(band, `ref-drop:${id}`)
+    await clock.settle()
+    expect(await bandChips(band), 'five left, all chips').toEqual(left.slice(0, 5))
+    expect(await bandRows(band), 'emptied, the popup closed').toEqual([])
+    expect(await bandText(band)).not.toContain(' more')
+    await click(fNamed(root, 13), { ctrl: true })
+    await clock.settle()
+    expect(await bandText(band)).toContain('+1 more')
+    expect(await bandRows(band), 'and stays closed when the rest grows again').toEqual([])
+    await band.unmount()
+    await ui.unmount()
+  })
+
+  test(`the strip's eye hides it for the chat, the note still goes, and the eye left of Name shows it again, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const root = '/home/k/proj'
+    const clock = world(on, RANGE_WORLD(root), [])
+    await $.session.start({ cwd: root, surface, isInteractive: true })
+    await clock.settle()
+    const { click, ui } = await rangeMount($, surface)
+    let band = (await $.ui.mount({ plugin: 'file-tree', surface, component: 'AbovePrompt', props: BAND() })) as unknown as Band & { unmount: () => Promise<void> }
+    await clock.settle()
+    await click(`${root}/a.txt`)
+    await clock.settle()
+    const eye = async () => (surface === 'desktop' ? svgs(await ui.drawn()).map(s => s.alt).find(a => / the strip above the prompt$/.test(a)) : String(((await ui.find({ key: 'strip-eye' })) as { props: { label?: unknown } } | undefined)?.props.label))
+    const open = await eye()
+    expect(await bandChips(band)).toEqual([`${root}/a.txt`])
+    if (surface === 'desktop') expect(open, 'the header eye is open while the strip shows').toBe('hide the strip above the prompt')
+    else expect(['⊙', '\u{ea70}']).toContain(open)
+
+    await hit(band, 'ref-hide')
+    await clock.settle()
+    expect(await bandText(band), 'hidden').not.toContain('file-tree-referenced')
+    expect(await noteIds($), 'the note still goes').toEqual([`${root}/a.txt`])
+    expect(await eye(), 'the header eye is crossed out').not.toBe(open)
+    if (surface === 'terminal') expect(['○', '\u{eae7}']).toContain(await eye())
+    else expect(await eye()).toBe('show the strip above the prompt')
+    await band.unmount()
+    band = (await $.ui.mount({ plugin: 'file-tree', surface, component: 'AbovePrompt', props: BAND() })) as unknown as Band & { unmount: () => Promise<void> }
+    await clock.settle()
+    expect(await bandText(band), 'drawn again, it stays hidden for the chat').not.toContain('file-tree-referenced')
+
+    await (surface === 'desktop' ? ui.pointer({ type: 'up', x: 0, y: 0, in: 'strip-eye' }) : ui.press({ key: 'strip-eye' }))
+    await clock.settle()
+    expect(await bandChips(band), 'the header eye shows it again').toEqual([`${root}/a.txt`])
+    expect(await eye()).toBe(open)
+    await (surface === 'desktop' ? ui.pointer({ type: 'up', x: 0, y: 0, in: 'strip-eye' }) : ui.press({ key: 'strip-eye' }))
+    await clock.settle()
+    expect(await bandChips(band), 'and hides it').toEqual([])
+    await band.unmount()
+    await ui.unmount()
+  })
+
+  test(`the prompt note is short: one entry as "this"/"it", several one per line as "these"/"them", on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const root = '/home/k/proj'
+    const clock = world(on, RANGE_WORLD(root), [])
+    await $.session.start({ cwd: root, surface, isInteractive: true })
+    await clock.settle()
+    const { click, ui } = await rangeMount($, surface)
+    await click(`${root}/b.txt`)
+    await clock.settle()
+    expect(await noteText($)).toBe(`The user's file tree selection (what "this"/"it" means): ${root}/b.txt`)
+    await clock.advance(1000)
+    await click(`${root}/d.txt`, { ctrl: true })
+    await clock.settle()
+    expect(await noteText($)).toBe(`The user's file tree selection (what "these"/"them" means):\n${root}/b.txt\n${root}/d.txt`)
     await ui.unmount()
   })
 }
@@ -4654,13 +4849,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     expect(await marked()).toEqual(['c.txt', 'd.txt'])
     const sent = await sentTo($)
-    expect(sent).toContain(`marked these entries in the file tree; \\"these\\" or \\"them\\" in the prompt likely refers to them:\\n${root}/c.txt\\n${root}/d.txt`)
-    expect(sent).not.toContain('selected in the file tree')
+    expect(sent).toContain(`${NOTE_MANY}\\n${root}/c.txt\\n${root}/d.txt`)
+    expect(sent).not.toContain(NOTE_ONE)
     await clock.advance(1000)
     await click(`${root}/b.txt`)
     await clock.settle()
     expect(await marked()).toEqual(['b.txt'])
-    expect(await sentTo($)).not.toContain('marked these entries')
+    expect(await sentTo($)).not.toContain(NOTE_MANY)
     expect(ran.some(opensDefault)).toBe(false)
     await ui.unmount()
   })
@@ -4678,7 +4873,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await click(`${root}/c.txt`, { ctrl: true })
     await clock.settle()
     expect(await marked()).toEqual(['a.txt', 'c.txt'])
-    expect(await sentTo($)).toContain(`refers to them:\\n${root}/a.txt\\n${root}/c.txt`)
+    expect(await sentTo($)).toContain(`${NOTE_MANY}\\n${root}/a.txt\\n${root}/c.txt`)
     await click(`${root}/b.txt`, { ctrl: true })
     await clock.settle()
     expect(await marked()).toEqual(['a.txt', 'b.txt', 'c.txt'])
@@ -4692,8 +4887,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     expect(await marked()).toEqual([])
     const sent = await sentTo($)
-    expect(sent).not.toContain('marked these entries')
-    expect(sent).not.toContain('selected in the file tree')
+    expect(sent).not.toContain(NOTE_MANY)
+    expect(sent).not.toContain(NOTE_ONE)
     expect(ran.some(opensDefault)).toBe(false)
     await ui.unmount()
   })
@@ -4713,8 +4908,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     expect(await marked()).toEqual([])
     const sent = await sentTo($)
-    expect(sent).not.toContain('marked these entries')
-    expect(sent).not.toContain('selected in the file tree')
+    expect(sent).not.toContain(NOTE_MANY)
+    expect(sent).not.toContain(NOTE_ONE)
     if (surface === 'terminal') {
       await click(`${root}/b.txt`)
       await clock.advance(1000)
@@ -4792,7 +4987,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     expect(copied).toEqual(['a.txt\nb.txt', `${root}/a.txt\n${root}/b.txt`])
     const sent = await sentTo($)
-    expect(sent).toContain(`refers to them:\\n${root}/a.txt\\n${root}/b.txt`)
+    expect(sent).toContain(`${NOTE_MANY}\\n${root}/a.txt\\n${root}/b.txt`)
     expect(sent).not.toContain(`${root}/c.txt`)
     await ui.unmount()
   })
@@ -4824,8 +5019,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await marked()).toEqual([])
     expect(JSON.stringify(await ui.drawn())).not.toContain(' marked')
     const sent = await sentTo($)
-    expect(sent).not.toContain('marked these entries')
-    expect(sent).not.toContain('selected in the file tree')
+    expect(sent).not.toContain(NOTE_MANY)
+    expect(sent).not.toContain(NOTE_ONE)
     await ui.post({ key: 'v' }, zone(`${root}/a.txt`))
     await clock.settle()
     expect(JSON.stringify(await ui.drawn())).toContain('1 marked')
@@ -4847,14 +5042,14 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.prompt.submit({ text: 'look at @c.txt', wait: false, origin: { kind: 'composer' } })
     await clock.settle()
     expect(await marked()).toEqual(['c.txt'])
-    expect(await sentTo($)).toContain(`refers to it: ${root}/c.txt`)
+    expect(await sentTo($)).toContain(`${NOTE_ONE} ${root}/c.txt`)
     await click(`${root}/a.txt`, { ctrl: true })
     await clock.settle()
     await $.prompt.submit({ text: 'look at @d.txt', wait: false, origin: { kind: 'composer' } })
     await clock.settle()
     expect(await marked()).toEqual(['a.txt', 'c.txt'])
     const sent = await sentTo($)
-    expect(sent).toContain(`refers to them:\\n${root}/c.txt\\n${root}/a.txt`)
+    expect(sent).toContain(`${NOTE_MANY}\\n${root}/c.txt\\n${root}/a.txt`)
     expect(sent).not.toContain(`${root}/d.txt`)
     await ui.unmount()
   })
@@ -5629,7 +5824,7 @@ test('content search results tell Claude about the highlighted hit: the first as
   await clock.settle()
   const ui = await contentSearch($, clock, 'needle')
   const told = async () => JSON.stringify(await $.prompt.submit({ text: 'edit this', wait: false, origin: { kind: 'composer' } }))
-  const about = (file: string) => `selected in the file tree; \\"this\\" or \\"it\\" in the prompt likely refers to it: ${root}/${file}`
+  const about = (file: string) => `${NOTE_ONE} ${root}/${file}`
   expect(await told()).toContain(about('a.ts'))
   for (let i = 0; i < 3; i++) await ui.post({ key: 'j' }, { in: 'rows' })
   await clock.settle()

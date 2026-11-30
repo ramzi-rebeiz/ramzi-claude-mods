@@ -79,3 +79,14 @@ export function clearMarks($: EngineInterface): void {
   marking.markBase = []
   void patch($, cur => ({ selected: cur.cursor }))
 }
+
+// Ramzi's patch: the ✕ on a chip of the strip above the prompt (referenced.tsx). A marked entry loses
+// its mark, and with the last mark gone the selection clears too, or the strip would fall back to it;
+// the one selected row, unmarked, is unselected.
+export async function dropPick($: EngineInterface, id: string): Promise<void> {
+  if (marking.marks.includes(id)) {
+    marking.marks = marking.marks.filter(m => m !== id)
+    marking.markBase = marking.markBase.filter(m => m !== id)
+    await patch($, cur => ({ selected: marking.marks.length ? cur.selected : '' }))
+  } else if (!marking.marks.length && (await get($)).selected === id) await patch($, () => ({ selected: '' }))
+}

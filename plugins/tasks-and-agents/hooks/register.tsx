@@ -1602,8 +1602,8 @@ export const register: Register = on => {
   on('ui.message', async ($, e, next) => {
     const data = e.data as { press?: unknown } | null
     if (!data || typeof data !== 'object' || data.press !== true) return next(e)
-    await log($, `press ${e.element} in ${e.component} ${e.requestId}`)
-    if (e.element === 'band-hide') await setBand($, false)
+    if (e.element.startsWith('bar-steps-')) await toggleIn($, 'open', e.element.slice('bar-steps-'.length))
+    else if (e.element === 'band-hide') await setBand($, false)
     else if (e.element === 'band-toggle') await setBand($, !bandOn)
     else return next(e)
     return {}
@@ -1718,7 +1718,7 @@ export const register: Register = on => {
   })
 
   // A new prompt is a new task: the plan nudge counts from zero.
-  on('prompt.submit', async ($, e, next) => {
+  on('prompt.submit', async (_$, e, next) => {
     turnCalls = 0
     turnPlanned = false
     nudged = false
@@ -1750,7 +1750,7 @@ export const register: Register = on => {
     return r
   })
 
-  on('prompt.compose', async ($, e, next) => {
+  on('prompt.compose', async (_$, e, next) => {
     const r = await next(e)
     if (off || appPlanSeen || e.traits.includes('teammate') || e.traits.includes('bare')) return r
     return { sections: [...r.sections, { id: 'tasks-and-agents:plan', text: PLAN_PROMPT, scope: 'session' as const }] }
@@ -1890,12 +1890,24 @@ export const register: Register = on => {
       )
       const barRowEl = (
         <Box key={`bar-${hp.id}`} flexDirection="row" alignItems="center" width={cw}>
+          {/* Ramzi's patch: the arrow in the card's colour, bold, so it reads as a control. */}
           <Box width={arrowCols} flexShrink={0}>
-            {steps.length ? <Button key={`steps-${hp.id}`} plain dimColor label={isOpen ? '▾' : '▸'} onPress={() => undefined} /> : null}
+            {steps.length ? (
+              <Button key={`steps-${hp.id}`} plain label={isOpen ? '▾' : '▸'} onPress={() => undefined}>
+                <Text bold color={hue.color}>{isOpen ? '▾' : '▸'}</Text>
+              </Button>
+            ) : null}
           </Box>
           {Svg ? (
-            <Box flexShrink={1} overflow="hidden">
+            // Ramzi's patch: the whole bar opens and closes the steps as the arrow does, and greys under
+            // the pointer; a picture takes no press, so a click layer (hit.tsx) lies over it.
+            <Box key={`bar-box-${hp.id}`} position="relative" flexShrink={1} overflow="hidden" {...(steps.length ? { hover: { backgroundColor: '#8080802e' } } : {})}>
               <Svg source={cardBarSvg(hp.phase, hue.color, barPx, hp.seat, live ? pr : null)} alt={barAlt} width={barPx} height={CARD_BAR_H} />
+              {steps.length && Client ? (
+                <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+                  <Client key={`bar-steps-${hp.id}`} module="./hit.tsx" props={{ id: `bar-steps-${hp.id}` }} width="100%" height="100%" />
+                </Box>
+              ) : null}
             </Box>
           ) : (
             <Text wrap="truncate-end">

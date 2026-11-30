@@ -75,7 +75,8 @@ export const settings: Settings = {
   shimmerOn: true,
   showHiddenDefault: true,
   columnDefault: 'date',
-  showAge: false,
+  // Ramzi's patch: the right column shows ages unless the person picks another.
+  showAge: true,
   dateSetting: 'year-month-day',
   clock: '24h',
   showHints: true,
@@ -177,6 +178,21 @@ export const marking: Marking = {
   marks: [],
   markAnchor: '',
   markBase: [],
+}
+
+// Ramzi's patch: the strip above the prompt that shows the selection. hidden mirrors the chat's state
+// (referenced.tsx) for the pane's header eye, which draws without reading it; open and top are the
+// popup listing the entries past the strip's first chips, and its page.
+type Strip = {
+  hidden: boolean
+  open: boolean
+  top: number
+}
+
+export const strip: Strip = {
+  hidden: false,
+  open: false,
+  top: 0,
 }
 
 type Ui = {
