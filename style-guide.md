@@ -105,7 +105,8 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   crab is Claude's orange, told apart by costume.
 - **Motion**: every loop ends where it starts. Keep the sparkles, the glow on the step under way and
   the sweep on progress bars.
-- **Words**: steps, not tool calls; no figure Ramzi did not ask for (no ctx %).
+- **Words**: steps, not tool calls; no figure Ramzi did not ask for. A card's numbers are ctx %,
+  tokens, ≈cost and time, in that order.
 
 ## Behaviour
 

@@ -226,7 +226,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
     expect(await v.find({ text: /^Subagent tokens$/ }), 'subagent tokens tile from usage').toBeDefined()
     expect(await v.find({ text: /34k · ≈\$[\d.]+ · \d+:\d\d/ }), 'card numbers: tokens, cost, time').toBeDefined()
-    expect(await v.find({ text: /ctx/ }), 'no context percentage').toBeUndefined()
+    expect(await v.find({ text: /ctx/ }), 'no ctx % before a request reports its context').toBeUndefined()
     expect(await v.find({ type: 'Text', text: /^✓$/ }), 'a finished card carries the ✓ mark').toBeDefined()
     expect(await v.find({ text: /Reading research\.md/ }), 'a finished card draws no tool calls').toBeUndefined()
     expect(statuses[statuses.length - 1], 'still no footer status').toBeUndefined()
@@ -435,8 +435,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     for await (const chunk of stream) void chunk
     await clock.settle()
     const nums = await v.find({ type: 'Text', text: /≈\$/ })
-    expect(nums?.text ?? '', 'model, effort, then tokens, estimated cost and time on one line').toMatch(/✦ Fable 5\.1 · high {3}70k · ≈\$\d+\.\d+ · \d+:\d\d$/)
-    expect(await v.find({ text: /ctx/ }), 'no context percentage').toBeUndefined()
+    expect(nums?.text ?? '', 'model, effort, then context, tokens, estimated cost and time on one line').toMatch(/✦ Fable 5\.1 · high {3}ctx \d+% · 70k · ≈\$\d+\.\d+ · \d+:\d\d$/)
     expect(await v.find({ type: 'Text', text: /^✦ Fable/ }), 'a Fable model is drawn with its star').toBeDefined()
   })
 

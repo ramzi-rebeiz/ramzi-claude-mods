@@ -3,7 +3,7 @@ import { BUTTON_PX, COL_PX, EYE_PX, eyeSvg, HOVER_FILL, textPx } from './drawn'
 import { appendLog, claudeDirOf, clientOf, endPane, findPaths, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
-import { type Usage, usageTotal, costOf, contextOf, isFable, fmtTokens, fmtCost } from './usage'
+import { type Usage, usageTotal, costOf, contextOf, ctxPercent, isFable, fmtTokens, fmtCost } from './usage'
 import { connectorName, splitTool } from './connectors'
 
 const NAME = 'tasks-and-agents'
@@ -1923,10 +1923,11 @@ export const register: Register = on => {
       const ticking = live && !Svg
       const spin = SPIN[clk.tick % SPIN.length]!
       const pr = hp.progress
-      // Ramzi's patch: tokens are every request's four counts summed; the cost is an estimate at list prices.
+      // Ramzi's patch: ctx is the last request's context over the model's window, shown once a request
+      // reports it; tokens are every request's four counts summed; the cost is an estimate at list prices.
       const tokens = hp.tokens + hp.turnTokens
       const usd = hp.cost + hp.turnCost
-      const stats = [hp.hasUsage ? fmtTokens(tokens) : '', hp.hasUsage ? `≈${fmtCost(usd)}` : '', time].filter(Boolean).join(' · ')
+      const stats = [hp.ctx > 0 ? `ctx ${ctxPercent(hp.ctx, hp.rawModel)}%` : '', hp.hasUsage ? fmtTokens(tokens) : '', hp.hasUsage ? `≈${fmtCost(usd)}` : '', time].filter(Boolean).join(' · ')
       // n/n counts the steps of its own plan, as it reports them. A subagent that finished often
       // skips its last reports, so a finished one reads its full count, as its full bar does.
       const nn = pr ? `${hp.phase === 'done' ? pr.total : Math.min(pr.done, pr.total)}/${pr.total}` : ''
