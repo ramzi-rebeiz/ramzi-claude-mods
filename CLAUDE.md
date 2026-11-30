@@ -2,8 +2,8 @@
 
 Ramzi's private marketplace of Claude Code mods, each copied in from its author and patched.
 `README.md` says which mods there are, where each comes from and what was patched. This file
-holds the rules every mod here keeps, and Ramzi's standing preferences for how they look and
-behave, so a change to one mod, to the Mods pane, or a new mod stays consistent with the rest.
+holds the rules every mod here keeps, so a change to one mod, to the Mods pane, or a new mod stays
+consistent with the rest; `style-guide.md` holds how they look and behave.
 
 ## The mod contract
 
@@ -44,21 +44,10 @@ machines pick a release up on their next `claude plugin update`.
 see the desktop app: render a new picture (an SVG) in headless Chrome to check it, and say in
 the report which behaviour was not checked in the app.
 
-## Ramzi's style, from his feedback
+## Look and feel
 
-- **Buttons** are a rounded outline with no fill, one row tall, that greys slightly under the
-  pointer. An icon where one is conventional (an eye for show/hide: open while shown, crossed out
-  while hidden). On the desktop a Box border takes a row above and below, so draw the outline in
-  the picture itself, as the Mods pane's eyes and the Tasks eye buttons do.
-- **Tooltips** on every button, shown only while the pointer is on the control itself, drawn over
-  everything around it, never pushing rows down and never covered by another control.
-- **Compact rows**, with breathing room from spacing, not borders or rules: chips one text row
-  tall with about 2 px between wrapped rows; cards three lines and a blank one.
-- **Quiet headings** ("Running · 1", "▾ Finished · 3"), never bright full-width bars.
-- **No redundant controls**: no Hide button in a pane (its tab's ✕ closes it), no line that
-  repeats what a list already marks, no pane-wide expand where a per-item arrow will do.
-- **Colours**: theme keys or translucent backgrounds, so a pane reads in light and dark mode;
-  a Fable model in purple (`✦ Fable`); every crab Claude's orange, told apart by costume.
-- **Motion**: every loop ends where it starts; keep the sparkles, the glow on the step under
-  way and the sweep on progress bars.
-- **Words**: steps, not tool calls; no figure he did not ask for (no ctx %).
+**Mods-7. Build every control, layout and picture as [style-guide.md](style-guide.md) says, and add
+a pattern there once Ramzi settles on it.** It holds his preferences and the patterns that meet
+them: buttons drawn as rounded outlines, hover grey inside the outline, tooltips that wrap within
+the pane, controls that fold behind ⋯ instead of vanishing, one code path per action. Read it
+before drawing anything, so a new mod looks and behaves like the others.

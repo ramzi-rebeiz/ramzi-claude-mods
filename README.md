@@ -12,8 +12,8 @@ checks before each push; `CLAUDE.md` also holds Ramzi's standing style preferenc
 
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
-| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.18.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.3) |
+| `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.19.0) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.4) |
 | `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.3) |
 | `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.5) |
 
@@ -72,6 +72,17 @@ machine that installed the old ids must uninstall them and install the new ones.
     it, and an eye left of "Name" shows or hides it. The prompt note is shorter and says plainly
     that "this"/"it" means the selection. The right column shows ages, and the tree starts sorted
     A-Z by name (folders first).
+    0.19.0 (2026-11-29): on the desktop the tree draws its own window of rows under a search bar and
+    column headings that stay put; a Client (`hooks/fit.tsx`) measures the room, and the wheel moves
+    the window by `e.by` (the 0.17.0 stuck copy trailed the scroll and is gone). Each chip in the
+    strip is one rounded-outline picture with the tree's icon and the name; hovering the icon greys
+    the chip and shows an ✕ that unselects it. The strip's eye is the Tasks bar's eye, on the left.
+    The right column defaults to Age (the manifest said `date`). The tree opens on the folder the
+    session started in, not on wherever Claude's `cd` moved the cwd. A click on the folder name
+    above the tree takes the rows' click path (`clickEntry` in `hooks/messages.ts`), so it selects
+    the root as the next message's reference. In a narrow pane the header keeps its buttons: the
+    name is cut at its start and what does not fit folds behind ⋯, whose list presses them.
+    Tooltips wrap within the pane instead of running past its left edge.
   - Its id is `file-tree` (upstream's is `filetree`), in its manifest, `$.state` keys, pane id
     and option keys; the command stays `/filetree`.
   - It runs on Windows and Linux only, as Ben AI's mods do (below): the third system's
@@ -188,6 +199,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     bar opens and closes the step list as the arrow does, and the bar greys under the pointer.
     0.15.3 (2026-11-29): the eye buttons grey under the pointer inside their rounded outline; a
     Box's hover background had square corners that stuck out past it.
+    0.15.4 (2026-11-29): the bar above the chat leads with its hide eye and stretches to the row's
+    right edge, its % at the far right (sized at 8.6 px a column, as the card bars are).
 
 ## Install
 
