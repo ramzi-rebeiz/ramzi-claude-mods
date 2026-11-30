@@ -317,30 +317,21 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /offer\.md/ }), 'open again').toBeDefined()
   })
 
-  test(`context files show 10 rows at a time with Up and Down (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  // Ramzi's patch: the list is drawn whole and the pane scrolls it; the Up and Down window is gone.
+  test(`context files are all drawn, newest first, with no Up or Down (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const clock = setup(on, {}, [], [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
-    for (let i = 1; i <= 14; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
+    for (let i = 1; i <= 25; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
     await clock.settle()
 
     const ui = await $.ui.mount({ plugin: 'context-inventory', surface, component: 'Pane', requestId: 'context-inventory', props: paneProps })
-    const shown = async () => (await ui.findAll({ type: 'Text', text: /^note\d+\.md/ })).length
-    // 14 read files plus CLAUDE.md: 15 in all, 10 shown.
-    expect(await shown(), 'ten note rows at most').toBeLessThanOrEqual(10)
-    expect(await ui.find({ text: /^1 to 10 of 15$/ }), 'where the window is').toBeDefined()
-    expect(await ui.find({ key: 'files-up' }), 'no Up at the top').toBeUndefined()
-    expect(await ui.find({ text: /note14\.md/ }), 'newest first').toBeDefined()
-
-    await ui.press({ key: 'files-down' })
-    expect(await ui.find({ text: /^6 to 15 of 15$/ }), 'moved down').toBeDefined()
-    expect(await ui.find({ text: /note14\.md/ }), 'newest scrolled out').toBeUndefined()
-    expect(await ui.find({ text: /CLAUDE\.md/ }), 'oldest in view').toBeDefined()
-    expect(await ui.find({ key: 'files-down' }), 'no Down at the end').toBeUndefined()
-
-    await ui.press({ key: 'files-up' })
-    expect(await ui.find({ text: /^1 to 10 of 15$/ }), 'back up').toBeDefined()
+    const notes = await ui.findAll({ type: 'Text', text: /^note\d+\.md/ })
+    expect(notes.length, 'every read file drawn').toBe(25)
+    expect(await ui.find({ text: /CLAUDE\.md/ }), 'the auto-loaded file too').toBeDefined()
+    expect(await ui.find({ text: /▴ Up|▾ Down|\d+ to \d+ of \d+/ }), 'no paging controls').toBeUndefined()
+    expect(await ui.find({ key: 'files-down' }), 'no Down button').toBeUndefined()
   })
 }
 

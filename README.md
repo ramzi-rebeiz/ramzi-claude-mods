@@ -14,7 +14,7 @@ checks before each push; `CLAUDE.md` also holds Ramzi's standing style preferenc
 | --- | --- | --- | --- |
 | `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.18.0) |
 | `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.2) |
-| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.2) |
+| `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.3) |
 | `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.4) |
 
 ## Renamed ids
@@ -121,6 +121,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     task list lives in tasks-and-agents' pane.
     0.6.1: switched off, its pane closes at once, as Tasks and Agents' does.
     0.6.2: no Hide button; the tab's ✕ closes the pane.
+    0.6.3 (2026-11-29): Context files draws every file and the pane's own scroll moves through
+    them; the 10-row window and its Up and Down buttons are gone.
   - `tasks-and-agents` 0.8.0 (Ben AI's `helper-desk`, command `/tasks-agents`, his `/helpers`)
     is shown as Tasks and Agents, its tab Tasks. It follows the Claude
     desktop app's own task list (`mcp__ccd_turn__update_plan`, closed by

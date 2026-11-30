@@ -32,7 +32,7 @@
       "name": "context-inventory",
       "source": "./plugins/context-inventory",
       "description": "Context Inventory: a side pane, Context, that lists the connectors, context files and skills this chat used",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

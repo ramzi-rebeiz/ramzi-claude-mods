@@ -14,9 +14,6 @@ const PANE = 'context-inventory'
 const TITLE = 'Context'
 const MAX_ROWS = 40
 const MAX_CALLS = 60
-// Context files show in a window this many rows tall; Up and Down move it.
-const FILE_WINDOW = 10
-const FILE_STEP = 5
 // Ramzi's patch: the To-do section moved to tasks-and-agents' Tasks pane, so it is gone from here.
 const SECTIONS = ['connectors', 'files', 'skills'] as const
 const OFF_LINE = 'Turned off. Open /mods to turn it on.'
@@ -30,9 +27,8 @@ const EMPTY: Inventory = { connectors: [], files: [], skills: [] }
 const inv = atom({ plugin: 'context-inventory', key: 'inv' } as const, EMPTY)
 const openKey = atom({ plugin: 'context-inventory', key: 'open' } as const, '')
 const offAtom = atom({ plugin: 'context-inventory', key: 'off' } as const, false)
-// Sections the person closed, and the first context file row shown. Kept per chat in $.state.
+// Sections the person closed. Kept per chat in $.state.
 const foldedAtom = atom({ plugin: 'context-inventory', key: 'folded' } as const, [] as string[])
-const fileTopAtom = atom({ plugin: 'context-inventory', key: 'fileTop' } as const, 0)
 
 // Logo keys whose slug differs from the name.
 const ALIAS: Record<string, string> = { googleworkspace: 'google', metaads: 'meta' }
@@ -447,12 +443,6 @@ async function toggleSection($: EngineInterface, id: string) {
   await update($, foldedAtom, cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
 }
 
-async function moveFiles($: EngineInterface, by: number) {
-  const total = (await read($, inv)).files.length
-  const last = Math.max(0, total - FILE_WINDOW)
-  await update($, fileTopAtom, cur => Math.min(last, Math.max(0, Math.min(cur, last) + by)))
-}
-
 // Every key a connector can carry, so each press has its own handler.
 const KNOWN_KEYS = [...new Set([...Object.keys(LOGOS), ...[...CONNECTOR_NAMES, ...Object.values(GWS), ...Object.values(CLI_NAME), 'Google Workspace'].map(slug)])]
 
@@ -490,7 +480,7 @@ export const register: Register = on => {
       await logError($, 'command', err)
     }
     return ran
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // Every tool call, in the main chat and in helpers: the call runs first, then it is counted.
   on('tool.call', async ($, e, next) => {
@@ -505,7 +495,7 @@ export const register: Register = on => {
       await logError($, 'tool.call', err)
     }
     return ran
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // A press on a connector logo opens its call list; a second press closes it.
   for (const key of KNOWN_KEYS) {
@@ -521,14 +511,6 @@ export const register: Register = on => {
       return { element: e.element }
     })
   }
-  on('ui.press', { plugin: 'context-inventory', element: 'files-up' }, async ($, e) => {
-    await moveFiles($, -FILE_STEP)
-    return { element: e.element }
-  })
-  on('ui.press', { plugin: 'context-inventory', element: 'files-down' }, async ($, e) => {
-    await moveFiles($, FILE_STEP)
-    return { element: e.element }
-  })
 
   // Ramzi's patch: the tab's ✕ drops the marker too; openPane and closePane mark every other way.
   on('ui.close', async ($, e, next) => {
@@ -671,30 +653,11 @@ export const register: Register = on => {
             f.auto ? <Text color={INFO}>auto</Text> : null,
           )
     }
-    // A fixed window of rows: a Box cannot scroll inside a pane, so Up and Down move it.
-    const top = Math.min(await read($, fileTopAtom), Math.max(0, files.length - FILE_WINDOW))
-    const windowed = files.slice(top, top + FILE_WINDOW)
-    const atTop = top === 0
-    const atEnd = top + FILE_WINDOW >= files.length
+    // Ramzi's patch: every file is drawn and the pane's own scroll moves through them. A Box cannot
+    // scroll inside a pane, and a window moved by Up and Down buttons (0.6.2) was clumsy.
     const readCount = files.filter(f => !f.auto).length
     const readLine = row('fread', <Text dimColor>Files read</Text>, <Text dimColor>{String(readCount)}</Text>)
-    const fileBody = !files.length
-      ? none
-      : files.length <= FILE_WINDOW
-        ? [readLine, ...files.map(fileRow)]
-        : [
-            readLine,
-            <Box key="fwin" flexDirection="column" width={inner} height={FILE_WINDOW} overflow="hidden" flexShrink={0}>
-              {windowed.map(fileRow)}
-            </Box>,
-            <Box key="fnav" flexDirection="row" justifyContent="space-between" width={inner} gap={1}>
-              <Text dimColor wrap="truncate-end">{`${top + 1} to ${top + windowed.length} of ${files.length}`}</Text>
-              <Box flexDirection="row" gap={1} flexShrink={0}>
-                {atTop ? <Text dimColor>▴ Up</Text> : <Button key="files-up" plain onPress={() => undefined}>▴ Up</Button>}
-                {atEnd ? <Text dimColor>▾ Down</Text> : <Button key="files-down" plain onPress={() => undefined}>▾ Down</Button>}
-              </Box>
-            </Box>,
-          ]
+    const fileBody = files.length ? [readLine, ...files.map(fileRow)] : none
 
     const skills = newest(list.skills)
     const skillBody = skills.length
