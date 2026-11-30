@@ -136,11 +136,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     // Off: Shown/Hidden cannot be pressed for that mod, and On brings the key back out.
     await hit(v as never, surface, 'toggle-tasks-and-agents')
+    expect(find('/.claude/mods/.open-tasks-and-agents-sid-123'), 'switching a pane mod off writes no open request').toBeUndefined()
     expect(await v.find({ key: 'show-tasks-and-agents' }), 'no Shown/Hidden button while off').toBeUndefined()
     expect(await v.find({ key: 'show-cache-clock' }), 'nor for Cache Clock, which is off').toBeUndefined()
     expect(JSON.parse(files[sw] ?? '{}'), 'both off').toEqual({ 'cache-clock': false, 'tasks-and-agents': false })
     await hit(v as never, surface, 'toggle-cache-clock')
     expect(JSON.parse(files[sw] ?? '{}'), 'cache-clock back on: key removed').toEqual({ 'tasks-and-agents': false })
+    expect(find('/.claude/mods/.open-cache-clock-sid-123'), 'a non-pane mod switched on leaves no open request').toBeUndefined()
+    // Ramzi's patch: switching a pane mod on also asks its pane to open in this chat.
+    await hit(v as never, surface, 'toggle-tasks-and-agents')
+    expect(find('/.claude/mods/.open-tasks-and-agents-sid-123'), 'switching a pane mod on writes its open request').toBeDefined()
   })
 }
 

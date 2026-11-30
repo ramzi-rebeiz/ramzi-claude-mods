@@ -617,8 +617,10 @@ export const register: Register = on => {
       const ai = AI[m.name]
       // Ramzi's patch: after the name, a crab for a mod that spends AI tokens or an abacus for one that is
       // 100% deterministic, with what it costs on hover (the engine's hover reveal, theme colours).
-      // Ramzi's patch: the tip opens as its own line under the name while the pointer is on the mark
-      // (a hover group ties the two), so the row's eye and switch, drawn after it, never cover it.
+      // Ramzi's patch: the tip is an unkeyed hidden Box after the row, inside the keyed title Box; the
+      // engine reveals it while the pointer is on the name or the mark (its nearest keyed Box is the
+      // title Box), in the flow under the name so the row's eye and switch never cover it. The hidden
+      // Box must stay unkeyed: the engine refuses a hover target that is itself drawn hidden.
       const title =
         drawn && ai ? (
           <Box key={`title-${m.name}`} flexDirection="column">
@@ -626,11 +628,11 @@ export const register: Register = on => {
               <Text bold dimColor={off} wrap="truncate-end">
                 {m.title}
               </Text>
-              <Box key={`ai-${m.name}`} flexShrink={0} marginLeft={1} hover={{ scope: `ai-tip-${m.name}` }}>
+              <Box key={`ai-${m.name}`} flexShrink={0} marginLeft={1}>
                 <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} />
               </Box>
             </Box>
-            <Box display="none" hover={{ display: 'flex', scope: `ai-tip-${m.name}` }} backgroundColor="text" paddingX={1} marginY={0}>
+            <Box display="none" hover={{ display: 'flex' }} backgroundColor="text" paddingX={1} marginY={0}>
               <Text color="inverseText" wrap="wrap">
                 {ai.tip}
               </Text>
@@ -769,6 +771,9 @@ async function pressToggle($: EngineInterface, name: string) {
       return
     }
     const nowOff = await flip($, name)
+    // Ramzi's patch: switching a pane mod on also opens its pane in this chat, as the eye would; off
+    // needs nothing, the mod closes its own pane.
+    if (!nowOff && PANE_MODS.has(name)) await askPane($, mod, true)
     await $.state.set(NOTE, `${mod.title} is ${nowOff ? 'off' : 'on'} in every chat.`)
   } catch (err) {
     await log($, `toggle ${name}`, err)
@@ -801,15 +806,21 @@ async function pressEye($: EngineInterface, name: string) {
   if (rows.some(m => m.name === name && m.hide && m.via === 'file')) return pressShow($, name)
 }
 
+// Leave the request the eye leaves: the other way's request still waiting goes first.
+async function askPane($: EngineInterface, mod: Row, open: boolean) {
+  if (!sid) throw new Error('no session id')
+  await removeIfThere($, paneFile($, open ? 'close' : 'open', mod.name, sid))
+  await writeEmpty($, paneFile($, open ? 'open' : 'close', mod.name, sid))
+  asked.set(mod.name, { open, at: await $.clock.now() })
+}
+
 // Ramzi's patch: open the pane when the eye reads closed, close it when it reads open. A request the
 // other way still waiting is dropped first, or the mod would answer both.
 async function pressPane($: EngineInterface, mod: Row) {
   try {
     if (!sid) throw new Error('no session id')
     const open = !(await paneOpen($, mod.name))
-    await removeIfThere($, paneFile($, open ? 'close' : 'open', mod.name, sid))
-    await writeEmpty($, paneFile($, open ? 'open' : 'close', mod.name, sid))
-    asked.set(mod.name, { open, at: await $.clock.now() })
+    await askPane($, mod, open)
     await $.state.set(NOTE, `${open ? 'Opening' : 'Closing'} ${mod.title} in this chat.`)
   } catch (err) {
     await log($, `pane ${mod.name}`, err)

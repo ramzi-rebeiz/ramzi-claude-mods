@@ -51,6 +51,8 @@ export type Helper = {
   hue: number
   /** Ramzi's patch: its own task list (TodoWrite, the Task tools, update_plan, the plan tool); empty when it keeps none. */
   todo: { text: string; status: PlanStatus; id?: string }[]
+  /** Ramzi's patch: the step names its step reports gave (index n: the step under way after n done), for a subagent with no list of its own. */
+  reported?: string[]
   /** Ramzi's patch: how far it is, from its task list or its step reports; null until it says. */
   progress: HelperProgress | null
 }

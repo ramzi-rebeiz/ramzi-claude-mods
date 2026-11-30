@@ -9,9 +9,9 @@ each mod from it, so a machine with those settings installs all of them.
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.16.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.13.2) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.14.0) |
 | `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.1) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.1) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.2) |
 
 ## Renamed ids
 
@@ -76,6 +76,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     0.6.1: the tip opens as a line under the name (a hover group ties it to the mark), so the
     row's eye and switch never cover it; it says when and how often the tokens go; the
     deterministic mark is an abacus, since a cog reads as a settings button.
+    0.6.2: switching a pane mod on also opens its pane in this chat; the token tip is revealed by
+    hovering the name or mark (the keyed title box), the pattern that works in the app.
   - `mods` 0.5.10 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
@@ -153,6 +155,11 @@ machine that installed the old ids must uninstall them and install the new ones.
     0.13.1: the Tasks pane draws no "Now: <step>" line; its list marks the step under way.
     0.13.2: the bar above the chat sweeps, as the pane's does, and the Tasks n/n chip is square on
     its right in both, where it meets the fill's head.
+    0.14.0: an expanded card lists the subagent's steps (✓ ● ○), not its tool calls: its own task
+    list, else the steps its reports counted, each named by its report's note ("Step 4" before it
+    is reached), at no extra token cost. The eye buttons are one row tall, a soft fill that
+    brightens under the pointer; a press redraws the bar and the pane at once, and is logged in
+    `~/.claude/mods-logs/tasks-and-agents.log`.
 
 ## Install
 

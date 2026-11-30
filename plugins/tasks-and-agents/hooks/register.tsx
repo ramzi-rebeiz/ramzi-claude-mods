@@ -31,9 +31,7 @@ const TERMINAL_HOLD_MS = 1000
 const SLOW_MS = 10_000
 const POLL_MS = 2000
 const SWITCH_MS = 3000
-const HISTORY = 3
 const MAX_STEPS = 200
-const TAG_W = 11
 // Columns the pet takes beside a card, and its picture's size in CSS pixels.
 const PET_W = 10
 const PET_PX_W = 64
@@ -68,16 +66,6 @@ const P_DEEP = '#6d28d9'
 // Quarter circles read clearly on desktop fonts and in the terminal.
 const SPIN = ['◐', '◓', '◑', '◒']
 
-const KIND_COLOR: Record<StepKind, string> = {
-  Command: '#ca8a04',
-  Connector: '#2563eb',
-  'File read': '#16a34a',
-  'File write': '#d97757',
-  Skill: '#9333ea',
-  Web: '#0891b2',
-  Subagent: '#db2777',
-  Tool: '#78716c',
-}
 
 // ---------- Pets: a pixel Claude crab in a costume, one costume per helper ----------
 
@@ -706,6 +694,22 @@ async function helperOf($: EngineInterface, id: string) {
   return helpers.find(x => x.id === id)
 }
 
+/**
+ * Ramzi's patch: the steps a card lists: the subagent's own task list when it keeps one, else the
+ * steps its reports counted, named by their notes ("Step 4" for one not reached yet). No AI cost:
+ * the names come from what it already sends.
+ */
+function stepsOf(hp: Helper): { text: string; status: PlanStatus }[] {
+  if (hp.todo.length) return hp.todo.map(st => ({ text: st.text, status: st.status }))
+  const pr = hp.progress
+  if (!pr) return []
+  const all = hp.phase === 'done'
+  return Array.from({ length: pr.total }, (_, i) => ({
+    text: hp.reported?.[i] || `Step ${i + 1}`,
+    status: all || i < pr.done ? ('completed' as const) : i === pr.done && hp.phase === 'working' ? ('in_progress' as const) : ('pending' as const),
+  }))
+}
+
 /** A report or a list update means the subagent is at work, as a tool call does. */
 function wake(hp: Helper) {
   if (hp.phase === 'working') return
@@ -730,6 +734,12 @@ async function stepFromTool($: EngineInterface, id: string, args: Record<string,
   if (!hp) return 'Noted.'
   const note = typeof args.note === 'string' ? cut(oneLine(args.note), 80) : ''
   hp.progress = { done: d, total: t, live: d < t, note }
+  // Ramzi's patch: the note names the step it starts, so the card can list the steps by name.
+  if (note && d < t) {
+    const named = (hp.reported ?? []).slice(0, t)
+    named[d] = note
+    hp.reported = named
+  }
   wake(hp)
   await publish($)
   return `Noted: ${d} of ${t} steps done.`
@@ -821,6 +831,8 @@ async function setBand($: EngineInterface, value: boolean) {
   bandOn = value
   await $.state.set(BAND, bandOn)
   syncShimmer($)
+  // Ramzi's patch: redraw the bar above the chat and the pane at once, not on their next own redraw.
+  $.ui.invalidate('ui.render')
 }
 
 // Ramzi's patch: an open writes the marker here, since a ui.open hook does not hear an open its own
@@ -1158,13 +1170,6 @@ async function toggleIn($: EngineInterface, field: 'open' | 'folded', id: string
 
 // ---------- Drawing ----------
 
-/** A label then dim text, both cut to fit `w` cells; the folder gives way first. */
-function fitRow(label: string, dim: string, w: number): [string, string] {
-  if (label.length >= w || !dim) return [cut(label, w), '']
-  const room = w - label.length - 2
-  if (room < 4) return [label, '']
-  return [label, dim.length > room ? `…${dim.slice(-(room - 1))}` : dim]
-}
 
 /**
  * The terminal bar: one thick row, full when over. Ramzi's patch: with a known progress it fills
@@ -1598,8 +1603,9 @@ export const register: Register = on => {
   on('ui.message', async ($, e, next) => {
     const data = e.data as { press?: unknown } | null
     if (!data || typeof data !== 'object' || data.press !== true) return next(e)
+    await log($, `press ${e.element} in ${e.component} ${e.requestId}`)
     if (e.element === 'band-hide') await setBand($, false)
-    else if (e.requestId === PANE && e.element === 'band-toggle') await setBand($, !bandOn)
+    else if (e.element === 'band-toggle') await setBand($, !bandOn)
     else return next(e)
     return {}
   })
@@ -1843,7 +1849,6 @@ export const register: Register = on => {
     const card = (hp: Helper, last: boolean) => {
       const hue = hueOf(hp.hue)
       const live = hp.phase === 'working'
-      const isOpen = view.open.includes(hp.id)
       const mark = live ? '●' : hp.phase === 'done' ? '✓' : '✗'
       const markColor = live ? hue.color : hp.phase === 'failed' ? BAD : GOOD
       const time = clockTime((live ? Math.max(clk.now, hp.startedAt) : hp.endedAt) - hp.startedAt)
@@ -1859,12 +1864,12 @@ export const register: Register = on => {
       // skips its last reports, so a finished one reads its full count, as its full bar does.
       const nn = pr ? `${hp.phase === 'done' ? pr.total : Math.min(pr.done, pr.total)}/${pr.total}` : ''
       const nnColor = hp.phase === 'done' ? GOOD : hp.phase === 'failed' ? BAD : undefined
-      const history = (live ? hp.steps.slice(0, -1) : hp.steps).slice(-HISTORY)
+      // Ramzi's patch: expanded, a card lists its steps (stepsOf), not its tool calls.
+      const steps = expanded ? stepsOf(hp) : []
       const nnCols = nn ? nn.length + 1 : 0
       const [b0, b1, b2, b3] = barParts(hp.phase, Math.max(6, cw - nnCols), clk.tick, hp.seat, pr)
       const barColor = hp.phase === 'failed' ? BAD : hue.color
       const barAlt = live ? (pr ? `Working: ${pr.done} of ${pr.total} steps done` : 'Working, no progress reported yet') : hp.phase === 'done' ? 'Done' : 'Stopped'
-      const rowW = cw - TAG_W
       // The desktop draws about 8.6 CSS pixels a column (measured on its pane); the bar fills the
       // text column but for the n/n beside it, and its box clips it should a font run wider.
       const barPx = Math.max(60, Math.floor((cw - nnCols - 1) * 8.6))
@@ -1921,38 +1926,19 @@ export const register: Register = on => {
               <Text bold color={markColor}>{mark}</Text>
             </Box>
             {modelRow}
-            {expanded && !isOpen
-              ? history.map((st, i) => (
-                  <Text key={`h-${hp.id}-${i}`} dimColor wrap="truncate-end">
-                    {cut(`  ${st.live}`, cw)}
-                  </Text>
-                ))
-              : null}
             {barRowEl}
-            {expanded && hp.steps.length ? (
-              <Button key={`steps-${hp.id}`} plain dimColor onPress={() => undefined}>
-                {isOpen ? '▾ Hide tool calls' : `▸ All ${hp.count} tool call${hp.count === 1 ? '' : 's'}`}
-              </Button>
-            ) : null}
-            {expanded && isOpen ? (
-              <Box key={`list-${hp.id}`} flexDirection="column" width={cw}>
-                {hp.count > hp.steps.length ? <Text dimColor>{`${hp.count - hp.steps.length} older calls not kept`}</Text> : null}
-                {hp.steps.map((st, i) => {
-                  const [label, dim] = fitRow(st.label, st.dim, rowW)
-                  return (
-                    <Box key={`s-${hp.id}-${i}`} flexDirection="row" width={cw}>
-                      <Box width={TAG_W}>
-                        <Text color={KIND_COLOR[st.kind]}>{st.kind}</Text>
-                      </Box>
-                      <Box width={rowW}>
-                        <Text wrap="truncate-end">
-                          {label}
-                          {dim ? <Text dimColor>{`  ${dim}`}</Text> : null}
-                        </Text>
-                      </Box>
+            {expanded && steps.length ? (
+              <Box key={`list-${hp.id}`} flexDirection="column" width={cw} marginTop={1}>
+                {steps.map((st, i) => (
+                  <Box key={`s-${hp.id}-${i}`} flexDirection="row" width={cw}>
+                    <Box width={2} flexShrink={0}>
+                      {st.status === 'completed' ? <Text color={GOOD}>✓</Text> : st.status === 'in_progress' ? <Text color={hue.color}>●</Text> : <Text dimColor>○</Text>}
                     </Box>
-                  )
-                })}
+                    <Text wrap="truncate-end" dimColor={st.status === 'completed'} bold={st.status === 'in_progress'}>
+                      {cut(st.text, cw - 2)}
+                    </Text>
+                  </Box>
+                ))}
               </Box>
             ) : null}
           </Box>
@@ -1978,11 +1964,11 @@ export const register: Register = on => {
     // Ramzi's patch: an eye and the word "chat": the eye open while the bar shows above the chat,
     // crossed out while it is hidden. On the desktop the eye is a picture under a click layer.
     const Client = 'Client' in els ? els.Client : null
-    // The eye, " chat", the border and its padding.
-    const bandCols = 11
+    // The eye, " chat" and the padding.
+    const bandCols = 9
     const bandButton =
       Svg && Client ? (
-        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} borderStyle="round" borderColor="#80808066" paddingX={1} hover={{ backgroundColor: '#8080802e', borderColor: '#808080b3' }}>
+        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} backgroundColor="#8080801f" paddingX={1} hover={{ backgroundColor: '#80808047' }}>
           <Svg key={`band-eye-${bandShown ? 'open' : 'shut'}`} source={eyeSvg(bandShown)} alt={bandShown ? 'bar shown in chat' : 'bar hidden from chat'} width={16} height={16} />
           <Text dimColor>{' chat'}</Text>
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
@@ -2092,7 +2078,7 @@ export const register: Register = on => {
     const Client = 'Client' in els ? els.Client : null
     const dismiss =
       Svg && Client ? (
-        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} borderStyle="round" borderColor="#80808066" paddingX={1} hover={{ backgroundColor: '#8080802e', borderColor: '#808080b3' }}>
+        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} backgroundColor="#8080801f" paddingX={1} hover={{ backgroundColor: '#80808047' }}>
           <Svg key="band-hide-eye" source={eyeSvg(true)} alt="hide this bar from the chat" width={16} height={16} />
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="band-hide" module="./hit.tsx" props={{ id: 'band-hide' }} width="100%" height="100%" />
