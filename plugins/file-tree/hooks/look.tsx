@@ -76,47 +76,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   const warnColor = gitColors.M ?? 'ansi256(3)'
   await loadGuards($)
   const guarded = new Set(allGuards(guarding.guards))
-  const deskDiff = (source: string, key: string) => {
-    const rows: { kind: ' ' | '+' | '-' | '@'; text: string; old: number; new: number }[] = []
-    let old = 0
-    let cur = 0
-    let inHunk = false
-    for (const line of source.split('\n')) {
-      const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
-      if (head) {
-        old = Number(head[1])
-        cur = Number(head[2])
-        inHunk = true
-        rows.push({ kind: '@', text: line, old, new: cur })
-        continue
-      }
-      if (!inHunk) continue
-      const kind = line[0]
-      if (kind === '+') rows.push({ kind, text: line.slice(1), old: 0, new: cur++ })
-      else if (kind === '-') rows.push({ kind, text: line.slice(1), old: old++, new: 0 })
-      else if (kind === ' ') rows.push({ kind, text: line.slice(1), old: old++, new: cur++ })
-    }
-    const digits = Math.max(2, ...rows.map(r => String(Math.max(r.old, r.new)).length))
-    const add = ink(addColor, DESK_GIT.A ?? DESK.accent)
-    const del = ink(delColor, DESK.urgent)
-    const tintOf = (kind: string) => (kind === '+' ? DESK.addBg : kind === '-' ? DESK.delBg : undefined)
-    return (
-      <Box key={`${key}-diff`} flexDirection="column">
-        {rows.map((r, j) => r.kind === '@' ? (
-          <Box key={`${key}-h${j}`} flexDirection="row" alignItems="center" paddingLeft={1} backgroundColor={DESK.hover}>
-            <Text dimColor size="footnote" tabular wrap="truncate-end">{r.text}</Text>
-          </Box>
-        ) : (
-          <Box key={`${key}-l${j}`} flexDirection="row" alignItems="center" backgroundColor={tintOf(r.kind)}>
-            <Box width={digits + 1} flexShrink={0} flexDirection="row" justifyContent="flex-end"><Text dimColor tabular mono>{r.old ? String(r.old) : ''}</Text></Box>
-            <Box width={digits + 1} flexShrink={0} flexDirection="row" justifyContent="flex-end"><Text dimColor tabular mono>{r.new ? String(r.new) : ''}</Text></Box>
-            <Box width={2} flexShrink={0} flexDirection="row" justifyContent="center"><Text color={r.kind === '+' ? add : r.kind === '-' ? del : mutedInk} mono>{r.kind === ' ' ? '' : r.kind}</Text></Box>
-            <Box flexGrow={1} flexShrink={1} overflow="hidden"><Text mono wrap="truncate-end">{r.text.replace(/\t/g, '  ') || ' '}</Text></Box>
-          </Box>
-        ))}
-      </Box>
-    )
-  }
+  // Ramzi's patch: no deskDiff here: the desktop draws a diff as the engine's Code diff, in the Preview tab.
   const selBg = selectionOn(theme.selection, theme.bg, light)
   const rowColors = { activeBg: selBg, hoverBg: settings.palette.hover ?? (theme.selection.startsWith('#') ? faint(theme.selection) : ''), tones: light ? LIGHT_SHIMMER : SHIMMER }
   ui.nativeScroll = e.surface === 'desktop'
@@ -224,7 +184,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const room = e.props.bodyColumns - title - buttons.reduce((w, b) => w + (desk ? DESK_ICON_COLS : b.label.length + 1), 0) - 2
     return text.length <= room ? <Text color={tint} wrap="truncate-end">{`${text} `}</Text> : null
   }
-  return { e, unicode, elements, Box, Text, Button, Input, Client, clicks, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, deskDiff, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, rowLayer, rowPress, button, labelButton, hint, tip }
+  return { e, unicode, elements, Box, Text, Button, Input, Client, clicks, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, rowLayer, rowPress, button, labelButton, hint, tip }
 }
 
 export type Look = Awaited<ReturnType<typeof lookOf>>

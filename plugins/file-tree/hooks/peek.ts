@@ -117,7 +117,8 @@ export function pictureKind(path: string): 'png' | 'image' | 'video' | 'pdf' | '
   return VIDEO.has(ext) ? 'video' : ''
 }
 
-function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
+// Ramzi's patch: exported, for the desktop's Preview tab to size a PNG it draws.
+export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
   const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
   if (bytes.length < 24 || sig.some((b, i) => bytes[i] !== b)) return null
   const at = (i: number) => ((bytes[i] ?? 0) << 24) | ((bytes[i + 1] ?? 0) << 16) | ((bytes[i + 2] ?? 0) << 8) | (bytes[i + 3] ?? 0)

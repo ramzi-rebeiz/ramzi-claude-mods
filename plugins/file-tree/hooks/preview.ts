@@ -1,6 +1,7 @@
 import { type DiffLine, splitPatch, groupFiles } from './diff'
 import type { EngineInterface } from 'claude-code'
-import { previewing, guarding, settings, machine, pics } from './state'
+import { previewing, guarding, settings, machine, pics, tab } from './state'
+import { deskPreview, showTab } from './previewtab'
 import { unlessAborted, shortPath, messageOf, osName, focusPane } from './util'
 import { OUTSIDE, PANE } from './consts'
 import { pictureKind } from './peek'
@@ -11,7 +12,8 @@ import { tmuxCommand, words, LINUX_LAUNCH } from './open'
 import type { FileTree } from '../types'
 import { editorHost, openInHerdr, openFile } from './editor'
 
-export type Preview = { path: string; text: string; note: string; diff?: DiffLine[]; page?: number; first?: number }
+// Ramzi's patch: picture is an image the desktop's Preview tab draws as an Svg (previewtab.tsx).
+export type Preview = { path: string; text: string; note: string; diff?: DiffLine[]; page?: number; first?: number; picture?: { source: string; width: number; height: number } }
 const PREVIEW_CHARS = 90_000
 const PREVIEW_LINE = 2_000
 
@@ -76,7 +78,9 @@ export async function readPreview($: EngineInterface, path: string, page = 1, li
       text = await $.fs.read(path)
       if (text.slice(0, 8000).includes('\0')) {
         text = ''
-        note = `binary file, ${formatSize(stat.size)}`
+        // Ramzi's patch: the note names the file's type, by its extension.
+        const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase()
+        note = `binary file${ext ? ` (.${ext})` : ''}, ${formatSize(stat.size)}`
       }
     }
   } catch (err) {
@@ -96,11 +100,13 @@ export async function readPreview($: EngineInterface, path: string, page = 1, li
   return { path, text: fit.join('\n'), note, page, ...(first ? { first } : {}) }
 }
 
-async function loadDiff($: EngineInterface, path: string, folder: boolean): Promise<boolean> {
+// Ramzi's patch: the diff is returned, not stored, so the terminal's preview and the desktop's Preview
+// tab (previewtab.tsx) both take it from here; null when nothing changed.
+export async function diffPreview($: EngineInterface, path: string, folder: boolean): Promise<Preview | null> {
   const cwd = folder ? path : dirname(path)
   const born = await git($, cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(r => r.exitCode === 0, () => false)
   const base = born ? 'HEAD' : await git($, cwd, ['hash-object', '-t', 'tree', '--stdin'], 10_000, '').then(r => r.stdout.trim(), () => '')
-  if (!base) return false
+  if (!base) return null
   const tracked = await git($, cwd, ['diff', base, '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '--', path]).then(r => r.stdout, () => '')
   const others = await git($, cwd, ['ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', path]).then(r => r.stdout.split('\0').filter(Boolean), (): string[] => [])
   const top = (await get($)).top || cwd
@@ -110,23 +116,30 @@ async function loadDiff($: EngineInterface, path: string, folder: boolean): Prom
     const file = run ? splitPatch(run.stdout.slice(0, PREVIEW_CHARS))[0] : undefined
     if (file) files.push({ path: rel, lines: file.lines })
   }
-  if (!files.length) return false
+  if (!files.length) return null
   const many = folder || files.length > 1
   const lines = many ? groupFiles(files, folder ? settings.groupSetting : 'off').flatMap(g => ('group' in g ? [{ kind: '@' as const, text: g.group, old: 0, new: 0 }] : [{ kind: '@' as const, text: g.file.path, old: 0, new: 0 }, ...g.file.lines])) : files.flatMap(f => f.lines)
   const note = many ? `${files.length} changed file${files.length === 1 ? '' : 's'} against HEAD` : others.length ? 'untracked file' : 'changes against HEAD'
-  previewing.previewed = { path, text: '', note, diff: lines }
-  return true
+  return { path, text: '', note, diff: lines }
 }
 
 export async function diffFile($: EngineInterface, path: string): Promise<void> {
   if (!settings.diffWithSetting) {
     const t = await get($)
-    const folder = t.nodes.find(n => n.id === path)?.kind === 'dir'
-    if (t.preview === path && previewing.previewed?.path === path && previewing.previewed.diff) return folder ? closePreview($) : showPreview($, path)
-    if (!(await loadDiff($, path, folder))) {
+    const folder = (path === t.root || t.nodes.find(n => n.id === path)?.kind === 'dir')
+    // Ramzi's patch: on the desktop the diff shows in the Preview tab, and d again goes back to the file.
+    if (deskPreview() && tab.open && tab.path === path && tab.diff) return showTab($, path, { diff: false })
+    if (!deskPreview() && t.preview === path && previewing.previewed?.path === path && previewing.previewed.diff) return folder ? closePreview($) : showPreview($, path)
+    const diff = await diffPreview($, path, folder)
+    if (!diff) {
       $.ui.toast(`no changes in ${shortPath(path)}`)
       return
     }
+    if (deskPreview()) {
+      await patch($, () => ({ selected: path }))
+      return showTab($, path, { diff: true, loaded: diff })
+    }
+    previewing.previewed = diff
     await patch($, () => ({ preview: path, previewTop: 0, selected: path }))
     $.clock.after(100, () => parkPreview($))
     return
@@ -174,13 +187,18 @@ export function peekTarget(t: FileTree): string {
 }
 
 export async function showPreview($: EngineInterface, path: string): Promise<void> {
+  // Ramzi's patch: on the desktop every preview is the Preview tab beside the tree.
+  if (deskPreview()) {
+    await patch($, () => ({ selected: path }))
+    return showTab($, path, { diff: false })
+  }
   await loadPreview($, path)
   await patch($, () => ({ preview: path, previewTop: 0, selected: path }))
   $.clock.after(100, () => parkPreview($))
 }
 
 function previewFocusKey(): 'edit' | 'back' {
-  return !previewing.previewDesk && (settings.editWithSetting || machine.inTmux || machine.inHerdr) ? 'edit' : 'back'
+  return settings.editWithSetting || machine.inTmux || machine.inHerdr ? 'edit' : 'back'
 }
 
 export function parkPreview($: EngineInterface): void {

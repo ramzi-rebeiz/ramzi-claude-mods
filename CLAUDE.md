@@ -28,7 +28,10 @@ closes. Never rely on `claude plugin disable`, which applies only from the next 
 **Mods-2. Open every mod's pane at a session's start, and again when it is switched on.** At the
 start each pane mod opens its own pane unless it is switched off (Mods-1). Switched on later, the
 Mods pane leaves the same open request its eye leaves, and the mod serves it on its next poll.
-Nothing else opens a pane by itself: no subagent, tool call or selection.
+Nothing else opens a pane by itself: no subagent, tool call or selection. One pane is the exception
+and opens only on demand, never at a start: File Tree's Preview tab (`file-preview`, desktop only),
+opened only by the person's own press (a double-click or Space on a file, d, a search hit, a reply's
+file reference), and closed by its tab's ✕ or by switching File Tree off.
 
 **Mods-3. Audit a mod's token cost before it ships.** Every mod but `mods` has an entry in the
 `AI` table of `plugins/mods/hooks/register.tsx`: whether it makes Claude spend tokens (the crab

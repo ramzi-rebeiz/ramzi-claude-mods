@@ -9,7 +9,7 @@ import { fileRefs, refHref, refsIn, openRef } from './refs'
 import { allGuards, GUARD_TOOLS, guardIn, loadGuards, noteOutside, guardFor } from './guard'
 import { emptyTree, inside, posix, relative, useDrives } from './tree'
 import { scrollShortcuts } from './keys'
-import { settings, machine, tree, vcs, ui, previewing, pics, working, guarding, grep, zjump, strip } from './state'
+import { settings, machine, tree, vcs, ui, previewing, pics, working, guarding, grep, zjump, strip, tab } from './state'
 import { exists, shortPath, cwdOf, has, strings, openPane, startOf } from './util'
 import { get, patch, setActivities, activities } from './store'
 import { readConfig, isButtonKey, syncAgeTick } from './buttons'
@@ -17,7 +17,7 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
-import { PRESS } from './consts'
+import { PRESS, PREVIEW } from './consts'
 import { loadCloud, PANE_START_DELAY_MS } from './platform'
 import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
 import { grepMove, grepOn } from './grep'
@@ -27,6 +27,7 @@ import { onMessage, pressButton, pressRow } from './messages'
 import { renderPane } from './pane'
 import { closeTree, endAsks, markShown, openBare, serveAsks, startAsks } from './asks'
 import { power, readOff } from './switch'
+import { closeTab, renderTab, tabMessage } from './previewtab'
 
 // Ramzi's patch: the plugin id is file-tree; the command stays /filetree.
 const PANE = 'file-tree'
@@ -68,6 +69,8 @@ function stopTimers($: EngineInterface): void {
 async function goOff($: EngineInterface): Promise<void> {
   stopTimers($)
   await closeTree($)
+  // The Preview tab is the mod's pane too.
+  await closeTab($)
   await markShown($, false).catch(() => undefined)
 }
 
@@ -359,6 +362,8 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.close', async ($, e, next) => {
+    // Ramzi's patch: the Preview tab's ✕; it opens again only on demand (previewtab.tsx).
+    if (e.id === PREVIEW) tab.open = false
     if (e.id === PANE && zjump.on) jumpClose($)
     if (e.id === PANE) {
       ui.shortcutsShown = settings.shortcutsSetting === 'always'
@@ -489,5 +494,17 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (power.off || (e.surface !== 'terminal' && e.surface !== 'desktop')) return next(e)
     return renderPane($, e)
+  })
+
+  // Ramzi's patch: the desktop's Preview tab, its own pane beside the tree, and its buttons' presses.
+  on('ui.render', { component: 'Pane', requestId: PREVIEW }, async ($, e, next) => {
+    if (power.off || (e.surface !== 'terminal' && e.surface !== 'desktop')) return next(e)
+    return renderTab($, e)
+  })
+
+  on('ui.message', { requestId: PREVIEW }, async ($, e, next) => {
+    if (power.off) return next(e)
+    await tabMessage($, e.element, e.data)
+    return {}
   })
 }

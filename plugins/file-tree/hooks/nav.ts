@@ -6,7 +6,8 @@ import { pressButton } from './buttons'
 import { loadDirs, watchTree } from './listing'
 import { DOUBLE_MS, SPIN_MS } from './consts'
 import { isGhost, rowsOf, sortBy } from './order'
-import { diffFile, peekTarget, toggleSplit, turnPage, scrollSplit } from './preview'
+import { diffFile, peekTarget, toggleSplit, turnPage, scrollSplit, showPreview } from './preview'
+import { deskPreview } from './previewtab'
 import { reset } from './root'
 import { openFile, openTerminal } from './editor'
 import { jumpKey, jumpOpen } from './jump'
@@ -57,15 +58,24 @@ export async function press($: EngineInterface, n: FileNode): Promise<void> {
     await toggle($, n)
     return
   }
-  await openNode($, n)
+  await openNode($, n, true)
 }
 
-async function openNode($: EngineInterface, n: FileNode): Promise<void> {
+// Ramzi's patch: a double-click (byClick) on a file opens it in the desktop's Preview tab; Enter and o
+// still open it as Open with says.
+async function openNode($: EngineInterface, n: FileNode, byClick = false): Promise<void> {
   if (isGhost(await get($), n.id)) await diffFile($, n.id)
   else if (n.kind === 'dir') {
     tree.follow = false
     await reset($, n.id)
-  } else await openFile($, n.id)
+  } else if (byClick && deskPreview()) await showPreview($, n.id)
+  else await openFile($, n.id)
+}
+
+// Moves the cursor and the selection onto a row: the keys do, and the Preview tab's previous and next.
+export function goTo($: EngineInterface, id: string): Promise<void> {
+  anchorAt(id)
+  return patch($, () => ({ cursor: id, selected: id, scroll: null }))
 }
 
 export async function navigate($: EngineInterface, key: string, shift = false, surface?: RenderSurface): Promise<void> {
@@ -88,9 +98,7 @@ async function steer($: EngineInterface, key: string, shift = false, surface?: R
     const top = surface === 'desktop' && rows.length ? 0 : -1
     const to = onRoot ? (d < 0 ? top : Math.min(rows.length - 1, d - 1)) : at === 0 && d === -1 ? top : Math.max(0, Math.min(rows.length - 1, (at < 0 ? 0 : at) + d))
     const id = to < 0 ? t.root : rows[to]?.node.id
-    if (!id) return Promise.resolve()
-    anchorAt(id)
-    return patch($, () => ({ cursor: id, selected: id, scroll: null }))
+    return id ? goTo($, id) : Promise.resolve()
   }
   const page = Math.max(1, previewing.peekRows - 1)
   const peek: Record<string, number> = { f: page, b: -page, pageup: -page, pagedown: page }
@@ -144,7 +152,9 @@ async function steer($: EngineInterface, key: string, shift = false, surface?: R
     }
   } else if (cur && (key === 'return' || key === 'o')) await (cur.kind !== 'dir' ? openNode($, cur) : toggle($, cur))
   else if (cur && (key === ' ' || key === 'space') && isGhost(t, cur.id)) await diffFile($, cur.id)
-  // Ramzi's patch: space toggles on every system; the preview it opened elsewhere was not Windows' or Linux's.
+  // Ramzi's patch: on the desktop space previews the file under the cursor in the Preview tab; on a
+  // folder, and in the terminal, it toggles.
+  else if (cur && (key === ' ' || key === 'space') && cur.kind !== 'dir' && surface === 'desktop') await showPreview($, cur.id)
   else if (cur && (key === ' ' || key === 'space')) await toggle($, cur)
 }
 
@@ -197,7 +207,6 @@ export async function pressHeader($: EngineInterface, id: string): Promise<void>
   // Ramzi's patch: the dots button wipes the dots on Claude's changes.
   else if (id === 'edits') await clearEdits($)
   else if (id === 'autocollapse') await pressButton($, 'collapse')
-  else if (previewing.previewActs.has(id) && id !== 'external') previewing.previewActs.get(id)?.()
   else if (id === 'scope') await scopeSearch($, '')
   else if (id === 'sort-name') await sortBy($, 'name')
   else if (id === 'sort-git') await sortBy($, 'git')

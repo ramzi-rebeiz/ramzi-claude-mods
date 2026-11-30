@@ -7,6 +7,7 @@ import { realOf } from './listing'
 import { resolve } from './git'
 import { OUTSIDE } from './consts'
 import { loadPreview, parkPreview } from './preview'
+import { deskPreview, showTab } from './previewtab'
 
 export type Guards = Record<string, string[]>
 
@@ -111,6 +112,8 @@ export async function noteOutside($: EngineInterface, file: string): Promise<voi
 
 export async function showOutside($: EngineInterface): Promise<void> {
   if (!guarding.outside.length) return
+  // Ramzi's patch: on the desktop the list shows in the Preview tab.
+  if (deskPreview()) return showTab($, OUTSIDE, { diff: false })
   await loadPreview($, OUTSIDE)
   await patch($, () => ({ preview: OUTSIDE, previewTop: 0 }))
   $.clock.after(100, () => parkPreview($))

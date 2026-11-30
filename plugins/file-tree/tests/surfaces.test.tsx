@@ -57,6 +57,8 @@ type World = {
   loops?: string[]
   noCd?: boolean
   run?: (argv: string[]) => { exitCode: number; stdout: string } | undefined
+  // Ramzi's patch: a file's size, where 1 byte will not do (a picture past the Preview tab's cap).
+  sizes?: Record<string, number>
 }
 type Ran = string[][]
 // Ramzi's patch: the default app opens through the Linux launcher; the tests no longer run another system's opener.
@@ -134,7 +136,7 @@ function world(on: On, w: World, ran: Ran) {
     const name = p.slice(p.lastIndexOf('/') + 1)
     const hit = dirOf(p) ? 'dir' : dirOf(parent)?.find(([n]) => n === name)?.[1]
     if (!hit) throw new Error(`ENOENT ${e.path}`)
-    return { value: { kind: hit, size: 1, mtimeMs: w.mtimes?.[p.replace(/^[A-Za-z]:/, '')] ?? (name === 'a.ts' ? 1_800_000_000_500 : 1_700_000_000_000), isLink: false, ...(e.resolve && w.real ? { realPath: p } : {}) } }
+    return { value: { kind: hit, size: w.sizes?.[key] ?? 1, mtimeMs: w.mtimes?.[p.replace(/^[A-Za-z]:/, '')] ?? (name === 'a.ts' ? 1_800_000_000_500 : 1_700_000_000_000), isLink: false, ...(e.resolve && w.real ? { realPath: p } : {}) } }
   })
   on('process.run', async (_$, e) => {
     const argv: string[] = [...e.argv]
@@ -372,6 +374,12 @@ function peekOf(tree: unknown): RowsProps & { preview: NonNullable<RowsProps['pr
   return { ...rows, preview: rows.preview }
 }
 
+// Ramzi's patch: the desktop's Preview tab, its opens, and what it draws.
+const previewTab = ($: Engine) => $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-preview', props: paneProps(60) })
+const tabOpens = (since: number): string[] => opens.slice(since).filter(o => has(o, 'id') && o.id === 'file-preview').map(o => (has(o, 'title') ? String(o.title) : ''))
+const codes = (tree: unknown): unknown[] => every(tree, n => has(n, 'type') && n.type === 'Code').map(n => propsOf(n))
+const segTitles = (tree: unknown): string[] => every(search(tree, n => isKeyed(n, 'Box', 'pv-diff')), n => has(n, 'type') && n.type === 'Text' && has(propsOf(n), 'weight')).map(n => kids(n)[0]).filter((x): x is string => typeof x === 'string')
+
 const wheelDown = { component: 'Pane', requestId: 'file-tree', by: 1, offset: 1, bodyRows: 20, contentRows: 100, origin: { kind: 'person' } } satisfies UiScrollInput
 const hostTool = (input: { tool: 'PowerShell' | 'Grep' | 'Glob'; [field: string]: unknown }) => input as unknown as Parameters<Engine['tool']['call']>[0]
 
@@ -401,10 +409,17 @@ test('Linux Claude Code app: desktop pane draws, selects, opens with the default
   expect(await texts(ui)).toMatch(/"truncate-start"},"children":\["README.md"\]/)
   const sent = await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } })
   expect(JSON.stringify(sent)).toContain(`${root}/README.md`)
+  // Ramzi's patch: the double-click opens the Preview tab, whose open button opens the default app.
   await ui.post({ press: `${root}/README.md` }, { in: `hit:${root}/README.md` })
+  await clock.settle()
+  expect(ran.some(a => opensDefault(a))).toBe(false)
+  const preview = await previewTab($)
+  await clock.settle()
+  await tap(preview, 'pv-open')
   await clock.settle()
   expect(ran).toContainEqual(DEFAULT_OPEN(`${root}/README.md`))
   expect(ran.some(a => a[0] === 'setsid' || a[0] === 'gio')).toBe(false)
+  await preview.unmount()
   await $.tool.call({ tool: 'Bash', command: 'echo hi >> src/a.ts' })
   await clock.settle()
   const finds = ran.filter(a => a[0] === 'find')
@@ -1763,7 +1778,8 @@ for (const [surface, os] of [['terminal', 'linux'], ['desktop', 'linux'], ['term
     ran.length = 0
     const zone = { in: surface === 'desktop' ? `hit:${root}/a.md` : 'rows' }
     await ui.post({ press: `${root}/a.md` }, zone)
-    await ui.post({ press: `${root}/a.md` }, zone)
+    // Ramzi's patch: on the desktop a double-click previews, so o opens it with Open with.
+    await ui.post(surface === 'desktop' ? { key: 'o' } : { press: `${root}/a.md` }, zone)
     await clock.settle()
     expect(ran).toEqual([['toast', 'Open with: editor requires tmux or herdr on Linux. Clear Open with to use the default app, or set a custom command.']])
     await ui.unmount()
@@ -2021,28 +2037,6 @@ test('open with preview: End shows the last screen, an edit reloads the file, a 
   await clock.settle()
   expect(await texts(again)).toContain('doc.md')
   await again.unmount()
-})
-
-test('open with preview on desktop: the whole file is drawn and the wheel goes to the app', { timeoutMs: 20_000, options: { open: 'preview' } }, async ($, on) => {
-  const root = '/home/k/proj'
-  const body = Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n')
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', status: '', numstat: '', dirs: { [root]: [['a.ts', 'file']] }, files: { [`${root}/a.ts`]: body } }, [])
-  const appScrolls: number[] = []
-  on('ui.scroll', (_$, e) => (appScrolls.push(e.by), {}))
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
-  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props })
-  await ui.post({ press: `${root}/a.ts` }, { in: `hit:${root}/a.ts` })
-  await ui.post({ press: `${root}/a.ts` }, { in: `hit:${root}/a.ts` })
-  await clock.settle()
-  const shown = JSON.stringify(await ui.drawn())
-  expect(shown).toContain('line 0')
-  expect(shown).toContain('line 199')
-  const wheel = { component: 'Pane', requestId: 'file-tree', by: 5, offset: 5, bodyRows: 20, contentRows: 202, origin: { kind: 'person' } } satisfies UiScrollInput
-  expect(await $.ui.scroll(wheel)).toEqual({})
-  expect(appScrolls).toEqual([5])
-  await ui.unmount()
 })
 
 test('an older directory listing never overwrites a newer one', { timeoutMs: 20_000 }, async ($, on) => {
@@ -3700,26 +3694,6 @@ test('terminal: a deleted file stays in its folder as a struck ghost row with it
   await ui.unmount()
 })
 
-test('desktop: a diff draws native rows with old and new line numbers, +/- markers, tinted added and removed rows and a hunk divider, not the engine Code element', { timeoutMs: 20_000 }, async ($, on) => {
-  const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.ts', 'file']] }, status: '## main\0 M a.ts\0', numstat: '', files: { '/home/k/proj/a.ts': 'const a = 1\nconst b = 3\nconst c = 4\n' }, patch: 'diff --git a/a.ts b/a.ts\nindex 1..2 100644\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n const a = 1\n-const b = 2\n+const b = 3\n const c = 4\n' }, [])
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
-  await clock.settle()
-  await ui.post({ press: `${root}/a.ts` }, { in: `hit:${root}/a.ts` })
-  await clock.settle()
-  await ui.post({ key: 'd' }, { in: `hit:${root}/a.ts` })
-  await clock.settle()
-  const shown = JSON.stringify(await ui.drawn())
-  expect(shown).not.toContain('"format":"diff"')
-  expect(shown).toContain('"children":["@@ -1,3 +1,3 @@"]')
-  expect(shown).toContain('"children":["const b = 2"]')
-  expect(shown).toContain('"children":["const b = 3"]')
-  expect(shown).toMatch(/"children":\["2"\][\s\S]*"children":\["-"\][\s\S]*"children":\["2"\][\s\S]*"children":\["\+"\]/)
-  await ui.unmount()
-})
-
 test('m sorts each level by the value column once every value on that level is known, newest first, folders first', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
   const root = '/home/k/proj'
   const clock = world(on, { ...ICON_WORLD(root), mtimes: { [`${root}/README.md`]: 1_700_000_000_000, [`${root}/logo.png`]: 1_700_000_900_000, [`${root}/.gitignore`]: 1_700_000_500_000 } }, [])
@@ -3974,26 +3948,6 @@ test('desktop jump mode keeps a keyboard zone with no matches, so Backspace and 
   await ui.unmount()
 })
 
-test('desktop folder diff counts and draws ++x and --x content lines as added and removed, not as file headers', { timeoutMs: 20_000 }, async ($, on) => {
-  const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir']], [`${root}/src`]: [['a.c', 'file']] }, status: '## main\0 M src/a.c\0', numstat: '1\t1\tsrc/a.c\0', files: { '/home/k/proj/src/a.c': 'int x;\n++counter;\n' }, patch: 'diff --git a/src/a.c b/src/a.c\nindex 1..2 100644\n--- a/src/a.c\n+++ b/src/a.c\n@@ -1,2 +1,2 @@\n int x;\n---counter;\n+++counter;\n' }, [])
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
-  await clock.settle()
-  await ui.post({ press: `${root}/src` }, { in: `hit:${root}/src` })
-  await clock.settle()
-  await ui.post({ key: 'd' }, { in: `hit:${root}/src` })
-  await clock.settle()
-  const shown = JSON.stringify(await ui.drawn())
-  expect(shown).toContain('"children":[" +1"]')
-  expect(shown).toContain('"children":[" -1"]')
-  expect(shown).toContain('"children":["++counter;"]')
-  expect(shown).toContain('"children":["--counter;"]')
-  expect(shown).toMatch(/"children":\["-"\][\s\S]*"children":\["--counter;"\][\s\S]*"children":\["\+"\][\s\S]*"children":\["\+\+counter;"\]/)
-  await ui.unmount()
-})
-
 test('Windows z jump: zoxide backslash paths are normalised, a parent-only fragment does not match, and Enter re-roots inside the drive', { timeoutMs: 20_000, options: { glyphs: 'plain' } }, async ($, on) => {
   const root = 'C:/Users/k/proj'
   const clock = world(on, {
@@ -4028,8 +3982,6 @@ test('Windows z jump: zoxide backslash paths are normalised, a parent-only fragm
 for (const [surface, options, want] of [
   ['terminal', { open: 'preview' }, 'back'],
   ['terminal', { open: 'preview', edit: 'nvim +{line} {path}' }, 'edit'],
-  ['desktop', { open: 'preview' }, 'back'],
-  ['desktop', { open: 'preview', edit: 'nvim +{line} {path}' }, 'back'],
 ] as const) {
   test(`${surface} preview with ${options.edit ? 'an editor' : 'no editor'}: focus goes to "${want}", which is drawn as the only autofocus`, { timeoutMs: 20_000, options }, async ($, on) => {
     const root = '/home/k/proj'
@@ -4038,7 +3990,7 @@ for (const [surface, options, want] of [
     await clock.settle()
     const ui = await $.ui.mount({ plugin: 'file-tree', surface, component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
     await clock.settle()
-    const where = surface === 'desktop' ? `hit:${root}/a.ts` : 'rows'
+    const where = 'rows'
     await ui.post({ press: `${root}/a.ts` }, { in: where })
     await ui.post({ press: `${root}/a.ts` }, { in: where })
     await clock.advance(200)
@@ -4368,11 +4320,17 @@ for (const surface of ['terminal', 'desktop'] as const) {
     else expect(JSON.stringify(await ui.drawn())).toContain('"children":["2 "]')
     await (surface === 'desktop' ? tap(ui, 'outside') : ui.post({ key: 'w' }, { in: 'rows' }))
     await clock.settle()
-    const listed = await texts(ui)
+    // Ramzi's patch: on the desktop the list shows in the Preview tab, with no diff or open button.
+    const where = surface === 'desktop' ? await previewTab($) : ui
+    await clock.settle()
+    const listed = await texts(where)
     expect(listed).toContain('~/other/out.md\\n~/other/nb.ipynb')
     expect(listed).toContain('2 files Claude wrote outside the repo this session')
     expect(listed).not.toContain('shell.md')
-    expect(await ui.find({ key: 'pv-d' })).toBeUndefined()
+    expect(await where.find({ key: 'pv-d' })).toBeUndefined()
+    expect(listed).not.toContain('button-pv-diff')
+    expect(listed).not.toContain('button-pv-open')
+    if (where !== ui) await where.unmount()
     await ui.unmount()
   })
 }
@@ -4592,11 +4550,14 @@ test('the contents toggle searches file contents, groups matches per file, opens
   const drawn = JSON.stringify(await desktop.drawn())
   expect(drawn).toContain(`hit:grep:1:${root}/b.md`)
   expect(drawn).toMatch(/first 150 of \d+ rows; keep typing to narrow/)
+  // Ramzi's patch: on the desktop a hit opens the Preview tab, the tree staying in its own.
   await desktop.post({ press: `grep:3:${root}/b.md` }, { in: `hit:grep:3:${root}/b.md` })
   await clock.settle()
-  expect(JSON.stringify(await desktop.drawn())).toContain('pv-head')
-  await desktop.press({ key: 'back' })
+  expect(opens.some(o => has(o, 'id') && o.id === 'file-preview')).toBe(true)
+  const tabbed = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-preview', props: paneProps(60) })
   await clock.settle()
+  expect(JSON.stringify(await tabbed.drawn())).toContain('pv-head')
+  await tabbed.unmount()
   await ui.input({ key: 'q', text: '', kind: 'change' })
   await clock.settle()
   expect(treeRows(await ui.drawn()).rows.some(r => r.id.startsWith('grep:'))).toBe(false)
@@ -5433,9 +5394,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     expect(opens.slice(before).some(o => has(o, 'id') && o.id === 'file-tree')).toBe(true)
     if (surface === 'desktop') {
-      expect(JSON.stringify(await pane.drawn())).toMatch(/"source":"line 38\\nline 39[^"]*","path":"\/home\/k\/proj\/src\/a\.ts","startLine":38/)
-      await pane.press({ key: 'back' })
+      // Ramzi's patch: the reference opens the Preview tab, split at its line.
+      const preview = await previewTab($)
       await clock.settle()
+      expect(JSON.stringify(await preview.drawn())).toMatch(/"source":"line 38\\nline 39[^"]*","path":"\/home\/k\/proj\/src\/a\.ts","startLine":38/)
+      await preview.unmount()
       const term = await $.ui.mount({ plugin: 'file-tree', surface: 'terminal', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
       await clock.settle()
       expect(treeRows(await term.drawn()).active).toBe(`${root}/src/a.ts`)
@@ -5499,7 +5462,7 @@ test('a reply reference pressed on the terminal while a full diff is open replac
 
 for (const [surface, groups, want] of [
   ['terminal', 'folder', ['── lib/ (1)', 'lib/a.ts', '── src/ (2)', 'src/a.ts', 'src/b.ts', '── tests, builds and generated (2)', 'package-lock.json', 'tests/x.test.ts']],
-  ['desktop', 'folder', ['group lib/ (1)', 'file lib/a.ts', 'group src/ (2)', 'file src/a.ts', 'file src/b.ts', 'group tests, builds and generated (2)', 'file package-lock.json', 'file tests/x.test.ts']],
+  ['desktop', 'folder', ['── lib/ (1)', 'lib/a.ts', '── src/ (2)', 'src/a.ts', 'src/b.ts', '── tests, builds and generated (2)', 'package-lock.json', 'tests/x.test.ts']],
   ['terminal', 'kind', ['── source (3)', 'src/b.ts', 'lib/a.ts', 'src/a.ts', '── tests, builds and generated (2)', 'package-lock.json', 'tests/x.test.ts']],
   ['terminal', 'off', ['src/b.ts', 'package-lock.json', 'lib/a.ts', 'tests/x.test.ts', 'src/a.ts']],
 ] as const) {
@@ -5516,8 +5479,12 @@ for (const [surface, groups, want] of [
     await ui.post({ key: 'd' }, { in: surface === 'desktop' ? `hit:${root}/lib` : 'rows' })
     await clock.settle()
     const tree = await ui.drawn()
-    if (surface === 'desktop') expect(svgs(tree).map(s => s.alt).filter(a => a.startsWith('group ') || a.startsWith('file '))).toEqual([...want])
-    else {
+    if (surface === 'desktop') {
+      const preview = await previewTab($)
+      await clock.settle()
+      expect(segTitles(await preview.drawn())).toEqual([...want])
+      await preview.unmount()
+    } else {
       const preview = rowsProps(clientProps(tree, 'rows')).preview
       expect(preview?.segments?.map(g => g.title).filter(Boolean)).toEqual([...want])
     }
@@ -5576,9 +5543,12 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     await clock.advance(100)
     await clock.settle()
-    const drawn = await ui.drawn()
+    const preview = surface === 'desktop' ? await previewTab($) : null
+    await clock.settle()
+    const drawn = await (preview ?? ui).drawn()
+    await preview?.unmount()
     if (surface === 'desktop') {
-      const code = every(drawn, n => has(n, 'type') && n.type === 'Code').map(n => propsOf(n))
+      const code = codes(drawn)
       const at = code.find(c => has(c, 'startLine') && c.startLine === 1498)
       expect(has(at, 'source') && String(at.source).startsWith('line 1498 ')).toBe(true)
       const above = code.find(c => has(c, 'source') && String(c.source).includes('line 1497 '))
@@ -6817,26 +6787,6 @@ test('open with on linux: the command runs detached, like the default opener, a 
   await ui.unmount()
 })
 
-test('open with preview on desktop: the file is drawn by the pane itself, with no Client between', { timeoutMs: 20_000, options: { open: 'preview' } }, async ($, on) => {
-  const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', status: '', numstat: '', dirs: { [root]: [['a.md', 'file'], ['a.ts', 'file']] }, files: { [`${root}/a.md`]: '# Title\n\nSome prose.', [`${root}/a.ts`]: 'const a = 1' } }, [])
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
-  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props })
-  for (const file of ['a.md', 'a.ts']) {
-    await ui.post({ press: `${root}/${file}` }, { in: `hit:${root}/${file}` })
-    await ui.post({ press: `${root}/${file}` }, { in: `hit:${root}/${file}` })
-    await clock.settle()
-    const shown = JSON.stringify(await ui.drawn())
-    expect(shown).toContain(file === 'a.md' ? '"type":"Markdown"' : '"type":"Code"')
-    expect(shown).not.toContain('"key":"rows"')
-    await ui.press({ key: 'back' })
-    await clock.settle()
-  }
-  await ui.unmount()
-})
-
 // Ramzi's patch: the desktop fits its toolbar in pixels (a 24 px icon, about 7 px a name letter), so it
 // keeps more buttons than the column count did; 27 columns still folds auto-collapse but keeps shimmer.
 test('desktop: a narrow pane drops toolbar buttons in the same order as the terminal, and the Clawd shimmer button outlasts auto-collapse, size and fold', { timeoutMs: 20_000 }, async ($, on) => {
@@ -7040,13 +6990,15 @@ test('a cloud session draws no Client: rows, the root, the header buttons and th
   expect(every(await ui.drawn(), n => has(n, 'type') && n.type === 'Svg').length, 'the rows keep their pictures').toBeGreaterThan(0)
   for (const key of [`press:${root}/README.md`, `press:${root}/src`, 'button-hidden', 'button-up', 'root']) expect(isButton(await ui.drawn(), key), `${key} is a Button`).toBe(true)
 
-  // A row's name: a click selects it as the reference, a second opens it, as on the click layer.
+  // A row's name: a click selects it as the reference, a second opens it in the Preview tab, as a
+  // double-click on the click layer does.
+  const since = opens.length
   await ui.press({ key: `press:${root}/README.md` })
   await clock.settle()
   expect(await noteIds($), 'a press selects the row').toEqual([`${root}/README.md`])
   await ui.press({ key: `press:${root}/README.md` })
   await clock.settle()
-  expect(ran, 'a second press opens it').toContainEqual(DEFAULT_OPEN(`${root}/README.md`))
+  expect(tabOpens(since), 'a second press opens the Preview tab').toEqual(['Preview · README.md'])
   // A folder's name opens the folder.
   expect(deskRows(await ui.drawn())).not.toContain(`${root}/src/a.ts`)
   await ui.press({ key: `press:${root}/src` })
@@ -7074,4 +7026,236 @@ test('a cloud session draws no Client: rows, the root, the header buttons and th
   expect(await noteIds($), 'its ✕ unselects it').toEqual([])
   await band.unmount()
   await ui.unmount()
+})
+
+// Ramzi's patch: the desktop's Preview tab (previewtab.tsx): a pane of its own, opened on demand, that
+// follows the tree's selection.
+const TAB_WORLD = (root: string, extra: Partial<World> = {}): World => ({
+  os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root,
+  dirs: { [root]: [['src', 'dir'], ['a.ts', 'file'], ['b.md', 'file'], ['c.ts', 'file'], ['logo.png', 'file'], ['pic.svg', 'file'], ['tool.bin', 'file']], [`${root}/src`]: [['d.ts', 'file']] },
+  status: '## main\0 M c.ts\0', numstat: '1\t1\tc.ts\0',
+  files: {
+    [`${root}/a.ts`]: 'const a = 1\nconst b = 2',
+    [`${root}/b.md`]: '# Title\n\nSome prose.',
+    [`${root}/c.ts`]: 'const c = 3\n',
+    [`${root}/pic.svg`]: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>',
+    [`${root}/tool.bin`]: 'ELF\0\0\0',
+  },
+  patch: 'diff --git a/c.ts b/c.ts\nindex 1..2 100644\n--- a/c.ts\n+++ b/c.ts\n@@ -1 +1 @@\n-const c = 2\n+const c = 3\n',
+  ...extra,
+})
+
+async function tabStart($: Engine, on: On, extra: Partial<World> = {}) {
+  const root = '/home/k/proj'
+  const w = TAB_WORLD(root, extra)
+  const clock = world(on, w, [])
+  const since = opens.length
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  await clock.advance(1000)
+  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
+  await clock.settle()
+  const hit = (name: string) => ({ in: `hit:${root}/${name}` })
+  const click = async (name: string) => {
+    await ui.post({ press: `${root}/${name}` }, hit(name))
+    await clock.settle()
+    await clock.advance(1000)
+  }
+  const double = async (name: string) => {
+    await ui.post({ press: `${root}/${name}` }, hit(name))
+    await ui.post({ press: `${root}/${name}` }, hit(name))
+    await clock.settle()
+  }
+  return { root, w, clock, since, ui, hit, click, double }
+}
+
+test('desktop Preview tab: never opened at the start nor by a click, a double-click opens it on the file with line numbers, and it follows the selection', { timeoutMs: 20_000 }, async ($, on) => {
+  const { clock, since, ui, hit, click, double } = await tabStart($, on)
+  expect(tabOpens(since), 'the start opens no Preview tab').toEqual([])
+  await click('a.ts')
+  expect(tabOpens(since), 'a click only selects').toEqual([])
+  await double('a.ts')
+  expect(tabOpens(since)).toEqual(['Preview · a.ts'])
+  const preview = await previewTab($)
+  await clock.settle()
+  const shown = JSON.stringify(await preview.drawn())
+  expect(shown).toContain('"key":"pv-head"')
+  expect(shown).toContain('"source":"const a = 1\\nconst b = 2","path":"/home/k/proj/a.ts","startLine":1')
+  // Its header buttons are drawn pictures in the rounded outline, plain and grey under the pointer.
+  const pics = svgs(await preview.drawn())
+  const next = pics.filter(x => x.alt === 'next file')
+  expect(next.some(x => /rx="6" fill="none" stroke="#80808080"/.test(x.source))).toBe(true)
+  expect(next.some(x => /rx="6" fill="#8080802e"/.test(x.source))).toBe(true)
+  // At the first file there is no previous one: its button is drawn faint and takes no grey.
+  const prev = pics.filter(x => x.alt === 'previous file' && x.source.includes('rx="6"'))
+  expect(prev.length).toBe(2)
+  expect(prev.every(x => x.source.includes('fill="none"'))).toBe(true)
+  // j in the tree moves the selection, and the tab follows it, retitled.
+  await ui.post({ key: 'j' }, hit('a.ts'))
+  await clock.settle()
+  const md = JSON.stringify(await preview.drawn())
+  expect(md).toContain('"type":"Markdown"')
+  expect(md).toContain('# Title')
+  expect(tabOpens(since).at(-1)).toBe('Preview · b.md')
+  await preview.unmount()
+  await ui.unmount()
+})
+
+test('desktop Preview tab: space on the cursor file opens it, space on a folder still toggles it, and previous and next step through the visible files, moving the selection the prompt names', { timeoutMs: 20_000 }, async ($, on) => {
+  const { root, clock, since, ui, hit, click } = await tabStart($, on)
+  await click('src')
+  expect(tabOpens(since)).toEqual([])
+  expect(JSON.stringify(await ui.drawn()), 'a click opens the folder').toContain(`hit:${root}/src/d.ts`)
+  await ui.post({ key: ' ' }, hit('src'))
+  await clock.settle()
+  expect(tabOpens(since), 'space on a folder opens no preview').toEqual([])
+  expect(JSON.stringify(await ui.drawn()), 'space on a folder toggles it').not.toContain(`hit:${root}/src/d.ts`)
+  await click('b.md')
+  await ui.post({ key: ' ' }, hit('b.md'))
+  await clock.settle()
+  expect(tabOpens(since)).toEqual(['Preview · b.md'])
+  const preview = await previewTab($)
+  await clock.settle()
+  await tap(preview, 'pv-next')
+  await clock.settle()
+  expect(JSON.stringify(await preview.drawn())).toContain('"source":"const c = 3","path":"/home/k/proj/c.ts"')
+  const sent = JSON.stringify(await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } }))
+  expect(sent, 'next moved the selection the prompt names').toContain(`${root}/c.ts`)
+  await tap(preview, 'pv-prev')
+  await tap(preview, 'pv-prev')
+  await clock.settle()
+  expect(JSON.stringify(await preview.drawn()), 'previous skips the open folder and stops at the first file').toContain('"source":"const a = 1\\nconst b = 2"')
+  await tap(preview, 'pv-prev')
+  await clock.settle()
+  expect(JSON.stringify(await preview.drawn())).toContain('"source":"const a = 1\\nconst b = 2"')
+  await preview.unmount()
+  await ui.unmount()
+})
+
+test('desktop Preview tab: a file Claude changed opens on its diff as the engine Code diff, the diff button goes back to the file, a git change alone opens on the file, and d opens the diff', { timeoutMs: 20_000 }, async ($, on) => {
+  const { root, clock, since, ui, hit, click, double } = await tabStart($, on)
+  await double('c.ts')
+  const preview = await previewTab($)
+  await clock.settle()
+  const file = JSON.stringify(await preview.drawn())
+  expect(file, 'a git change alone opens on the file').toContain('"source":"const c = 3"')
+  expect(file, 'and offers its diff').toContain('button-pv-diff')
+  await tap(preview, 'pv-diff')
+  await clock.settle()
+  const diff = codes(await preview.drawn()).find(c => has(c, 'format') && c.format === 'diff')
+  expect(has(diff, 'source') && String(diff.source)).toContain('-const c = 2\n+const c = 3')
+  await tap(preview, 'pv-diff')
+  await clock.settle()
+  expect(codes(await preview.drawn()).some(c => has(c, 'format'))).toBe(false)
+  // Claude's write leaves its dot, and selecting the file then opens it on its diff.
+  await $.tool.call({ tool: 'Write', file_path: `${root}/c.ts`, content: 'const c = 3\n' })
+  await clock.settle()
+  await click('a.ts')
+  expect(JSON.stringify(await preview.drawn()), 'a.ts has no change, so no diff button').not.toContain('button-pv-diff')
+  await click('c.ts')
+  expect(codes(await preview.drawn()).some(c => has(c, 'format') && c.format === 'diff')).toBe(true)
+  // d in the tree shows the diff of the cursor's file in the tab, and d again shows the file.
+  await click('a.ts')
+  await ui.post({ key: 'd' }, hit('a.ts'))
+  await clock.settle()
+  expect(JSON.stringify(await ui.drawn())).not.toContain('pv-head')
+  await click('c.ts')
+  await ui.post({ key: 'd' }, hit('c.ts'))
+  await clock.settle()
+  expect(codes(await preview.drawn()).some(c => has(c, 'format'))).toBe(false)
+  await ui.post({ key: 'd' }, hit('c.ts'))
+  await clock.settle()
+  expect(codes(await preview.drawn()).some(c => has(c, 'format') && c.format === 'diff')).toBe(true)
+  expect(tabOpens(since).length).toBeGreaterThan(0)
+  await preview.unmount()
+  await ui.unmount()
+})
+
+test('desktop Preview tab: a PNG and an SVG draw as one Svg embedding the image, a binary file and a PNG past the cap are one line with type and size, and a folder is a summary of its files and changes', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/proj'
+  const { clock, ui, click, double } = await tabStart($, on, { dirs: { ...TAB_WORLD(root).dirs, [root]: [...(TAB_WORLD(root).dirs[root] ?? []), ['huge.png', 'file']] }, sizes: { [`${root}/huge.png`]: 2_000_000 } })
+  await double('logo.png')
+  const preview = await previewTab($)
+  await clock.settle()
+  const png = svgs(await preview.drawn()).find(x => x.alt === 'logo.png')
+  expect(png?.source).toContain('href="data:image/png;base64,')
+  expect(png?.source.length).toBeLessThanOrEqual(131_072)
+  expect(JSON.stringify(await preview.drawn())).toContain('PNG image, 1×1')
+  await click('pic.svg')
+  const svg = svgs(await preview.drawn()).find(x => x.alt === 'pic.svg')
+  expect(svg?.source).toContain('width="40" height="20"')
+  expect(svg?.source).toContain('href="data:image/svg+xml;base64,')
+  await click('tool.bin')
+  const bin = JSON.stringify(await preview.drawn())
+  expect(bin).toMatch(/binary file \(\.bin\), \d/)
+  expect(codes(await preview.drawn())).toEqual([])
+  // A PNG past the cap the Svg can carry is a line instead.
+  await click('huge.png')
+  const huge = JSON.stringify(await preview.drawn())
+  expect(huge).toContain('too large to show here')
+  expect(svgs(await preview.drawn()).some(x => x.alt === 'huge.png')).toBe(false)
+  // The root folder: its file count, its git counts and the files changed under it.
+  await ui.post({ press: '\u0000root' }, { in: 'hit:root' })
+  await clock.settle()
+  const folder = JSON.stringify(await preview.drawn())
+  expect(folder).toContain('"key":"pv-folder"')
+  expect(folder).toContain('git: 1 modified')
+  expect(folder).toContain('1 changed')
+  expect(folder).toContain('"children":["c.ts"]')
+  await preview.unmount()
+  await ui.unmount()
+})
+
+test('desktop Preview tab: the wheel over it goes to the app, the whole file is drawn, and switching File Tree off closes it', { timeoutMs: 20_000 }, async ($, on) => {
+  const body = Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n')
+  const closed: string[] = []
+  on('ui.close', (_$, e) => {
+    closed.push(e.id)
+    return { value: undefined }
+  })
+  const appScrolls: number[] = []
+  on('ui.scroll', (_$, e) => (appScrolls.push(e.by), {}))
+  const { root, clock, double, w, ui } = await tabStart($, on, { files: { '/home/k/proj/a.ts': body } })
+  await double('a.ts')
+  const preview = await previewTab($)
+  await clock.settle()
+  const shown = JSON.stringify(await preview.drawn())
+  expect(shown).toContain('line 0')
+  expect(shown).toContain('line 199')
+  const wheel = { component: 'Pane', requestId: 'file-preview', by: 5, offset: 5, bodyRows: 20, contentRows: 202, origin: { kind: 'person' } } satisfies UiScrollInput
+  expect(await $.ui.scroll(wheel)).toEqual({})
+  expect(appScrolls).toEqual([5])
+  w.files = { ...w.files, '/home/k/.claude/mods/switches.json': '{"file-tree": false}' }
+  await clock.advance(3_100)
+  expect(closed).toContain('file-preview')
+  expect(closed).toContain('file-tree')
+  expect(root).toBe('/home/k/proj')
+  await preview.unmount()
+  await ui.unmount()
+})
+
+test('the shortcuts overlay lists space and double-click on the desktop and not t, and t but neither of them on the terminal', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/proj'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file']] }, status: '', numstat: '' }, [])
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const desk = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
+  await clock.settle()
+  await desk.press({ key: 'nav-help' })
+  await clock.settle()
+  const panel = JSON.stringify(await desk.find({ key: 'keys-panel' }))
+  for (const word of ['"Space"', '"double-click"', '"right-click"', 'preview the file']) expect(panel).toContain(word)
+  expect(panel).not.toContain('shell in a tmux or herdr pane')
+  await desk.press({ key: 'keys-close' })
+  await desk.unmount()
+  const term = await $.ui.mount({ plugin: 'file-tree', surface: 'terminal', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
+  await clock.settle()
+  await term.post({ key: '?' }, { in: 'rows' })
+  await clock.settle()
+  const rows = await texts(term)
+  expect(rows).toContain('shell in a tmux or herdr pane')
+  expect(rows).toContain('right-click')
+  expect(rows).not.toContain('double-click')
+  expect(rows).not.toContain('preview the file')
+  await term.unmount()
 })

@@ -255,8 +255,6 @@ type Previewing = {
   previewLine: number
   previewed: Preview | null
   previewRows: number
-  previewDesk: boolean
-  previewActs: Map<string, () => void>
   deskLine: { path: string; top: number; scrolled: boolean; line: number } | null
   peeked: Preview | null
   peekWant: { path: string; top: number } | null
@@ -275,8 +273,6 @@ export const previewing: Previewing = {
   previewLine: 1,
   previewed: null,
   previewRows: 20,
-  previewDesk: false,
-  previewActs: new Map<string, () => void>(),
   deskLine: null,
   peeked: null,
   peekWant: null,
@@ -398,3 +394,9 @@ export const metrics: Metrics = {
 export const grep = { key: '', rows: [] as GrepHit[], sel: 0, seq: 0, capped: false, busy: false, note: '', stop: null as (() => void) | null }
 
 export const zjump = { on: false, query: '', sel: 0, rows: [] as string[], seq: 0, held: false, focused: false, when: {} as Record<string, number> }
+
+// Ramzi's patch: the desktop's Preview tab (previewtab.tsx). path is what it shows and seen the tree
+// selection it last followed, so an opener's target (a diff, a search hit, the outside writes) holds
+// until the selection moves; diff shows the changes instead of the file; key names what
+// previewing.previewed holds for it; title is the tab's, retitled when the target changes.
+export const tab = { open: false, path: '', seen: '', diff: false, key: '', title: '' }

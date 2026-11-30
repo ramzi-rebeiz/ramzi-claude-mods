@@ -9,7 +9,8 @@ import { patch, get } from './store'
 import { PANE } from './consts'
 import { picks, copyPaths, markRow } from './select'
 import { scopeSearch } from './search'
-import { loadPreview, parkPreview, diffFile } from './preview'
+import { readPreview, diffFile } from './preview'
+import { deskPreview, showTab } from './previewtab'
 import { openTerminal } from './editor'
 import { toggleGuard } from './guard'
 
@@ -183,12 +184,12 @@ export async function openHit($: EngineInterface, h: GrepHit, surface?: RenderSu
   mapping.mapLock = null
   const line = h.line || (grep.rows.find(r => r.path === h.path && r.line)?.line ?? 1)
   const top = Math.max(0, line - 3)
-  if (surface === 'desktop' || ui.nativeScroll) {
+  // Ramzi's patch: on the desktop a hit opens the Preview tab at its line.
+  if (surface === 'desktop' || deskPreview()) {
     await revealPaths($, [h.path])
-    await loadPreview($, h.path, line)
     previewing.deskLine = { path: h.path, top, scrolled: false, line }
-    await patch($, cur => ({ preview: h.path, previewTop: Math.max(0, top - (previewing.previewed?.first ?? 0)), cursor: h.path, selected: h.path, expanded: [...new Set([...cur.expanded, ...ancestorsOf(h.path, cur.root)])] }))
-    $.clock.after(100, () => parkPreview($))
+    await patch($, cur => ({ cursor: h.path, selected: h.path, expanded: [...new Set([...cur.expanded, ...ancestorsOf(h.path, cur.root)])] }))
+    await showTab($, h.path, { diff: false, loaded: await readPreview($, h.path, 1, line) })
     return
   }
   await revealPaths($, [h.path])

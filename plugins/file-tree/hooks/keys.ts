@@ -3,7 +3,8 @@ import type { EngineInterface, RenderSurface } from 'claude-code'
 import { ui } from './state'
 import { PANE } from './consts'
 
-export type ShortcutKey = { key: string; label: string; terminal?: true }
+// Ramzi's patch: desk marks a key the desktop alone has, as terminal marks one the terminal alone has.
+export type ShortcutKey = { key: string; label: string; terminal?: true; desk?: true }
 export type ShortcutGroup = { title: string; keys: ShortcutKey[] }
 
 const GROUPS: readonly ShortcutGroup[] = [
@@ -14,7 +15,8 @@ const GROUPS: readonly ShortcutGroup[] = [
       { key: 'h / l', label: 'collapse or parent / expand' },
       { key: 'o, Enter', label: 'open a file or toggle a folder' },
       { key: 'z', label: 'jump to a folder' },
-      // Ramzi's patch: no Space row: it named a preview only one other system has.
+      // Ramzi's patch: space and a double-click open the desktop's Preview tab (previewtab.tsx).
+      { key: 'Space', label: 'preview the file', desk: true },
     ],
   },
   {
@@ -31,6 +33,7 @@ const GROUPS: readonly ShortcutGroup[] = [
     keys: [
       { key: 'd', label: 'diff' },
       { key: 'click', label: 'select one row' },
+      { key: 'double-click', label: 'preview a file, open a folder as the root', desk: true },
       // Ramzi's patch: ctrl+click alone, on Windows and Linux.
       { key: 'ctrl+click', label: 'add or drop a row' },
       { key: 'shift+click', label: 'select the range from the anchor' },
@@ -40,7 +43,8 @@ const GROUPS: readonly ShortcutGroup[] = [
       { key: 'u', label: 'copy the name' },
       // Ramzi's patch: right-click no longer copies; it offers the entry on GitHub.
       { key: 'right-click', label: 'open on GitHub; with shift, copy the path' },
-      { key: 't', label: 'shell in a tmux or herdr pane' },
+      // Ramzi's patch: the desktop app never runs Claude inside tmux or herdr, so t only says so there.
+      { key: 't', label: 'shell in a tmux or herdr pane', terminal: true },
       { key: 'x', label: "guard from Claude's edits" },
       { key: 'w', label: 'files written outside the repo' },
       // Ramzi's patch: the key that clears the dots on Claude's changes.
@@ -75,7 +79,7 @@ const SCROLL_KEYS: ReadonlySet<string> = new Set(['up', 'down', 'j', 'k', 'pageu
 let deskKeysAt = 0
 
 export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
-  return GROUPS.map(g => ({ title: g.title, keys: g.keys.filter(k => !desktop || !k.terminal) })).filter(g => g.keys.length > 0)
+  return GROUPS.map(g => ({ title: g.title, keys: g.keys.filter(k => (desktop ? !k.terminal : !k.desk)) })).filter(g => g.keys.length > 0)
 }
 
 export function shortcutRows(accent: string, muted: string): RowSpec[] {

@@ -117,8 +117,7 @@ export const DESK = {
   edge: '#80808040',
   toolOn: '#3b82f633',
   cursor: '#4b8ef01f',
-  addBg: '#3fb9502e',
-  delBg: '#ef53502e',
+  // Ramzi's patch: no addBg or delBg: they tinted the desktop's own diff rows, now the engine's Code diff.
 } as const
 
 const ANSI: Record<number, string> = {
