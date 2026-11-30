@@ -920,6 +920,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const chip = (await pane.findAll({ type: 'Svg' })).find(x => String(x.props.alt).startsWith('bar '))
       expect(String(chip?.props.source ?? ''), 'the word chat inside the eye button').toMatch(/>chat</)
       expect(await pane.find({ key: 'band-toggle' }), 'the click layer').toBeDefined()
+      // A Box's hover grey has square corners past the rounded outline; the grey is a rounded picture.
+      expect((await pane.find({ key: 'band-toggle-box' }))?.props.hover, 'no square hover background').toBeUndefined()
+      const fill = (await pane.findAll({ type: 'Svg' })).find(x => /rx="6" fill="#8080802e"/.test(String(x.props.source)))
+      expect(fill, 'a rounded hover fill').toBeDefined()
     }
     expect(await eye(), 'shown: open eye / ◉ chat').toBe(surface === 'desktop' ? 'bar shown in chat' : '◉ chat')
 

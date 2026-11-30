@@ -82,6 +82,13 @@ function iconSvg(icon: string, color: string, size: number) {
 function toggleSvg(on: boolean) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="22" viewBox="0 0 36 22"><rect x="1" y="2" width="34" height="18" rx="9" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 26 : 10}" cy="11" r="7" fill="#ffffff"/></svg>`
 }
+// The grey a control takes under the pointer, as a picture of the control's own rounded shape:
+// a Box's hover background has square corners that stick out past the outline.
+function hoverSvg(w: number, h: number, x: number, y: number, rw: number, rh: number, rx: number) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${rx}" fill="#8080802e"/></svg>`
+}
+const EYE_HOVER = hoverSvg(26, 22, 1, 1, 24, 20, 6)
+const TOGGLE_HOVER = hoverSvg(36, 22, 1, 2, 34, 18, 9)
 function eyeSvg(shown: boolean, dim: boolean) {
   const color = dim ? DIM : INK
   return `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="22" viewBox="0 0 26 22"><rect x="1" y="1" width="24" height="20" rx="6" fill="none" stroke="${DIM}" stroke-width="1"/><g transform="translate(6 4) scale(0.5833)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? ICONS.eye : ICONS.eyeOff}</g></svg>`
@@ -593,10 +600,14 @@ export const register: Register = on => {
 
     // A drawn picture with a Client layer over it: the layer takes the click. The picture's
     // key carries its state, so a flip draws the new one.
-    const hitBox = (key: string, state: string, source: string, alt: string, width: number, height: number) =>
+    // The hover grey is the hidden, unkeyed picture after it, revealed under the pointer.
+    const hitBox = (key: string, state: string, source: string, alt: string, width: number, height: number, fill: string) =>
       Svg && Client ? (
-        <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center" hover={{ backgroundColor: '#8080802e' }}>
+        <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
           <Svg key={`${key}-pic-${state}`} source={source} alt={alt} width={width} height={height} />
+          <Box display="none" hover={{ display: 'flex' }} position="absolute" top={0} left={0}>
+            <Svg source={fill} alt="" width={width} height={height} />
+          </Box>
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
           </Box>
@@ -684,11 +695,11 @@ export const register: Register = on => {
             {controls ? (
               <Box flexDirection="row" alignItems="center" flexShrink={0} width={DRAWN_CONTROLS_COLS}>
                 <Box flexShrink={0} width={DRAWN_EYE_COLS} flexDirection="row" justifyContent="flex-end">
-                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, eyeSvg(!hidden, false), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 22) : null}
-                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', eyeSvg(up, false), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 22) : null}
+                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, eyeSvg(!hidden, false), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 22, EYE_HOVER) : null}
+                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', eyeSvg(up, false), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 22, EYE_HOVER) : null}
                 </Box>
                 <Box flexShrink={0} width={DRAWN_SWITCH_COLS} flexDirection="row" justifyContent="flex-end">
-                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 36, 22) : null}
+                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 36, 22, TOGGLE_HOVER) : null}
                 </Box>
               </Box>
             ) : null}

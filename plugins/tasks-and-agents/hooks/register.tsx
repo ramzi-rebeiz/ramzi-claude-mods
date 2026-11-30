@@ -65,6 +65,12 @@ const eyeChipSvg = (open: boolean, label: boolean) => {
   const w = eyeChipW(label)
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${EYE_CHIP_H}" viewBox="0 0 ${w} ${EYE_CHIP_H}"><style>.r{stroke:#80808080}.t{fill:#6b6b6b}@media (prefers-color-scheme: dark){.t{fill:#a3a3a3}}</style><rect class="r" x="0.5" y="0.5" width="${w - 1}" height="${EYE_CHIP_H - 1}" rx="6" fill="none"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? EYE_ON : EYE_OFF}</g>${label ? `<text class="t" x="24" y="14" font-family="${FONT}" font-size="12">chat</text>` : ''}</svg>`
 }
+// The grey an eye chip takes under the pointer, in the chip's own rounded shape: a Box's hover
+// background has square corners that stick out past the outline.
+const eyeChipHover = (label: boolean) => {
+  const w = eyeChipW(label)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${EYE_CHIP_H}" viewBox="0 0 ${w} ${EYE_CHIP_H}"><rect x="0.5" y="0.5" width="${w - 1}" height="${EYE_CHIP_H - 1}" rx="6" fill="#8080802e"/></svg>`
+}
 // The task bar is a purple gradient, light at the start and deep at the head (after Johnny's Savvy Progress).
 const P_LIGHT = '#c4b5fd'
 const P_MID = '#8b5cf6'
@@ -1983,8 +1989,11 @@ export const register: Register = on => {
     const bandCols = 8
     const bandButton =
       Svg && Client ? (
-        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} hover={{ backgroundColor: '#8080802e' }}>
+        <Box key="band-toggle-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
           <Svg key={`band-eye-${bandShown ? 'open' : 'shut'}`} source={eyeChipSvg(bandShown, true)} alt={bandShown ? 'bar shown in chat' : 'bar hidden from chat'} width={eyeChipW(true)} height={EYE_CHIP_H} />
+          <Box display="none" hover={{ display: 'flex' }} position="absolute" top={0} left={0}>
+            <Svg source={eyeChipHover(true)} alt="" width={eyeChipW(true)} height={EYE_CHIP_H} />
+          </Box>
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="band-toggle" module="./hit.tsx" props={{ id: 'band-toggle' }} width="100%" height="100%" />
           </Box>
@@ -2091,8 +2100,11 @@ export const register: Register = on => {
     const Client = 'Client' in els ? els.Client : null
     const dismiss =
       Svg && Client ? (
-        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0} hover={{ backgroundColor: '#8080802e' }}>
+        <Box key="band-hide-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
           <Svg key="band-hide-eye" source={eyeChipSvg(true, false)} alt="hide this bar from the chat" width={eyeChipW(false)} height={EYE_CHIP_H} />
+          <Box display="none" hover={{ display: 'flex' }} position="absolute" top={0} left={0}>
+            <Svg source={eyeChipHover(false)} alt="" width={eyeChipW(false)} height={EYE_CHIP_H} />
+          </Box>
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key="band-hide" module="./hit.tsx" props={{ id: 'band-hide' }} width="100%" height="100%" />
           </Box>

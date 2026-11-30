@@ -13,9 +13,9 @@ checks before each push; `CLAUDE.md` also holds Ramzi's standing style preferenc
 | Mod | Opens | What it does | Source |
 | --- | --- | --- | --- |
 | `file-tree` (shown as File Tree) | a side pane, *File Tree*; `/filetree` | an IDE-style tree of the session's folder: git status and line counts, a shimmer on what Claude touches and on every closed folder above it, and marks on what Claude changed | [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), by Kurt Buhler, MIT; copied in `plugins/`, patched (0.18.0) |
-| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.2) |
+| `tasks-and-agents` (shown as Tasks and Agents) | a side pane, *Tasks*; `/tasks-agents`; a band above the prompt | Claude's task list with a progress bar that fills as it ticks steps off, in the pane and above the chat (hidden or shown from the pane), and a live card per subagent | Ben AI ([benai.co](https://www.benai.co)); copied in `plugins/`, patched (0.15.3) |
 | `context-inventory` (shown as Context Inventory) | a side pane, *Context*; `/context-inventory` | the connectors, context files and skills this chat used | Ben AI; copied in `plugins/`, patched (0.6.3) |
-| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.4) |
+| `mods` | `/mods` | a pane that lists every installed mod, with an icon, an eye and an on/off switch for each | Ben AI; copied in `plugins/`, patched (0.6.5) |
 
 ## Renamed ids
 
@@ -95,6 +95,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     0.6.3: the token tip shows only while the pointer is on the mark, drawn over the rows below
     and kept out of the eye and switch columns; the eyes and switches grey under the pointer.
     0.6.4 (2026-11-29): File Tree's tip names its shorter prompt note (about 20-40 tokens).
+    0.6.5 (2026-11-29): the eyes and switches grey under the pointer inside their rounded shape; a
+    Box's hover background had square corners that stuck out past it.
   - `mods` 0.5.10 draws a row for a mod it knows by name only when that mod is installed (Ben
     AI's 0.4.0 draws all seven of his, installed or not). Every installed plugin gets a switch:
     a mod that reads `switches.json` keeps that one (it acts within 3 seconds); any other is
@@ -184,6 +186,8 @@ machine that installed the old ids must uninstall them and install the new ones.
     the pointer; the step tool's definition and brief line say the same in fewer words.
     0.15.2 (2026-11-29): the card's arrow is bold, in the card's colour; a click anywhere on the
     bar opens and closes the step list as the arrow does, and the bar greys under the pointer.
+    0.15.3 (2026-11-29): the eye buttons grey under the pointer inside their rounded outline; a
+    Box's hover background had square corners that stuck out past it.
 
 ## Install
 

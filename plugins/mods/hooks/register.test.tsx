@@ -181,8 +181,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: 'Cache Clock is hidden in every chat.' }), 'note says hidden').toBeDefined()
     // Ramzi's patch: on the desktop app this check found "Hidden" in the old footer; the row's word is
     // the drawn eye's alt there.
-    if (surface === 'desktop') expect((await v.findAll({ type: 'Svg' })).some(p => String((p as Found).props.alt) === 'Cache Clock hidden'), 'the eye reads hidden').toBe(true)
-    else expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
+    if (surface === 'desktop') {
+      expect((await v.findAll({ type: 'Svg' })).some(p => String((p as Found).props.alt) === 'Cache Clock hidden'), 'the eye reads hidden').toBe(true)
+      // A Box's hover grey has square corners past the rounded outline; the grey is a rounded picture.
+      expect((await v.find({ key: 'box-show-cache-clock' }))?.props.hover, 'no square hover background').toBeUndefined()
+      expect((await v.findAll({ type: 'Svg' })).some(p => /rx="6" fill="#8080802e"/.test(String((p as Found).props.source))), 'a rounded hover fill').toBe(true)
+    } else expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
     expect(find('/.claude/mods/.open-cache-clock-sid-123'), 'a band mod needs no open request').toBeUndefined()
 
     await hit(v as never, surface, 'show-cache-clock')
