@@ -11,6 +11,7 @@ import type { FitProps } from './fit'
 import { zjump, grep, ui, settings } from './state'
 import { type GrepHit, grepId } from './grep'
 import { dirname } from './tree'
+import { entryIcon, deskIconInk } from './entry'
 import type { RenderElement } from 'claude-code'
 import type { Edit } from '../types'
 import { ROOT_PRESS } from './consts'
@@ -30,9 +31,9 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
   const deskRow = (p: ReturnType<typeof rowParts>, deskShimmer: boolean) => {
     const r = p.r
     const n = p.n
-    const icon = p.isGuard ? 'x' : nodeIcon(n, p.isRepo)
+    const icon = entryIcon(n, p)
     const tone = tones[p.tone]
-    const iconInk = p.lit ? (tone?.solid ?? accentInk) : p.isGuard ? ink(theme.urgent, DESK.urgent) : ink(p.iconColor, n.kind === 'dir' ? accentInk : mutedInk)
+    const iconInk = p.lit ? (tone?.solid ?? accentInk) : p.isGuard ? ink(theme.urgent, DESK.urgent) : deskIconInk(n, p.iconColor, theme)
     const strike = p.status === 'D' && n.kind !== 'dir'
     const name = p.lit && deskShimmer
       ? <Client key={`lit:${n.id}`} module="./rows.tsx" props={{ rows: [{ id: '', left: clean([{ t: n.name, sh: p.tone, b: p.isBright }]), right: [] }], active: '', activeBg: '', hoverBg: '', tones: rowColors.tones, pointer: false } satisfies RowsProps} />

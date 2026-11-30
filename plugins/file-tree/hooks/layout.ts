@@ -89,11 +89,12 @@ export async function layoutOf($: EngineInterface, v: Look) {
   return { now, hintOn, latest, bright, dimmed, ignored, untracked, width, rows, picked, inSet, grepping, footer, splitRows, room, at, from, pinned, max, shown, deskFrom, drawn, flush }
 }
 
-// How many tree rows fit in the desktop window, from what fit.tsx measured; until it has, the cells
-// left under the chrome: more rows than fit, since a row is taller than a cell, and the window cuts them.
+// How many tree rows fit in the desktop window, from what fit.tsx measured. Until it has, a guess that
+// errs short (a 24 px row is about 1.4 code-font cells): a short guess leaves a gap at the bottom, but
+// an over-count left the last rows past the end of the scroll, where nothing could reach them.
 function deskRoom(cells: number): number {
   const { room, rowCells } = ui.fit
-  return room > 0 && rowCells > 0 ? Math.max(1, Math.floor(room / rowCells + 1e-6)) : Math.max(5, cells)
+  return room > 0 && rowCells > 0 ? Math.max(1, Math.floor(room / rowCells + 1e-6)) : Math.max(5, Math.floor(cells / 1.4))
 }
 
 export type Layout = Awaited<ReturnType<typeof layoutOf>>

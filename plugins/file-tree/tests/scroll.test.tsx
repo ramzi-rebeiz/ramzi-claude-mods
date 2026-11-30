@@ -83,11 +83,11 @@ async function mounted($: Engine, on: On) {
   return { ui, clock, appScrolls }
 }
 
-test('desktop: the search bar and the column headings are drawn above a window of rows that fits the measured room, and the pane is the body\'s height', { timeoutMs: 20_000 }, async ($, on) => {
+test('desktop: the search bar and the column headings are drawn above a window of rows that fits the measured room, and the pane is one row past the body, so the app always has the wheel to give', { timeoutMs: 20_000 }, async ($, on) => {
   const { ui } = await mounted($, on)
   const tree = await ui.drawn()
   expect(rowsIn(tree)).toEqual(Array.from({ length: FITS + 1 }, (_, i) => name(i)))
-  expect((tree as Node).props?.height).toBe(20)
+  expect((tree as Node).props?.height, 'one spare row past the body keeps the wheel coming').toBe(21)
   const keys = order(tree)
   expect(keys.indexOf('search-bar')).toBeGreaterThanOrEqual(0)
   expect(keys.indexOf('sort-header')).toBeGreaterThan(keys.indexOf('search-bar'))

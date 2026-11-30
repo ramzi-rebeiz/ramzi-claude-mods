@@ -79,19 +79,16 @@ const ASK_MS = 10_000
 function iconSvg(icon: string, color: string, size: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] ?? ICONS.box}</svg>`
 }
-function toggleSvg(on: boolean) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="22" viewBox="0 0 36 22"><rect x="1" y="2" width="34" height="18" rx="9" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 26 : 10}" cy="11" r="7" fill="#ffffff"/></svg>`
+// The grey a control takes under the pointer, inside its own rounded shape (style-guide.md); the
+// control redraws with it while hit.tsx reports the pointer over it.
+const HOVER_FILL = '#8080802e'
+function toggleSvg(on: boolean, over = false) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="20" viewBox="0 0 36 20"><rect x="1" y="1" width="34" height="18" rx="9" fill="${on ? SWITCH_ON : SWITCH_OFF}"/><circle cx="${on ? 26 : 10}" cy="10" r="7" fill="#ffffff"/>${over ? `<rect x="1" y="1" width="34" height="18" rx="9" fill="${HOVER_FILL}"/>` : ''}</svg>`
 }
-// The grey a control takes under the pointer, as a picture of the control's own rounded shape:
-// a Box's hover background has square corners that stick out past the outline.
-function hoverSvg(w: number, h: number, x: number, y: number, rw: number, rh: number, rx: number) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${rx}" fill="#8080802e"/></svg>`
-}
-const EYE_HOVER = hoverSvg(26, 22, 1, 1, 24, 20, 6)
-const TOGGLE_HOVER = hoverSvg(36, 22, 1, 2, 34, 18, 9)
-function eyeSvg(shown: boolean, dim: boolean) {
-  const color = dim ? DIM : INK
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="22" viewBox="0 0 26 22"><rect x="1" y="1" width="24" height="20" rx="6" fill="none" stroke="${DIM}" stroke-width="1"/><g transform="translate(6 4) scale(0.5833)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? ICONS.eye : ICONS.eyeOff}</g></svg>`
+// Ramzi's patch: the same eye button as the Tasks band's and File Tree's strip (26 by 20, the outline
+// #80808080, the eye #85858c), so every eye looks alike.
+function eyeSvg(shown: boolean, over = false) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="20" viewBox="0 0 26 20"><rect x="0.5" y="0.5" width="25" height="19" rx="6" fill="${over ? HOVER_FILL : 'none'}" stroke="#80808080"/><g transform="translate(6 3) scale(0.5833)" fill="none" stroke="#85858c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shown ? ICONS.eye : ICONS.eyeOff}</g></svg>`
 }
 
 // hide: has a Shown/Hidden switch. ask: Show also leaves an open request. tip: the slash command.
@@ -145,6 +142,8 @@ let cache: { at: number; rows: Row[] } | null = null
 // Ramzi's patch: the press each pane mod's eye last made in this chat, and the eyes last drawn.
 const asked = new Map<string, { open: boolean; at: number }>()
 let eyesDrawn = ''
+// The control the pointer is on (hit.tsx's { over }), drawn grey.
+let hovered = ''
 
 const NOT_SWITCHABLE = 'Not switchable: it is not installed as a plugin, so only removing its folder turns it off.'
 
@@ -565,9 +564,16 @@ export const register: Register = on => {
     return { element: e.element }
   })
   on('ui.message', async ($, e, next) => {
-    const data = e.data as { press?: unknown } | null
-    if (e.requestId !== PANE || !data || typeof data !== 'object' || data.press !== true) return next(e)
+    const data = e.data as { press?: unknown; over?: unknown } | null
+    if (e.requestId !== PANE || !data || typeof data !== 'object') return next(e)
     const el = e.element
+    if (typeof data.over === 'boolean') {
+      const was = hovered
+      hovered = data.over ? el : hovered === el ? '' : hovered
+      if (hovered !== was) $.ui.invalidate('ui.render')
+      return {}
+    }
+    if (data.press !== true) return next(e)
     if (el.startsWith('toggle-')) await pressToggle($, el.slice('toggle-'.length))
     else if (el.startsWith('show-')) await pressEye($, el.slice('show-'.length))
     else return next(e)
@@ -600,14 +606,11 @@ export const register: Register = on => {
 
     // A drawn picture with a Client layer over it: the layer takes the click. The picture's
     // key carries its state, so a flip draws the new one.
-    // The hover grey is the hidden, unkeyed picture after it, revealed under the pointer.
-    const hitBox = (key: string, state: string, source: string, alt: string, width: number, height: number, fill: string) =>
+    // `draw(over)` is the control's picture, grey while the pointer is on it (hit.tsx reports it).
+    const hitBox = (key: string, state: string, draw: (over: boolean) => string, alt: string, width: number, height: number) =>
       Svg && Client ? (
         <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
-          <Svg key={`${key}-pic-${state}`} source={source} alt={alt} width={width} height={height} />
-          <Box display="none" hover={{ display: 'flex' }} position="absolute" top={0} left={0}>
-            <Svg source={fill} alt="" width={width} height={height} />
-          </Box>
+          <Svg key={`${key}-pic-${state}${hovered === key ? '-over' : ''}`} source={draw(hovered === key)} alt={alt} width={width} height={height} />
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
             <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
           </Box>
@@ -695,11 +698,11 @@ export const register: Register = on => {
             {controls ? (
               <Box flexDirection="row" alignItems="center" flexShrink={0} width={DRAWN_CONTROLS_COLS}>
                 <Box flexShrink={0} width={DRAWN_EYE_COLS} flexDirection="row" justifyContent="flex-end">
-                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, eyeSvg(!hidden, false), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 22, EYE_HOVER) : null}
-                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', eyeSvg(up, false), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 22, EYE_HOVER) : null}
+                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, 26, 20) : null}
+                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, 26, 20) : null}
                 </Box>
                 <Box flexShrink={0} width={DRAWN_SWITCH_COLS} flexDirection="row" justifyContent="flex-end">
-                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', toggleSvg(!off), `${m.title} ${off ? 'off' : 'on'}`, 36, 22, TOGGLE_HOVER) : null}
+                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, 36, 20) : null}
                 </Box>
               </Box>
             ) : null}

@@ -57,6 +57,9 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
   const f = { ...d, ...footerOf($, d) }
   const { t, Box, Text, Client, desk, ground, rowColors, room, grepping, inSet, specs, bar, headerRow, headerRule, overlay, keyRows, deskShortcuts, flush } = f
   const bodyRows = Math.max(1, e.props.scroll?.bodyRows ?? 1)
+  // Ramzi's patch: a pane exactly the body's height left the app nothing to scroll, and the wheel never
+  // reached ui.scroll (File Tree 0.19.0 could not scroll at all); one row more keeps it coming.
+  const SLACK_ROWS = 1
   // Ramzi's patch: on the desktop the pane is exactly the body's height and the tree a window under the
   // search bar and headings, which the plugin moves itself (register.tsx, ui.scroll), so the bar and
   // headings stay put with nothing laid over them. A probe behind the window measures it (fit.tsx).
@@ -69,7 +72,7 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
     </Box>
   ) : desk ? (overlay ? deskShortcuts() : deskTree(f)) : null
   return (
-    <Box flexDirection="column" {...(ui.deskWindow ? { height: bodyRows } : { minHeight: bodyRows })} backgroundColor={ground}>
+    <Box flexDirection="column" {...(ui.deskWindow ? { height: bodyRows + SLACK_ROWS } : { minHeight: bodyRows })} backgroundColor={ground}>
       {headerBar($, f)}
       {moreList(f)}
       {settings.splitAt === 'top' ? split : null}
@@ -91,6 +94,9 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
       {activityRow(f)}
       {footerBar($, f)}
       {hotkeys($, f)}
+      {/* A spare row past the body's end: the pane always has something to scroll, so the app always
+          sends the wheel to ui.scroll, which moves the tree's window and never the pane. */}
+      {ui.deskWindow ? <Box key="scroll-slack" height={SLACK_ROWS} flexShrink={0} /> : null}
     </Box>
   )
 }

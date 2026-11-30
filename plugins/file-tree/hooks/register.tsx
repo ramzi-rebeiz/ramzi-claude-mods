@@ -372,6 +372,8 @@ export const register: Register = (on, options) => {
     // Ramzi's patch: the desktop tree's window is the plugin's (layout.ts), so the pane itself never
     // moves and the search bar above it stays put; a tick moves the window by the rows it asks for.
     if (ui.deskWindow) {
+      // Only the person's wheel and keys move the window; a plugin's $.ui.scroll reveal has no rows to move.
+      if (e.origin.kind !== 'person') return {}
       const t = await get($)
       const to = Math.max(0, Math.min(ui.view.max, (t.scroll ?? ui.view.from) + e.by))
       if (to !== t.scroll) await patch($, () => ({ scroll: to }))

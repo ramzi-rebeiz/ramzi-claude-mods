@@ -4702,7 +4702,7 @@ const noteText = async ($: Engine): Promise<string> => {
 const bandRows = async (band: { drawn: () => Promise<unknown> }) => every(await band.drawn(), n => keyOf(n).startsWith('referenced-row:')).map(n => keyOf(n).slice('referenced-row:'.length))
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  type Band = { drawn: () => Promise<unknown>; press: (t: { key: string }) => Promise<unknown>; pointer: (e: { type: 'up'; x: number; y: number; in: string }) => Promise<unknown> }
+  type Band = { drawn: () => Promise<unknown>; press: (t: { key: string }) => Promise<unknown>; pointer: (e: { type: 'up' | 'enter' | 'leave'; x: number; y: number; in: string }) => Promise<unknown> }
   // A desktop control is a click layer under its key; a terminal one a Button pressed by it.
   const hit = (band: Band, key: string) => (surface === 'desktop' ? band.pointer({ type: 'up', x: 0, y: 0, in: key }) : band.press({ key }))
 
@@ -4733,15 +4733,22 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const plain = pics.find(s => s.alt === `file ${root}/b.txt`)
       expect(plain?.source, 'a rounded outline with no fill').toMatch(/rx="6" fill="none" stroke=/)
       expect(plain?.source, 'the name in the picture, fitted to its outline').toMatch(/textLength="\d+"[^>]*>b\.txt</)
-      // Under the pointer the icon's spot reveals the chip filled grey with an ✕: a hover group per chip.
-      const reveal = search(chip, n => has(n, 'type') && n.type === 'Box' && (propsOf(n) as { display?: string }).display === 'none' && svgs(n).some(s => s.alt === `unselect ${root}/b.txt`))
-      const scope = has(reveal, 'hover') && has(reveal.hover, 'scope') ? String(reveal.hover.scope) : ''
-      expect(scope, 'revealed by a hover group').not.toBe('')
-      expect(keyOf(reveal), 'the hidden Box is never keyed').toBe('')
-      expect(svgs(reveal)[0]?.source, 'filled grey inside the rounded outline').toMatch(/rx="6" fill="#8080802e"/)
+      // Under the pointer the icon's spot redraws the chip filled grey with an ✕ (button.tsx reports the
+      // pointer); a revealed copy laid over it drew offset in the band.
       const icon = search(chip, n => isKeyed(n, 'Box', `referenced-icon:${root}/b.txt`))
-      expect(has(icon, 'hover') ? icon.hover : undefined, 'the icon spot lights the group').toEqual({ scope })
+      expect(icon, 'the icon spot is a Box of its own').toBeDefined()
       expect(search(icon, n => isKeyed(n, 'Client', `ref-drop:${root}/b.txt`)), 'with a click layer over it').toBeDefined()
+      expect(JSON.stringify(chip), 'no tooltip and no hidden copy').not.toContain('"display":"none"')
+      await band.pointer({ type: 'enter', x: 0, y: 0, in: `ref-drop:${root}/b.txt` })
+      await clock.settle()
+      const lit = search(await band.drawn(), n => isKeyed(n, 'Box', `referenced:${root}/b.txt`))
+      const pic = svgs(lit).find(x => x.alt === `unselect ${root}/b.txt`)
+      expect(pic?.source, 'grey inside the rounded outline').toMatch(/rx="6" fill="#8080802e"/)
+      const wide = (src = '') => /width="(\d+)"/.exec(src)?.[1]
+      expect(wide(pic?.source), 'as wide as the chip').toBe(wide(svgs(chip).find(x => x.alt === `file ${root}/b.txt`)?.source))
+      await band.pointer({ type: 'leave', x: 0, y: 0, in: `ref-drop:${root}/b.txt` })
+      await clock.settle()
+      expect(svgs(search(await band.drawn(), n => isKeyed(n, 'Box', `referenced:${root}/b.txt`))).some(x => x.alt === `unselect ${root}/b.txt`), 'plain again once it leaves').toBe(false)
     } else {
       expect(JSON.stringify(search(tree, n => has(n, 'type') && n.type === 'Box' && keyOf(n) === 'file-tree-referenced'))).toContain('"height":1')
       expect((await (band as unknown as { find: (q: { key: string }) => Promise<{ props: Record<string, unknown> } | undefined> }).find({ key: `ref-drop:${root}/b.txt` }))?.props.label, 'a × before each name').toBe('×')
@@ -6063,7 +6070,8 @@ test('desktop (#47): a key that reaches every Client in the pane moves the curso
   const mounted = clientKeys(await ui.drawn())
   const rows = (mounted.get('hooks/hit.tsx') ?? []).filter(k => k !== 'hit:root')
   const all = [...mounted.values()].flat()
-  expect(rows.length).toBeGreaterThan(30)
+  // Unmeasured, the window guesses short (a row is about 1.4 cells), so fewer rows than cells are drawn.
+  expect(rows.length).toBeGreaterThan(20)
   const cursor = async () => {
     const lit: string[] = []
     const walk = (n: unknown): void => {

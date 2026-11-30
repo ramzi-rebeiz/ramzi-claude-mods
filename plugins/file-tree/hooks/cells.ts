@@ -6,10 +6,11 @@ import type { Edit, FileNode } from '../types'
 import { settings, metrics, linking } from './state'
 import type { Seg, RowSpec } from './rows'
 import { formatLoc, counted } from './loc'
-import { humanSize, age, stamp, underAny, dirname, relative, matchSpans, highlight, editsUnder } from './tree'
+import { humanSize, age, stamp, relative, matchSpans, highlight, editsUnder } from './tree'
 import { classifyLink } from './links'
 import { CHEVRON_OPEN, CHEVRON_CLOSED, GUARD, isMemory, BRAIN, fileIcon } from './icons'
 import { clean } from './util'
+import { entryState, entryGitColor, entryIconColor } from './entry'
 
 const NAME_MIN = 10
 export const COLS = ['+', '-', '?', 'M', 'D', 'metric'] as const
@@ -84,15 +85,14 @@ export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
   const searching = Boolean(t.query.trim()) && !grepping
   const rowParts = (r: (typeof rows)[number]) => {
     const n = r.node
-    const own = t.git[n.id]
-    const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
-    const isIgnored = !status && underAny(n.id, ignored, t.root)
-    const gitColor = status === 'D' || status === 'U' ? theme.urgent : status ? (gitColors[status] ?? theme.muted) : undefined
+    // Ramzi's patch: status, guard, repo and the icon's colour come from entry.ts, as the chips' do.
+    const state = entryState(t, n, guarded, { untracked, ignored })
+    const { status, isIgnored, isGuard, isRepo } = state
+    const gitColor = entryGitColor(state, theme, gitColors)
     const isBright = settings.shimmerOn && bright.has(n.id)
     const isDim = settings.shimmerOn && !isBright && dimmed.has(n.id)
     const tone = t.flashTones[n.id] ?? 'orange'
-    const isGuard = guarded.has(n.id)
-    const iconColor = isGuard ? theme.urgent : isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : n.kind === 'dir' ? theme.accent : theme.muted))
+    const iconColor = entryIconColor(n, state, theme, gitColors)
     const nameColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : theme.fg || undefined))
     const cells = cellsOf(n)
     if (cells.metric && gitColor && !isIgnored && !isLong(n)) cells.metric = { ...cells.metric, c: gitColor }
@@ -114,7 +114,6 @@ export function gridOf($: EngineInterface, c: Look & Layout & Toolbar) {
     const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
     const isCur = n.id === t.cursor
     const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : isCur ? '▎ ' : '  '
-    const isRepo = n.kind === 'dir' && (n.id === t.top || n.repo === true)
     const glyph = isGuard ? (unicode ? GUARD.plain : GUARD.nerd) : unicode ? (n.kind === 'dir' ? '■' : isMemory(n) ? BRAIN.plain : '∙') : fileIcon(n, r.open, isRepo)
     const lit = isBright || isDim
     const left: Seg[] = [

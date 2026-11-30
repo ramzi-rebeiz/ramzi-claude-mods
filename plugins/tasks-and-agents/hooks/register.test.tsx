@@ -925,10 +925,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const chip = (await pane.findAll({ type: 'Svg' })).find(x => String(x.props.alt).startsWith('bar '))
       expect(String(chip?.props.source ?? ''), 'the word chat inside the eye button').toMatch(/>chat</)
       expect(await pane.find({ key: 'band-toggle' }), 'the click layer').toBeDefined()
-      // A Box's hover grey has square corners past the rounded outline; the grey is a rounded picture.
+      // A Box's hover grey has square corners past the rounded outline, and a grey copy laid over the eye
+      // drew offset in the band; the eye redraws itself grey while hit.tsx reports the pointer on it.
       expect((await pane.find({ key: 'band-toggle-box' }))?.props.hover, 'no square hover background').toBeUndefined()
-      const fill = (await pane.findAll({ type: 'Svg' })).find(x => /rx="6" fill="#8080802e"/.test(String(x.props.source)))
-      expect(fill, 'a rounded hover fill').toBeDefined()
+      const greyed = async () => (await pane.findAll({ type: 'Svg' })).some(x => /rx="6" fill="#8080802e"/.test(String(x.props.source)))
+      expect(await greyed(), 'no grey before the pointer comes').toBe(false)
+      await pane.post({ over: true }, { in: 'band-toggle' })
+      expect(await greyed(), 'grey under the pointer').toBe(true)
+      await pane.post({ over: false }, { in: 'band-toggle' })
+      expect(await greyed(), 'and not once it leaves').toBe(false)
     }
     expect(await eye(), 'shown: open eye / ◉ chat').toBe(surface === 'desktop' ? 'bar shown in chat' : '◉ chat')
 
@@ -1007,7 +1012,7 @@ test('in the desktop app, where the engine describes its task-list tool, nothing
 
 // Ramzi's patch: the band above the chat animates as the pane's bar does: sweep, sparkles and the step glow.
 // Ramzi's patch: the hide eye leads the band's bar row, and the bar fills the rest of the row so its %
-// sits at the right edge (about 8.6 px a column, less the 26 px eye and a gap).
+// sits at the right edge (about 8.6 px a column, less the 26 px eye, a gap and the % margin).
 test('the band draws its hide eye first and stretches the bar to the right edge', { timeoutMs: 30000 }, async ($, on) => {
   const files: Record<string, string> = {}
   const { clock } = rig(on, files)
@@ -1022,7 +1027,7 @@ test('the band draws its hide eye first and stretches the bar to the right edge'
   const bar = svgs.findIndex(s => /Tasks \d+\/\d+/.test(s.alt))
   expect(eye, 'the eye is drawn').toBeGreaterThanOrEqual(0)
   expect(eye < bar, 'the eye comes before the bar').toBe(true)
-  expect(svgs[bar]!.width, 'the bar fills the row').toBe(Math.floor(100 * 8.6) - 26 - 12)
+  expect(svgs[bar]!.width, 'the bar fills the row').toBe(Math.floor(100 * 8.6) - 26 - 12 - 12)
 })
 
 test('the bar above the chat sweeps, sparkles and glows, as the pane bar does', { timeoutMs: 30000 }, async ($, on) => {

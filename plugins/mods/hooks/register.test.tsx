@@ -183,9 +183,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // the drawn eye's alt there.
     if (surface === 'desktop') {
       expect((await v.findAll({ type: 'Svg' })).some(p => String((p as Found).props.alt) === 'Cache Clock hidden'), 'the eye reads hidden').toBe(true)
-      // A Box's hover grey has square corners past the rounded outline; the grey is a rounded picture.
+      // A Box's hover grey has square corners past the rounded outline, and a grey copy laid over the eye
+      // drew offset; the eye redraws itself grey while hit.tsx reports the pointer on it.
       expect((await v.find({ key: 'box-show-cache-clock' }))?.props.hover, 'no square hover background').toBeUndefined()
-      expect((await v.findAll({ type: 'Svg' })).some(p => /rx="6" fill="#8080802e"/.test(String((p as Found).props.source))), 'a rounded hover fill').toBe(true)
+      const greyed = async () => (await v.findAll({ type: 'Svg' })).some(p => /rx="6" fill="#8080802e"/.test(String((p as Found).props.source)))
+      expect(await greyed(), 'no grey before the pointer comes').toBe(false)
+      await v.post({ over: true }, { in: 'show-cache-clock' })
+      expect(await greyed(), 'grey under the pointer').toBe(true)
+      await v.post({ over: false }, { in: 'show-cache-clock' })
+      expect(await greyed(), 'and not once it leaves').toBe(false)
     } else expect(await v.find({ text: 'Hidden' }), 'the row reads Hidden').toBeDefined()
     expect(find('/.claude/mods/.open-cache-clock-sid-123'), 'a band mod needs no open request').toBeUndefined()
 

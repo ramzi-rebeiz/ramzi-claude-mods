@@ -89,8 +89,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'Skill', tool_use_id: 't5', skill: 'video-prep' })
     await clock.settle()
 
-    // Ramzi's patch: the pane no longer opens by itself; /context-inventory or /mods opens it.
-    expect(opened, 'the pane stays closed until asked').not.toContain('context-inventory')
+    // Ramzi's patch: the pane opens at a session's start while the mod is on.
+    expect(opened, 'the pane opened at start').toContain('context-inventory')
 
     const ui = await $.ui.mount({ plugin: 'context-inventory', surface, component: 'Pane', requestId: 'context-inventory', props: paneProps })
     for (const text of ['Gmail', 'Fireflies', 'offer.md', 'video-prep', 'CLAUDE.md', 'auto', 'browser-harness', 'always loaded']) {
@@ -234,6 +234,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+for (const surface of ['desktop', 'terminal'] as const) {
+  for (const isOn of [true, false]) {
+    test(`the pane ${isOn ? 'opens' : 'stays shut'} at session start while the mod is ${isOn ? 'on' : 'off'} (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const files: Record<string, string> = isOn ? {} : { '~/.claude/mods/switches.json': JSON.stringify({ 'context-inventory': false }) }
+      const opened: string[] = []
+      const clock = setup(on, files, opened, [])
+      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.advance(3500)
+      expect(opened.filter(x => x === 'context-inventory').length).toBe(isOn ? 1 : 0)
+    })
+  }
+}
+
 const SW = '~/.claude/mods/switches.json'
 const MARK = '~/.claude/mods/.shown-context-inventory-sid'
 const ASK = (kind: 'open' | 'close') => `~/.claude/mods/.${kind}-context-inventory-sid`
@@ -245,9 +258,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`no Hide button: the pane opens with its command and writes its marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const opened: string[] = []
-    const clock = setup(on, files, opened, [])
+    const up = new Set<string>()
+    const clock = setup(on, files, opened, [], up)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
+    expect(MARK in files, 'open at start, marked').toBe(true)
+    // The tab's ✕, then the next poll.
+    up.delete('context-inventory')
+    await clock.advance(3500)
     expect(MARK in files, 'no marker while closed').toBe(false)
     await $.command.run({ command: 'context-inventory', args: '' } as never)
     expect(MARK in files, 'the marker says open').toBe(true)
@@ -257,7 +275,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(SW in files, 'no flag written').toBe(false)
   })
 
-  test(`nothing opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`it opens at start; the switchboard's requests close and open it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     // A hidden flag from before, which nothing reads any more, and a request left from before the start.
     const files: Record<string, string> = { [SW]: JSON.stringify({ 'context-inventory:hidden': true }), [ASK('open')]: '' }
     const opened: string[] = []
@@ -267,20 +285,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
     await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
     await clock.advance(3500)
-    expect(opened, 'a request from before the start opens nothing').not.toContain('context-inventory')
+    const opens = () => opened.filter(x => x === 'context-inventory').length
+    expect(opens(), 'opened once, at start; a request from before the start opens nothing more').toBe(1)
     expect(ASK('open') in files, 'and is dropped').toBe(false)
-
-    files[ASK('open')] = ''
-    await clock.advance(3500)
-    expect(opened, 'an open request opens the pane').toContain('context-inventory')
-    expect(MARK in files, 'and writes the marker').toBe(true)
-    expect(ASK('open') in files, 'the request is used up').toBe(false)
+    expect(MARK in files, 'the marker says open').toBe(true)
 
     files[ASK('close')] = ''
     await clock.advance(3500)
     expect(opened, 'a close request closes it').toContain('closed:context-inventory')
     expect(MARK in files, 'and drops the marker').toBe(false)
     expect(ASK('close') in files, 'the request is used up').toBe(false)
+
+    files[ASK('open')] = ''
+    await clock.advance(3500)
+    expect(opens(), 'an open request opens the pane').toBe(2)
+    expect(MARK in files, 'and writes the marker').toBe(true)
+    expect(ASK('open') in files, 'the request is used up').toBe(false)
 
     await $.command.run({ command: 'context-inventory', args: '' } as never)
     expect(MARK in files, 'open again').toBe(true)
@@ -317,29 +337,105 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /offer\.md/ }), 'open again').toBeDefined()
   })
 
-  // Ramzi's patch: the list is drawn whole and the pane scrolls it; the Up and Down window is gone.
-  test(`context files are all drawn, newest first, with no Up or Down (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const clock = setup(on, {}, [], [])
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
-    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
-    for (let i = 1; i <= 25; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
-    await clock.settle()
-
-    const ui = await $.ui.mount({ plugin: 'context-inventory', surface, component: 'Pane', requestId: 'context-inventory', props: paneProps })
-    const notes = await ui.findAll({ type: 'Text', text: /^note\d+\.md/ })
-    expect(notes.length, 'every read file drawn').toBe(25)
-    expect(await ui.find({ text: /CLAUDE\.md/ }), 'the auto-loaded file too').toBeDefined()
-    expect(await ui.find({ text: /▴ Up|▾ Down|\d+ to \d+ of \d+/ }), 'no paging controls').toBeUndefined()
+  // Ramzi's patch: past 15 files Context files is a window of its own, with a scroll bar, that the
+  // wheel over it moves; the pane scrolls everywhere else. No Up or Down buttons.
+  test(`20 read files draw a 15-row window with a scroll bar, auto files first (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { ui } = await withFiles($, on, surface, 20)
+    // CLAUDE.md, loaded at start, then the 20 read, newest first.
+    expect(await fileRows(ui), 'the first 15 of 21').toEqual(['CLAUDE.md', ...notes(20, 7)])
+    expect(await ui.find({ key: 'files-bar' }), 'a scroll bar').toBeDefined()
+    expect(await ui.find({ key: 'files-over' }), 'a hover layer over the window').toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Files read$/ }), 'the Files read line stays above').toBeDefined()
+    if (surface === 'desktop') {
+      const pic = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).startsWith('Scroll bar'))
+      expect(String(pic?.props.alt), 'the bar says where the window is').toBe('Scroll bar: files 1 to 15 of 21')
+      expect(String(pic?.props.source), 'a rounded thumb').toMatch(/<rect[^>]*rx="2\.5"/)
+    } else {
+      expect((await ui.findAll({ type: 'Text', text: /^┃$/ })).length, 'a thumb in the bar').toBeGreaterThan(0)
+    }
+    expect(await ui.find({ text: /▴ Up|▾ Down/ }), 'no paging controls').toBeUndefined()
     expect(await ui.find({ key: 'files-down' }), 'no Down button').toBeUndefined()
   })
+
+  test(`a wheel over the files window moves it, clamped at both ends, and leaves the pane alone (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { ui, clock, paneScrolls } = await withFiles($, on, surface, 20)
+    await ui.pointer({ type: 'enter', x: 3, y: 2, in: 'files-over' })
+    await clock.settle()
+    expect(await $.ui.scroll(wheel(2)), 'the plugin took it').toEqual({})
+    await clock.settle()
+    expect((await fileRows(ui))[0], 'moved two rows').toBe('note19.md')
+    expect(await $.ui.scroll(wheel(-10)), 'up past the top').toEqual({})
+    await clock.settle()
+    expect((await fileRows(ui))[0], 'stops at the top').toBe('CLAUDE.md')
+    expect(await $.ui.scroll(wheel(1000)), 'down past the end').toEqual({})
+    await clock.settle()
+    expect(await fileRows(ui), 'stops at the end').toEqual(notes(15, 1))
+    if (surface === 'desktop') {
+      const pic = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).startsWith('Scroll bar'))
+      expect(String(pic?.props.alt), 'the bar follows').toBe('Scroll bar: files 7 to 21 of 21')
+    }
+    expect(paneScrolls, 'the pane never moved').toEqual([])
+    // The scroll keys carry no pointer: they scroll the pane, even with the pointer over the window.
+    await $.ui.scroll({ ...wheel(3), pointer: undefined })
+    expect(paneScrolls, 'a key scrolls the pane').toEqual([3])
+  })
+
+  test(`a wheel off the files window scrolls the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { ui, clock, paneScrolls } = await withFiles($, on, surface, 20)
+    await $.ui.scroll(wheel(2))
+    expect(paneScrolls, 'never over it: passed on').toEqual([2])
+    await ui.pointer({ type: 'enter', x: 3, y: 2, in: 'files-over' })
+    await ui.pointer({ type: 'leave', x: 3, y: 2, in: 'files-over' })
+    await clock.settle()
+    await $.ui.scroll(wheel(1))
+    expect(paneScrolls, 'left it: passed on').toEqual([2, 1])
+    expect((await fileRows(ui))[0], 'the window stayed').toBe('CLAUDE.md')
+  })
+
+  test(`15 files or fewer are drawn whole, with no window and no bar (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const { ui } = await withFiles($, on, surface, 14)
+    expect(await fileRows(ui), 'all 15').toEqual(['CLAUDE.md', ...notes(14, 1)])
+    expect(await ui.find({ key: 'files-bar' }), 'no scroll bar').toBeUndefined()
+    expect(await ui.find({ key: 'files-over' }), 'no window').toBeUndefined()
+  })
+}
+
+type Node = { type?: unknown; props?: Record<string, unknown>; children?: unknown }
+/** The file rows drawn, by name, top to bottom. */
+async function fileRows(ui: { drawn: () => Promise<unknown> }): Promise<string[]> {
+  const out: string[] = []
+  const walk = (n: unknown) => {
+    if (!n || typeof n !== 'object') return
+    const key = (n as Node).props?.key
+    if (typeof key === 'string' && key.startsWith('f:')) out.push(key.slice(key.lastIndexOf('/') + 1))
+    for (const c of [(n as Node).children ?? []].flat()) walk(c)
+  }
+  walk(await ui.drawn())
+  return out
+}
+/** note<from>.md down to note<to>.md. */
+const notes = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => `note${from - i}.md`)
+const wheel = (by: number) =>
+  ({ component: 'Pane', requestId: 'context-inventory', by, offset: Math.max(0, by), bodyRows: 20, contentRows: 60, origin: { kind: 'person' }, pointer: { row: 12, column: 6 } }) as const
+
+/** A chat that read `count` files, its pane mounted; `paneScrolls` hears every tick the plugin passes on. */
+async function withFiles($: Parameters<NonNullable<Parameters<typeof test>[2]>>[0], on: On, surface: 'desktop' | 'terminal', count: number) {
+  const clock = setup(on, {}, [], [])
+  const paneScrolls: number[] = []
+  on('ui.scroll', async (_$, e) => (paneScrolls.push(e.by), {}) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+  await clock.settle()
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  for (let i = 1; i <= count; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'context-inventory', surface, component: 'Pane', requestId: 'context-inventory', props: paneProps })
+  return { ui, clock, paneScrolls }
 }
 
 // Ramzi's patch: the To-do section moved to tasks-and-agents' Tasks pane; plan calls draw nothing here.
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`plan calls add no To-do section and no connector; context files count the files read (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const opened: string[] = []
-    const clock = setup(on, {}, opened, [])
+    const clock = setup(on, {}, [], [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
@@ -347,7 +443,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'u1', items: [{ content: 'Write the code', status: 'pending' }] })
     await call({ tool: 'TodoWrite', tool_use_id: 'w1', todos: [{ content: 'Run the checks', status: 'pending', activeForm: 'Running the checks' }] })
     await clock.settle()
-    expect(opened, 'a plan alone does not open the pane').not.toContain('context-inventory')
     await call({ tool: 'Read', tool_use_id: 'r1', file_path: '/Users/test/x/offer.md' })
     await clock.settle()
 
