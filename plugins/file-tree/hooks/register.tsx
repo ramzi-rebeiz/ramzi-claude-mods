@@ -17,7 +17,7 @@ import { watchTree, sinceNow } from './listing'
 import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAll, bashOutputOf, outcomes, proven, sync, settleBackground } from './gitstate'
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
-import { picks } from './select'
+import { referenced, referencedBand } from './referenced'
 import { grepOn } from './grep'
 import { scrollSplit, scrollPreview } from './preview'
 import { canClearPane, CLEAR_PANE_VERSION, clearPane, readOptions } from './options'
@@ -128,6 +128,8 @@ async function boot($: EngineInterface, opening: boolean): Promise<void> {
 async function setOff($: EngineInterface, value: boolean): Promise<void> {
   if (value === power.off) return
   power.off = value
+  // The strip above the prompt reads the switch; it redraws only on an invalidate.
+  void $.ui.invalidate('ui.render')
   if (value) await goOff($)
   else if (booted) startTimers($)
   else await boot($, false)
@@ -397,10 +399,10 @@ export const register: Register = (on, options) => {
     if (!(await followCwd($))) void sync($)
     const t = await get($)
     const context = [...(e.context ?? [])]
-    const picked = picks(t)
-    const live = (await Promise.all(picked.ids.map(async p => ((await exists($, p)) ? p : '')))).filter(Boolean)
-    if (picked.marked && live.length) context.push(`The user has marked these entries in the file tree; "these" or "them" in the prompt likely refers to them:\n${live.join('\n')}`)
-    else if (!picked.marked && live[0]) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${live[0]}`)
+    const picked = await referenced($, t)
+    if (picked.marked && picked.ids.length) context.push(`The user has marked these entries in the file tree; "these" or "them" in the prompt likely refers to them:\n${picked.ids.join('\n')}`)
+    // Ramzi's patch: the root alone is the tree itself, not a reference; the strip above the prompt skips it too.
+    else if (!picked.marked && picked.ids[0] && picked.ids[0] !== t.root) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${picked.ids[0]}`)
     const mentions = [...e.text.matchAll(/@([^\s"'`]+)/g)]
       .map(m => (m[1] ?? '').replace(/[.,;:!?)]+$/, ''))
       .filter(Boolean)
@@ -438,6 +440,25 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         {drawn}
         <Markdown key="file-tree-refs" dimColor text={`in the file tree: ${links.map(l => `[${l.label.replace(/[[\]]/g, '\\$&')}](${l.href})`).join('  ')}`} pressableLinks={links.map(l => l.href)} onLinkPress={(link, p) => void openRef($, link.href, p.surface)} />
+      </Box>
+    )
+  })
+
+  // Ramzi's patch: a strip above the prompt naming what the prompt.submit note above will name, so the
+  // person sees what "this" or "these" will mean before sending. The tree's every selection change is
+  // a patch (store.ts), which invalidates ui.render, so the strip follows it.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (power.off || e.component !== 'AbovePrompt' || e.props.hasSurvey || (e.surface !== 'terminal' && e.surface !== 'desktop')) return next(e)
+    const row = await referencedBand($, e, await get($))
+    if (!row) return next(e)
+    // Other mods' bands stay above this one; Claude Code's own placeholder is never nested.
+    const drawn = await Promise.resolve(next(e)).catch(() => null)
+    const rest = drawn && typeof drawn === 'object' && (drawn as { type?: string }).type !== 'engine' ? drawn : null
+    const { Box } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {rest as never}
+        {row}
       </Box>
     )
   })

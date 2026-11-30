@@ -4541,6 +4541,91 @@ async function rangeMount($: Engine, surface: 'terminal' | 'desktop') {
 
 const sentTo = async ($: Engine) => JSON.stringify(await $.prompt.submit({ text: 'look at these', wait: false, origin: { kind: 'composer' } }))
 
+// Ramzi's patch: the strip above the prompt lists what the prompt note will name (hooks/referenced.tsx).
+const BAND = (bodyColumns = 100) => ({ hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns, scroll: { offset: 0, bodyRows: 9 }, view: {} }) satisfies RenderPropsOf['AbovePrompt']
+const bandChips = async (band: { drawn: () => Promise<unknown> }) => every(await band.drawn(), n => keyOf(n).startsWith('referenced:')).map(n => keyOf(n).slice('referenced:'.length))
+const bandText = async (band: { drawn: () => Promise<unknown> }) => JSON.stringify(await band.drawn())
+const noteIds = async ($: Engine): Promise<string[]> => {
+  const found: string[] = []
+  const walk = (v: unknown): void => (typeof v === 'string' ? void found.push(v) : v && typeof v === 'object' ? Object.values(v).forEach(walk) : undefined)
+  walk(await $.prompt.submit({ text: 'look at these', wait: false, origin: { kind: 'composer' } }))
+  const note = found.find(x => x.startsWith('The user has')) ?? ''
+  if (note.startsWith('The user has marked')) return note.split('\n').slice(1)
+  const one = /refers to it: (.*)$/.exec(note)?.[1]
+  return one ? [one] : []
+}
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`the strip above the prompt draws nothing with nothing selected, one chip for a selected file, a chip for each of three marked rows, and names what the prompt note names, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const root = '/home/k/proj'
+    const clock = world(on, RANGE_WORLD(root), [])
+    await $.session.start({ cwd: root, surface, isInteractive: true })
+    await clock.settle()
+    const { click, ui } = await rangeMount($, surface)
+    const band = await $.ui.mount({ plugin: 'file-tree', surface, component: 'AbovePrompt', props: BAND() })
+    await clock.settle()
+    expect(await bandChips(band), 'nothing selected, no chip').toEqual([])
+    expect(await bandText(band)).not.toContain('Will be referenced:')
+    expect(await noteIds($)).toEqual([])
+
+    await click(`${root}/a.txt`)
+    await clock.settle()
+    expect(await bandChips(band), 'one selected file, one chip').toEqual([`${root}/a.txt`])
+    const one = await bandText(band)
+    expect(one).toContain('Will be referenced:')
+    expect(one).toContain('a.txt')
+    expect(await noteIds($), 'the note names the same file').toEqual(await bandChips(band))
+
+    await clock.advance(1000)
+    await click(`${root}/c.txt`, { shift: true })
+    await clock.settle()
+    const three = [`${root}/a.txt`, `${root}/b.txt`, `${root}/c.txt`]
+    expect(await bandChips(band), 'three marked rows, three chips').toEqual(three)
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) expect(await bandText(band)).toContain(name)
+    expect(await noteIds($), 'the note names the same three').toEqual(three)
+    if (surface === 'desktop') {
+      const alts = svgs(await band.drawn()).map(x => x.alt)
+      for (const id of three) expect(alts, 'each chip carries its full path').toContain(`file ${id}`)
+    } else {
+      await band.redraw(BAND(40))
+      const cut = await bandChips(band)
+      expect(cut.length, 'a narrow band shows what fits').toBeLessThan(3)
+      expect(await bandText(band)).toContain(`+${3 - cut.length} more`)
+    }
+
+    await (surface === 'desktop' ? tap(ui, 'unselect') : ui.press({ key: 'unselect' }))
+    await clock.settle()
+    expect(await bandChips(band), 'cleared, no chip').toEqual([])
+    expect(await noteIds($)).toEqual([])
+    await band.unmount()
+    await ui.unmount()
+  })
+
+  test(`switched off in switches.json, the strip above the prompt draws nothing, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const root = '/home/k/proj'
+    const w = RANGE_WORLD(root)
+    const clock = world(on, w, [])
+    on('ui.close', () => ({ value: undefined }))
+    on('ui.panes', () => ({ value: [] }))
+    await $.session.start({ cwd: root, surface, isInteractive: true })
+    await clock.settle()
+    const { click, ui } = await rangeMount($, surface)
+    const band = await $.ui.mount({ plugin: 'file-tree', surface, component: 'AbovePrompt', props: BAND() })
+    await clock.settle()
+    await click(`${root}/b.txt`)
+    await clock.settle()
+    expect(await bandChips(band), 'on, the selection shows').toEqual([`${root}/b.txt`])
+    w.files = { ...w.files, '/home/k/.claude/mods/switches.json': '{"file-tree": false}' }
+    await clock.advance(3_100)
+    await clock.settle()
+    expect(await bandChips(band), 'off, no chip').toEqual([])
+    expect(await bandText(band)).not.toContain('Will be referenced:')
+    expect(await noteIds($), 'and no note').toEqual([])
+    await band.unmount()
+    await ui.unmount()
+  })
+}
+
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`a click selects one row, shift+click selects the range from the anchor in tree order, and every selected row gets the selection background, on the ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
     const root = '/home/k/proj'

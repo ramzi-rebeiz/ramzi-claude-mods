@@ -87,13 +87,14 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
       {footerBar($, f)}
       {hotkeys($, f)}
       {stuck ? (
-        <Box key="search-stuck" position="absolute" top={offset} left={0} right={0} flexDirection="column">
+        <Box key="search-stuck" position="absolute" top={offset} left={0} right={0} height={stuckRows} flexDirection="column">
           <Box key="search-stuck-ground" position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden">
             <Svg key="search-stuck-strip" source={backdropSvg(96)} alt="search bar background" width={4000} height={96} />
           </Box>
-          {/* Positioned, so it paints over the strip: a box laid out in the flow would paint under it
-              (the engine paints a positioned box over everything drawn before it, as CSS does). */}
-          <Box key="search-stuck-body" position="relative" flexDirection="column">
+          {/* Absolute too, and after the strip: the engine paints an absolute box over the absolute
+              boxes before it, and a box in the flow (or only relative) could draw under the strip,
+              which hid the field and its icon while the toggles, each relative, showed. */}
+          <Box key="search-stuck-body" position="absolute" top={0} left={0} right={0} flexDirection="column">
             {searchBar($, f)}
             {headers}
           </Box>
