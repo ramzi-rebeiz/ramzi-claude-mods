@@ -89,11 +89,9 @@ for rel, holders in SHARED.items():
     if len(set(copies.values())) > 1:
         fail(f'{rel} differs between {", ".join(copies)}: change one copy, then copy it to the others')
 
-# The app picks which hook draws a pane, and which pane a message or press goes to, from each hook's
-# matcher as it reads it off the source, the reading `claude plugin validate` prints. A ui.render
-# matcher or a requestId it cannot read prints as `=?` and never draws in the app, though the test
-# engine still routes it: File Tree 0.25.0's Preview tab, its id imported from another module, never
-# opened. Matchers built in a loop (`element: \`c:${key}\``) also print `=?` and do work, so only these fail.
+# Build-1 in building.md: a pane hook's requestId, and a ui.render matcher, is a literal that
+# `claude plugin validate` can read, never `=?`. A matcher built in a loop also prints `=?` and works,
+# so only these fail.
 for entry in market['plugins']:
     out = subprocess.run(['claude', 'plugin', 'validate', str(ROOT / entry['source'])], capture_output=True, text=True)
     for m in sorted(set(re.findall(r'[\w.]+\{[^}]*\}', out.stdout + out.stderr))):

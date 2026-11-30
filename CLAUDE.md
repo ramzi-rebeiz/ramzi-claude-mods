@@ -11,6 +11,7 @@ one place:
 | Where each comes from, its terms, and how to take an upstream release | [upstream.md](upstream.md) |
 | Installing on a machine, and when a chat loads a release | [install.md](install.md) |
 | How every mod looks and behaves | [style-guide.md](style-guide.md) (Mods-7) |
+| What the engine, the app and the test engine do that the skill and the types do not say | [building.md](building.md) (Mods-6) |
 | What each release changed | `git log -- plugins/<mod>` |
 
 ## The mod contract
@@ -26,12 +27,15 @@ reads (tools it registers go behind ToolSearch through a `tool.describe` hook), 
 closes. Never rely on `claude plugin disable`, which applies only from the next chat.
 
 **Mods-2. Open every mod's pane at a session's start, and again when it is switched on.** At the
-start each pane mod opens its own pane unless it is switched off (Mods-1). Switched on later, the
+start each pane mod opens its own pane unless it is switched off (Mods-1): the Mods pane first, so
+its tab is the left-most, the others `PANE_START_DELAY_MS` (`platform.ts`) later, and then the Mods
+pane comes to the front, so it is the one shown. Switched on later, the
 Mods pane leaves the same open request its eye leaves, and the mod serves it on its next poll.
 Nothing else opens a pane by itself: no subagent, tool call or selection. One pane is the exception
 and opens only on demand, never at a start: File Tree's Preview tab (`file-preview`, desktop only),
 opened only by the person's own press (a double-click or Space on a file, d, a search hit, a reply's
-file reference), and closed by its tab's ✕ or by switching File Tree off.
+file reference), and closed by its tab's ✕ or by switching File Tree off. It is a tab of its own
+beside the tree's, never drawn inside the tree pane: a test prompt for it says to look for the tab.
 
 **Mods-3. Audit a mod's token cost before it ships.** Every mod but `mods` has an entry in the
 `AI` table of `plugins/mods/hooks/register.tsx`: whether it makes Claude spend tokens (the crab
@@ -52,11 +56,12 @@ marketplace clone under `~/.claude/plugins/marketplaces/`, and the installed ver
 machines pick a release up on their next `claude plugin update`; [install.md](install.md) says when
 a chat loads it.
 
-**Mods-6. Test what a change draws, and say what was not seen.** Run `claude plugin validate .`
+**Mods-6. Test what a change draws, and say what was not seen.** Read [building.md](building.md)
+before writing a hook or a test: the app and the test engine part ways there. Run `claude plugin validate .`
 (the marketplace), `claude plugin validate plugins/<mod>`, the mod's suite
 (`claude plugin test plugins/<mod>`), and a type-check against the engine types: file-tree's
 `npx -y -p typescript@5.6.3 tsc -p .` in place, and for a mod without a `tsconfig.json` the same
-in a scratch copy with file-tree's `tsconfig.json` and `types/engine` copied in. A session cannot
+in a scratch copy (Build-9 in [building.md](building.md)). A session cannot
 see the desktop app: render a new picture (an SVG) in headless Chrome to check it, and say in
 the report which behaviour was not checked in the app.
 

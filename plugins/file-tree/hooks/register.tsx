@@ -31,9 +31,9 @@ import { closeTab, renderTab, tabMessage, tabPress } from './previewtab'
 
 // Ramzi's patch: the plugin id is file-tree; the command stays /filetree.
 const PANE = 'file-tree'
-// Ramzi's patch: the Preview tab's pane id, written here as PANE is: the app reads a hook's requestId
-// off this file's source, and an id imported from consts.ts read as unknown, so the tab never drew in
-// the app (File Tree 0.25.0). consts.ts keeps the same id for the other modules; a test holds them equal.
+// Ramzi's patch: the Preview tab's pane id, a literal here as PANE is (Build-1 in building.md): an id
+// imported from consts.ts read as unknown to `claude plugin validate`. consts.ts keeps the same id for
+// the other modules; the tests mount and open the tab by that one id.
 const PREVIEW = 'file-preview'
 const TREE = { plugin: 'file-tree', key: 'tree' } as const
 const GIT_POLL_MS = 2000

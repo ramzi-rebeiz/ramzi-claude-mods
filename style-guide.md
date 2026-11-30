@@ -30,7 +30,9 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   around it kept), pressed by its key through the same function the layer's message calls, and let
   its look under the pointer fall back to the Button's own. An eye or a switch drawn so names what
   its press does ("Show pane", "Hide bar", "Turn off"), never a state ("Open", "◉", "On"), which reads
-  as a label rather than a control. One helper per mod decides: `clientOf`
+  as a label rather than a control. A Button's press carries no modifier keys, so anything a
+  ctrl- or shift-click does needs a toggle of its own there (File Tree's "Select several" /
+  "Done selecting"). One helper per mod decides: `clientOf`
   in `platform.ts`, File Tree's `clicksOf` in `state.ts`. Keep a click layer spelled
   `<Client module="./x.tsx">`: the engine finds the surface modules by reading that off the source.
 - **Paint order is the order drawn** (there is no z-index; a later absolute Box paints over an
@@ -41,9 +43,15 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   its grey under the pointer is the whole cue.
 - **Chips** (File Tree's referenced files) are buttons too: one picture with the outline, the tree's
   own icon and colour for the entry (`entry.ts`), and the name as SVG text. Size the picture from
-  the name's estimated width and set `textLength` to that width, so the outline always hugs the
-  text. Anywhere on the chip, the pointer greys the whole chip with an ✕ for the icon, and a click
-  unselects the entry.
+  the name's width as `drawn.ts`'s `textPx` measures it (each letter's own width) and set
+  `textLength` to it with `lengthAdjust="spacing"`, so the outline always hugs the text and only the
+  gaps between letters give. Never `spacingAndGlyphs`, which widened the letters themselves: a
+  rough width guess overshot lowercase names by a quarter and the chips read stretched. Anywhere
+  on the chip, the pointer greys the whole chip with an ✕ for the icon, and a click unselects the
+  entry.
+- **Expand arrows** are a real chevron, drawn as a picture in the bold colour of what they open
+  (the card's colour), greying with the bar they sit in under the pointer; never a text glyph,
+  which the desktop drew as a sliver a pixel wide.
 - **No redundant controls**: no Hide button in a pane (its tab's ✕ closes it), no line that repeats
   what a list already marks, no pane-wide expand where a per-item arrow will do.
 
@@ -62,17 +70,22 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 ## Layout
 
 - **Compact rows.** Breathing room comes from spacing, not borders or rules: chips one text row tall
-  with about 2 px between wrapped rows; cards three lines and a blank one.
+  with about 2 px between wrapped rows; cards three lines and a blank one. The one rule is a thin
+  1 px line over Tasks' Finished group, setting finished helpers apart from running ones.
+- **A picture beside content that grows keeps to its top** (`alignSelf="flex-start"` on its Box):
+  the app centres it in a taller row otherwise, and the Tasks crab jumped down whenever a card's
+  steps opened.
 - **One tint for a selected entry.** A tree row and the folder name above the tree take their
   background from one function (File Tree's `rowTint` in `look.tsx`): the cursor's tint, the
   selection's grey once picked, the hover grey under the pointer.
 - **Controls never vanish when a pane narrows.** Fit them in pixels on the desktop (a 24 px icon,
-  about 7 px a name letter), not whole columns, which overstate both. Cut a long name at its start,
-  keeping at most 70 px for it, and fold the controls that do not fit, least needed first, behind a
-  ⋯ button whose list shows each one with what it does and acts as it would (File Tree's
+  about 7 px a name letter), not whole columns, which overstate both. Cut a long folder name at
+  its end with an ellipsis past 14 characters (room for `ramzi_rebeiz` and two more), and fold the
+  controls that do not fit, least needed first, behind a ⋯ button whose list shows each one with what it does and acts as it would (File Tree's
   `toolbar.tsx`).
 - **A bar fills its row.** A progress bar runs nearly to the row's right edge, with its % at the far
-  right, kept off the edge by about the gap between the bar and the %.
+  right, kept off the edge by about the gap between the bar and the %. It reads 100% only once no
+  step is pending: a wrap-up that ticks the list is not the work being done.
 - **Sizes.** The desktop draws about 8.6 CSS px a column and 24 px a row. `bodyColumns`,
   `bodyRows` and scroll offsets count code-font cells (a 24 px row is about 1.4 of them). Size a
   picture from the columns at 8.6 px.
@@ -81,7 +94,8 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   pane never draws spare rows or a scroll bar of its own: it is exactly as tall as its content, so
   the app's scroll bar shows only when the content overflows the body. File Tree scrolls the whole
   pane natively, header included: a window of rows moved by the plugin on `ui.scroll` redraws the
-  pane on every tick and was never smooth (File Tree 0.19 to 0.21).
+  pane on every tick and was never smooth (File Tree 0.19 to 0.21), and a header pinned over its own
+  scroll region cannot be built (Build-4 in [building.md](building.md)).
 - **Quiet headings** ("Running · 1", "▾ Finished · 3"), never bright full-width bars.
 
 ## Colour, motion and words
@@ -95,5 +109,10 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 
 ## Behaviour
 
+- **Shortcuts are the mouse's first.** On the desktop Ramzi uses a click, a double-click, Space and
+  the right-click menu; a key that only the terminal needs (File Tree's `t`) stays off the desktop's
+  shortcut list, and a shortcut that no longer works is cut, not rebuilt.
+- **The Mods pane's footer** is one bulleted line per sentence, above the versions line
+  (Install-7 in [install.md](install.md)).
 - **Selecting is referencing.** What is selected in File Tree is what the next message's note names
   and what the strip above the prompt shows. Anything that selects must keep the three in step.

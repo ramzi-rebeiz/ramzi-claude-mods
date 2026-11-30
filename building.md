@@ -1,0 +1,56 @@
+# Building and testing a mod
+
+What the engine, the app and the test engine do that their types and the plugin-authoring skill
+do not say, each learned from a release that broke or a fix that took several tries. Mods-6 in
+[CLAUDE.md](CLAUDE.md) is what to run before a release; how a mod looks is
+[style-guide.md](style-guide.md).
+
+## The app
+
+**Build-1. Write a pane hook's `requestId`, and every `ui.render` matcher, as a literal in the file
+that registers the hook.** `claude plugin validate` reads each hook's matcher off the source and
+prints one it cannot read as `=?`; an id imported from another module reads so. Whether the app
+then routes the hook was never proven: File Tree 0.25.0's Preview tab had its id imported, Ramzi
+saw no tab, and 0.26.0's literal id opened one, but he may have missed the 0.25.0 tab beside the
+tree. A literal costs nothing, so `scripts/check-mods.py` fails the push on `requestId=?` or a
+`ui.render` matcher with `=?`. A matcher built in a loop (`element: \`c:${key}\``) also prints `=?`
+and does work in the app, so the guard lets it through.
+
+**Build-2. Change a `userConfig` option's default in the mod's `plugin.json`, not only in the
+code.** The manifest's default is what the engine hands the code, so it overrides the code's own:
+File Tree's right column stayed on date after the code chose age, until `plugin.json` said `age`.
+
+**Build-3. Take the session's own folder from `session.start`, never from the current working
+directory.** Every Bash `cd` Claude runs moves the working directory, so File Tree opened in
+`plugins/context-inventory` for a session started in `~`. It now opens on the folder the session
+started in.
+
+**Build-4. A pane has no pinned header and no second scroll region.** The app sends the wheel only
+where the pane itself can still move, and a Client never gets it, so a frozen header above a tree
+that scrolls on its own cannot be built (File Tree 0.19 to 0.21 tried). The style guide's "one
+scroll" bullet is what to build instead.
+
+**Build-5. Never drive Claude Code's built-in Files pane from a mod.** No hook reaches it, and it
+hides dotfiles; File Tree is the replacement.
+
+**Build-6. Never name a parameter or a variable `h` in a `.tsx` file.** `h` is the JSX factory
+(`jsxFactory` in file-tree's `tsconfig.json`), so a local `h` turns every JSX element below it into a
+call of that value; Tasks' `twoPics` broke this way until its height became `tall`.
+
+## The tests
+
+**Build-7. Read a failed test by giving each `expect` a message.** `claude plugin test <dir>` runs
+the whole suite (`-t <name>` filtered nothing) and prints the failing test's name and the
+assertion, with no line number: `expect(x, 'what this checks')` names the one that failed.
+
+**Build-8. Never take a passing test for proof the app routes or draws something.** The test
+engine routes a hook by the id a test mounts with, even where `validate` prints `=?` (Build-1),
+and its `$.ui.scroll` hold never fired. Its worlds are fakes too: File Tree's `TAB_WORLD` answers
+every `git diff` with c.ts's one patch, so a path for a file with no changes needs a world of its
+own (`patch: ''`). What only the app shows, Mods-6 says to name in the report as unchecked.
+
+**Build-9. Type-check a mod that has no `tsconfig.json` in a scratch copy of its own `hooks/` and
+`types/`, with file-tree's `tsconfig.json` and `types/engine` copied in, and nothing else of
+file-tree's.** File Tree's `types/index.d.ts` declares File Tree's own state, and in another mod
+it turns every state read into a type error. The unused `$` warnings (TS6133) in the Mods and
+Tasks test files were there before 2026-11-30; count only the other errors.
