@@ -845,7 +845,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(await v.find({ type: 'Text', text: /^Tasks 1\/3$/ }), 'count').toBeDefined()
       expect(await v.find({ type: 'Text', text: /^33%$/ }), 'percent').toBeDefined()
     }
-    expect(await v.find({ type: 'Text', text: /^Now: Write the code$/ }), 'current step').toBeDefined()
+    expect(await v.find({ key: 'tasks-now' }), 'the pane draws no Now line; the step list marks the step').toBeUndefined()
     expect((await v.findAll({ type: 'Text', text: /^✓$/ })).length, 'one done mark').toBe(1)
     // The terminal bar opens with its own purple ● dot; the step mark is the orange one.
     expect((await v.findAll({ type: 'Text', text: /^●$/ })).filter(t => t.props.color === '#d97757').length, 'one in-progress mark').toBe(1)

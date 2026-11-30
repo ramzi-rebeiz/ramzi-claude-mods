@@ -31,7 +31,10 @@ async function configDir($: EngineInterface): Promise<string> {
   return full ? fwd(full) : `${home}/.claude`
 }
 
-const fileOf = (kind: 'open' | 'close' | 'shown') => `${base}/mods/.${kind}-${PANE}-${sid}`
+// The switchboard's folder, empty until the start has found it.
+export const modsDir = () => (base ? `${base}/mods` : '')
+
+const fileOf = (kind: 'open' | 'close' | 'shown') => `${modsDir()}/.${kind}-${PANE}-${sid}`
 
 async function there($: EngineInterface, path: string): Promise<boolean> {
   return $.fs.exists(path).catch(() => false)
@@ -90,13 +93,16 @@ export async function closeTree($: EngineInterface): Promise<void> {
 
 // One poll: answer this chat's request, then drop it, answered or not; then the marker follows the
 // engine's record of open panes, since the ui.open and ui.close hooks do not hear what a timer opens
-// and closes, the start's open among them.
-export async function serveAsks($: EngineInterface): Promise<void> {
+// and closes, the start's open among them. While the mod is off (switch.ts) an open request is used
+// up and opens nothing, as the other switchable mods do.
+export async function serveAsks($: EngineInterface, off = false): Promise<void> {
   if (!sid || !base) return
   if (await there($, fileOf('open'))) {
     try {
-      await openBare($, false, true)
-      await markShown($, true)
+      if (!off) {
+        await openBare($, false, true)
+        await markShown($, true)
+      }
     } finally {
       await remove($, fileOf('open'))
     }

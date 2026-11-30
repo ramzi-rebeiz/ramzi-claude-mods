@@ -1,4 +1,4 @@
-import type { Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 import { bindKeys } from './keybind'
 import { CLEAN } from './peek'
 import { gitActions, readOnly, readTargets, resolve } from './git'
@@ -24,6 +24,7 @@ import { canClearPane, CLEAR_PANE_VERSION, clearPane, readOptions } from './opti
 import { onMessage } from './messages'
 import { renderPane } from './pane'
 import { closeTree, endAsks, markShown, openBare, serveAsks, startAsks } from './asks'
+import { power, readOff } from './switch'
 
 // Ramzi's patch: the plugin id is file-tree; the command stays /filetree.
 const PANE = 'file-tree'
@@ -35,76 +36,136 @@ const ASK_POLL_MS = 3000
 
 let gitPoll: Timer | null = null
 let askPoll: Timer | null = null
+// Ramzi's patch: whether this session's start has run its work; a start while the mod is off
+// leaves it for the switch going on (switch.ts).
+let booted = false
+// The start option, kept for a start that runs later, when the switch goes on.
+let startOff = false
+
+function startTimers($: EngineInterface): void {
+  syncAgeTick($)
+  gitPoll?.cancel()
+  vcs.gitStamp = null
+  gitPoll = $.clock.every(GIT_POLL_MS, () => void followCwd($).then(moved => (moved ? undefined : gitChanged($))).then(() => watchTree($)))
+}
+
+function stopTimers($: EngineInterface): void {
+  gitPoll?.cancel()
+  gitPoll = null
+  // buttons.ts keeps the age tick to itself; with Age off for the call, syncAgeTick cancels it and starts none.
+  const age = settings.showAge
+  settings.showAge = false
+  syncAgeTick($)
+  settings.showAge = age
+  tree.watcher?.stop()
+  tree.watcher = null
+}
+
+// Ramzi's patch: off closes the pane and stops the timers here, as its own close request does;
+// on resumes them, and the pane stays closed until the person opens it.
+async function goOff($: EngineInterface): Promise<void> {
+  stopTimers($)
+  await closeTree($)
+  await markShown($, false).catch(() => undefined)
+}
+
+// Ramzi's patch: the start's own work, run when the mod is on; a start while it is off runs it
+// when the switch goes on (opening false), and then the pane stays closed until asked for.
+async function boot($: EngineInterface, opening: boolean): Promise<void> {
+  booted = true
+  settings.noDock = !opening || startOff
+  guarding.outside = []
+  working.workTouches = []
+  working.workLast = 0
+  guarding.guardsLoaded = null
+  void loadGuards($)
+  tree.cached ??= { ...emptyTree(''), ...(await $.state.get(TREE)).value }
+  if (settings.transparentAsked) {
+    const version = await $.session.version().then(v => v.version, () => '')
+    if (canClearPane(version)) clearPane()
+    else void $.ui.toast(`File Tree: Transparent background needs Claude Code ${CLEAR_PANE_VERSION} or newer`)
+  }
+  if (settings.palette.unknown.length) void $.ui.toast(`File Tree palette: ignored ${settings.palette.unknown.join(' ')}; use key=#hex with fg, bg, accent, muted, urgent, selection, hover, jump, added, modified, renamed, add or del`)
+  const windows = (await $.env.get('OS')) === 'Windows_NT'
+  useDrives(windows)
+  machine.inTmux = !windows && Boolean(await $.env.get('TMUX'))
+  machine.inHerdr = !windows && Boolean(await $.env.get('HERDR_ENV'))
+  pics.pictureSession = (await $.session.id()).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'session'
+  pics.pictureBase = ((await $.env.get('XDG_RUNTIME_DIR')) || (await $.env.get('TMPDIR')) || '/tmp').replace(/\/+$/, '') || '/'
+  machine.home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
+  vcs.activityId = Math.max(vcs.activityId, ...(await activities($)).map(a => a.id))
+  void (async () => {
+    const ready = (async () => {
+      machine.pointer = await finePointerOk($)
+      const termProgram = await $.env.get('TERM_PROGRAM')
+      machine.kittyTerm = !windows && !machine.inTmux && !machine.inHerdr && (termProgram === 'ghostty' || Boolean(await $.env.get('KITTY_WINDOW_ID')) || /kitty|ghostty/.test((await $.env.get('TERM')) ?? ''))
+      if (settings.treemapSetting === 'image' || (settings.treemapSetting === 'auto' && machine.kittyTerm)) {
+        machine.cellPx = await cellPixels($)
+        if (termProgram === 'ghostty') machine.termColors = await ghosttyColors($)
+      }
+      try {
+        const remote = Boolean((await $.env.get('SSH_CONNECTION')) || (await $.env.get('SSH_TTY')))
+        machine.noNerd = !remote && (windows || (await fontState($, NERD_PROBE)) !== 'ok')
+      } catch {
+        machine.noNerd = true
+      }
+      await readConfig($).catch(() => undefined)
+    })()
+    const t = await get($)
+    if (t.flashOn) await patch($, () => ({ flash: [], flashDim: [], flashOn: false, flashTones: {} }))
+    if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
+    await setActivities($, cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${a.kind} interrupted` } : a)))
+    const cwd = await cwdOf($)
+    const shown = !t.root || t.nodes.length === 0 || (tree.follow && t.root !== cwd) ? reset($, cwd, false, ready) : ready.then(() => (settings.noDock ? undefined : openPane($, t.root)))
+    await ready
+    if (!power.off) startTimers($)
+    await shown
+    // Switched off while the start was still opening the tree.
+    if (power.off) await goOff($)
+  })()
+}
+
+async function setOff($: EngineInterface, value: boolean): Promise<void> {
+  if (value === power.off) return
+  power.off = value
+  if (value) await goOff($)
+  else if (booted) startTimers($)
+  else await boot($, false)
+}
+
+async function switchPoll($: EngineInterface): Promise<void> {
+  await setOff($, await readOff($))
+  await serveAsks($, power.off)
+}
 
 export const register: Register = (on, options) => {
   readOptions(options)
+  startOff = options?.start === 'off'
   on('session.start', async ($, e, next) => {
-    settings.noDock = options?.start === 'off'
-    guarding.outside = []
-    working.workTouches = []
-    working.workLast = 0
-    guarding.guardsLoaded = null
-    void loadGuards($)
-    tree.cached ??= { ...emptyTree(''), ...(await $.state.get(TREE)).value }
+    // Registered while off too, so /filetree can say the mod is off.
     await $.command.register({ name: 'filetree', description: 'Show or hide the file tree; args: [path | open | keys] (no path = cwd, open = never hide, keys = bind alt+l / alt+h to move the keys to and from the tree)', immediate: true })
-    if (settings.transparentAsked) {
-      const version = await $.session.version().then(v => v.version, () => '')
-      if (canClearPane(version)) clearPane()
-      else void $.ui.toast(`File Tree: Transparent background needs Claude Code ${CLEAR_PANE_VERSION} or newer`)
-    }
-    if (settings.palette.unknown.length) void $.ui.toast(`File Tree palette: ignored ${settings.palette.unknown.join(' ')}; use key=#hex with fg, bg, accent, muted, urgent, selection, hover, jump, added, modified, renamed, add or del`)
-    const windows = (await $.env.get('OS')) === 'Windows_NT'
-    useDrives(windows)
-    machine.inTmux = !windows && Boolean(await $.env.get('TMUX'))
-    machine.inHerdr = !windows && Boolean(await $.env.get('HERDR_ENV'))
-    pics.pictureSession = (await $.session.id()).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'session'
-    pics.pictureBase = ((await $.env.get('XDG_RUNTIME_DIR')) || (await $.env.get('TMPDIR')) || '/tmp').replace(/\/+$/, '') || '/'
-    machine.home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
-    vcs.activityId = Math.max(vcs.activityId, ...(await activities($)).map(a => a.id))
     // Ramzi's patch: before the tree opens, so its own open writes the marker after this start.
     await startAsks($).catch(() => undefined)
+    power.off = await readOff($)
     askPoll?.cancel()
-    askPoll = $.clock.every(ASK_POLL_MS, () => void serveAsks($).catch(() => undefined))
-    void (async () => {
-      const ready = (async () => {
-        machine.pointer = await finePointerOk($)
-        const termProgram = await $.env.get('TERM_PROGRAM')
-        machine.kittyTerm = !windows && !machine.inTmux && !machine.inHerdr && (termProgram === 'ghostty' || Boolean(await $.env.get('KITTY_WINDOW_ID')) || /kitty|ghostty/.test((await $.env.get('TERM')) ?? ''))
-        if (settings.treemapSetting === 'image' || (settings.treemapSetting === 'auto' && machine.kittyTerm)) {
-          machine.cellPx = await cellPixels($)
-          if (termProgram === 'ghostty') machine.termColors = await ghosttyColors($)
-        }
-        try {
-          const remote = Boolean((await $.env.get('SSH_CONNECTION')) || (await $.env.get('SSH_TTY')))
-          machine.noNerd = !remote && (windows || (await fontState($, NERD_PROBE)) !== 'ok')
-        } catch {
-          machine.noNerd = true
-        }
-        await readConfig($).catch(() => undefined)
-      })()
-      const t = await get($)
-      if (t.flashOn) await patch($, () => ({ flash: [], flashDim: [], flashOn: false, flashTones: {} }))
-      if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
-      await setActivities($, cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${a.kind} interrupted` } : a)))
-      const cwd = await cwdOf($)
-      const shown = !t.root || t.nodes.length === 0 || (tree.follow && t.root !== cwd) ? reset($, cwd, false, ready) : ready.then(() => (settings.noDock ? undefined : openPane($, t.root)))
-      await ready
-      syncAgeTick($)
-      gitPoll?.cancel()
-      vcs.gitStamp = null
-      gitPoll = $.clock.every(GIT_POLL_MS, () => void followCwd($).then(moved => (moved ? undefined : gitChanged($))).then(() => watchTree($)))
-      await shown
-    })()
+    askPoll = $.clock.every(ASK_POLL_MS, () => void switchPoll($).catch(() => undefined))
+    if (power.off) {
+      booted = false
+      settings.noDock = true
+      await goOff($)
+    } else await boot($, true)
     return next(e)
   })
 
   on('config.set', async ($, e, next) => {
+    if (power.off) return next(e)
     const result = await next(e)
     if (e.key === 'theme' || isButtonKey(e.key)) await readConfig($).catch(() => undefined)
     return result
   })
 
   on('command.run', { command: 'filetree' }, async ($, e) => {
+    if (power.off) return { text: 'File Tree is off. Turn it on with /mods.' }
     const given = (e.args ?? '').trim()
     if (given === 'keys') return { text: await bindKeys($, machine.home) }
     const mine = given ? undefined : (await $.ui.panes().catch(() => [])).find(p => p.id === PANE)
@@ -126,6 +187,7 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
+    if (power.off) return next(e)
     const tool: string = e.tool
     const shell = tool === 'Bash' || tool === 'PowerShell'
     if (e.tool !== 'Edit' && e.tool !== 'Write' && e.tool !== 'NotebookEdit' && !shell) return next(e)
@@ -181,6 +243,7 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.check', { tool: /^(Edit|Write|NotebookEdit|Bash|PowerShell)$/ }, async ($, e, next) => {
+    if (power.off) return next(e)
     await loadGuards($)
     const list = allGuards(guarding.guards)
     if (!list.length) return next(e)
@@ -201,6 +264,7 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
+    if (power.off) return next(e)
     const result = await next(e)
     if (result.deny || result.isError || e.tool !== 'Read') return result
     void noteWork($, [posix(e.file_path)], false)
@@ -211,6 +275,7 @@ export const register: Register = (on, options) => {
 
   for (const tool of [/^Grep$/, /^Glob$/])
     on('tool.call', { tool }, async ($, e, next) => {
+      if (power.off) return next(e)
       const result = await next(e)
       if (result.deny || result.isError) return result
       const names = strings(has(result.result, 'filenames') ? result.result.filenames : undefined)
@@ -223,11 +288,13 @@ export const register: Register = (on, options) => {
     })
 
   on('turn.start', async (_$, e, next) => {
+    if (power.off) return next(e)
     if (!e.agentId) working.mainBusy = true
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
+    if (power.off) return next(e)
     const result = await next(e)
     if (!e.agentId) {
       working.mainBusy = false
@@ -236,6 +303,9 @@ export const register: Register = (on, options) => {
     return result
   })
 
+  // It acts only on messages from the tree's own pane, which is closed and refuses to open while the
+  // mod is off, so then it passes every message on untouched; the module loader refuses a wrapper,
+  // since onMessage is a function expression in another file.
   on('ui.message', onMessage)
 
   on('session.end', async ($, e, next) => {
@@ -256,7 +326,7 @@ export const register: Register = (on, options) => {
       pics.pictures.clear()
       await $.process.run(['sh', '-c', CLEAN, 'sh', dir], { timeoutMs: 10_000 }).catch(() => undefined)
     }
-    if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'other') {
+    if (!power.off && (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'other')) {
       settings.noDock = options?.start === 'off'
       $.clock.after(0, () => void settleRoot($).then(() => applyStart($)))
     }
@@ -264,7 +334,8 @@ export const register: Register = (on, options) => {
   })
 
   // Ramzi's patch: the switchboard's eye follows an open or a close these hooks hear (/filetree, the
-  // tab's ✕) at once, and the rest from the 3 s poll (asks.ts).
+  // tab's ✕) at once, and the rest from the 3 s poll (asks.ts). They run while the mod is off too:
+  // they only keep the eye's marker true to the pane.
   on('ui.open', async ($, e, next) => {
     const result = await next(e)
     if (e.id === PANE) await markShown($, true).catch(() => undefined)
@@ -283,6 +354,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    if (power.off) return next(e)
     if (zjump.on && e.origin.kind === 'person' && (e.element === 'jump-up' || e.element === 'jump-down')) {
       await jumpKey($, e.element === 'jump-up' ? 'up' : 'down')
       return {}
@@ -293,7 +365,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (ui.nativeScroll) return next(e)
+    if (power.off || ui.nativeScroll) return next(e)
     const t = await get($)
     if (t.preview) {
       await scrollPreview($, Math.sign(e.by) * Math.max(3, Math.abs(e.by)))
@@ -320,6 +392,7 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    if (power.off) return next(e)
     void settleBackground($, e.text)
     if (!(await followCwd($))) void sync($)
     const t = await get($)
@@ -351,6 +424,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (power.off) return next(e)
     const narrow = e.component === 'AssistantMessage' && e.surface === 'terminal' ? narrowEmoji(e.props.text) : null
     const drawn = await next(narrow !== null && e.component === 'AssistantMessage' && narrow !== e.props.text ? { ...e, props: { ...e.props, text: narrow } } : e)
     if (e.component !== 'AssistantMessage' || e.props.isSummary || (e.surface !== 'terminal' && e.surface !== 'desktop') || !fileRefs(e.props.text).length) return drawn
@@ -369,7 +443,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
+    if (power.off || (e.surface !== 'terminal' && e.surface !== 'desktop')) return next(e)
     return renderPane($, e)
   })
 }

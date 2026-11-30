@@ -1533,6 +1533,88 @@ test("the switchboard's open and close requests open and close the tree, and the
   expect(ran.filter(r => r[0] === 'write' && (r[1] ?? '').startsWith(mods)).length, 'a quiet poll writes nothing').toBe(writes)
 })
 
+// Ramzi's patch: the switchboard turns the mod off and on in the open chat by writing "file-tree"
+// into switches.json in <config>/mods, which the tree reads on its 3 s poll (hooks/switch.ts).
+test('switched off in switches.json, the tree closes within the poll, stops its prompt note, its timers and /filetree; switched on, it stays closed until /filetree opens it', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const switches = '/home/k/.claude/mods/switches.json'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['.git', 'dir'], ['a.txt', 'file'], ['b.txt', 'file']], [`${root}/.git`]: [['index', 'file'], ['HEAD', 'file']] }, status: '## main\0', numstat: '' }
+  const clock = world(on, w, ran)
+  const start = opens.length
+  let closedAt = -1
+  const shown = () => opens.length > start && closedAt !== opens.length
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('ui.close', () => {
+    closedAt = opens.length
+    return { value: undefined }
+  })
+  on('ui.panes', () => ({ value: shown() ? [{ id: 'file-tree', title: 'File Tree', isFocused: false, isShown: true, isPlaced: true }] : [] }))
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  expect(shown(), 'on, the tree opens at the start').toBe(true)
+  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
+  await clock.settle()
+  await ui.post({ press: `${root}/a.txt` }, { in: `hit:${root}/a.txt` })
+  await clock.settle()
+  const sent = async () => JSON.stringify(await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } }))
+  expect(await sent(), 'on, a prompt carries the selection').toContain('selected in the file tree')
+
+  w.files = { ...w.files, [switches]: '{"file-tree": false}' }
+  await clock.advance(3_100)
+  expect(shown(), 'off closes the tree within the poll').toBe(false)
+  expect(await sent(), 'off, a prompt goes out untouched').not.toContain('selected in the file tree')
+  const bare = { command: 'filetree', args: '', origin: { kind: 'sdk' }, presentation: { isFullscreen: false, columns: 80 } } satisfies CommandRunInput
+  expect(JSON.stringify(await $.command.run(bare)), '/filetree says it is off').toContain('File Tree is off. Turn it on with /mods.')
+  expect(shown(), 'and opens nothing').toBe(false)
+  const quiet = ran.length
+  w.mtimes = { [`${root}/.git/index`]: 1_800_000_001_000 }
+  await clock.advance(9_300)
+  expect(ran.slice(quiet), 'off, the git poll sees no change and no timer of the tree runs anything').toEqual([])
+
+  w.files = { ...w.files, [switches]: '{"file-tree": true}' }
+  await clock.advance(3_100)
+  expect(shown(), 'on again, the tree stays closed until asked').toBe(false)
+  expect(JSON.stringify(await $.command.run(bare)), '/filetree opens it again').toContain('File tree on')
+  expect(shown(), 'and it is open').toBe(true)
+  await clock.settle()
+  await ui.post({ press: `${root}/b.txt` }, { in: `hit:${root}/b.txt` })
+  await clock.settle()
+  expect(await sent(), 'on, a prompt carries the selection again').toMatch(new RegExp(`selected in the file tree;.*: ${root}/b\\.txt`))
+  await ui.unmount()
+})
+
+test("switched off before the start, the tree never opens and the eye's open request opens nothing; switched on, the start's work runs and the eye opens it", { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const mods = '/home/k/.claude/mods'
+  const switches = `${mods}/switches.json`
+  const ask = (kind: string) => `${mods}/.${kind}-file-tree-test-session`
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '', files: { [switches]: '{"file-tree": false}' } }
+  const clock = world(on, w, ran)
+  const start = opens.length
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.panes', () => ({ value: [] }))
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  await clock.advance(3_100)
+  expect(opens.length, 'off at the start, nothing opens').toBe(start)
+  w.files = { ...w.files, [ask('open')]: '' }
+  await clock.advance(3_100)
+  expect(opens.length, "the eye's open request opens nothing").toBe(start)
+  expect(w.files?.[ask('open')], 'and is used up').toBeUndefined()
+
+  w.files = { ...w.files, [switches]: '{}' }
+  await clock.advance(3_100)
+  await clock.settle()
+  expect(opens.length, 'a missing key means on, and the tree stays closed until asked').toBe(start)
+  w.files = { ...w.files, [ask('open')]: '' }
+  await clock.advance(3_100)
+  await clock.settle()
+  expect(opens.at(-1), "on, the eye's open request opens it").toMatchObject({ id: 'file-tree' })
+})
+
 const shimmer = (name: string, tone: string) => `"t":${JSON.stringify(name)},"sh":"${tone}"`
 const fullscreen = (args: string) => ({ command: 'filetree', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } }) satisfies CommandRunInput
 

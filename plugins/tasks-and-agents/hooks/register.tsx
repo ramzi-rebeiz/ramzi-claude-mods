@@ -2013,15 +2013,11 @@ export const register: Register = on => {
     }
     let tasks: unknown
     if (p && p.steps.length) {
-      const { row, line } = barRow({ Box, Text, Svg }, p, width, 0, bandButton, bandCols, 'pane')
+      const { row } = barRow({ Box, Text, Svg }, p, width, 0, bandButton, bandCols, 'pane')
       tasks = (
         <Box key="tasks" flexDirection="column" width={width} marginBottom={1}>
           {row as never}
-          {line ? (
-            <Text key="tasks-now" dimColor wrap="truncate-end">
-              {cut(line, width)}
-            </Text>
-          ) : null}
+          {/* Ramzi's patch: no "Now: <step>" line here; the list below already marks the step under way. */}
           <Box key="tasks-steps" flexDirection="column" width={width} marginTop={1}>
             {p.steps.map(todoRow)}
           </Box>
