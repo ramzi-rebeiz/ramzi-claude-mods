@@ -16,7 +16,7 @@
       },
       "homepage": "https://github.com/data-goblin/claude-code-filetree",
       "license": "MIT",
-      "version": "0.24.0"
+      "version": "0.25.0"
     },
     {
       "name": "tasks-and-agents",
@@ -42,7 +42,7 @@
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every installed mod by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

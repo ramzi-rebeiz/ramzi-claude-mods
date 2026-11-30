@@ -291,6 +291,20 @@ async function envDirs($: EngineInterface) {
 // through known_marketplaces.json and the marketplace's own marketplace.json. Any other plugin
 // loads from its installPath. Ramzi's patch: a plugin turned off in settings.json
 // enabledPlugins stays listed, Off, so it can be turned back on.
+// Ramzi's patch: each installed plugin's version, by its "<plugin>@<marketplace>" key, as Claude Code
+// records it in installed_plugins.json (the newest entry when a key has several).
+async function installedVersions($: EngineInterface): Promise<Record<string, string>> {
+  const plugins = parse(await readText($, `${claudeDirOf($)}/plugins/installed_plugins.json`)).plugins
+  const out: Record<string, string> = {}
+  if (!plugins || typeof plugins !== 'object') return out
+  for (const [key, entries] of Object.entries(plugins as Record<string, unknown>)) {
+    const last = Array.isArray(entries) ? entries[entries.length - 1] : undefined
+    const v = last && typeof last === 'object' ? (last as Record<string, unknown>).version : undefined
+    if (typeof v === 'string' && v) out[key] = v
+  }
+  return out
+}
+
 async function installedDirs($: EngineInterface): Promise<{ dir: string; key: string }[]> {
   const base = `${claudeDirOf($)}/plugins`
   const plugins = parse(await readText($, `${base}/installed_plugins.json`)).plugins
@@ -617,6 +631,8 @@ export const register: Register = on => {
         </Button>
       )
 
+    const versions = await installedVersions($).catch(() => ({}) as Record<string, string>)
+    const versionLine = list.flatMap(m => (m.plugin && versions[m.plugin] ? [`${m.title} ${versions[m.plugin]}`] : [])).join(' · ')
     const rows = list.map(m => {
       const off = m.via === 'file' ? isOff(json, m.name) : m.via === 'plugin' ? pluginOff(settings, m.plugin) : false
       const hidden = isHidden(json, m.name)
@@ -764,12 +780,17 @@ export const register: Register = on => {
               {note}
             </Text>
           ) : null}
-          {/* Ramzi's patch: one sentence a line. */}
+          {/* Ramzi's patch: one sentence a line, each a bullet; then every listed mod's installed version. */}
           {FOOTER.map(line => (
             <Text key={`foot-${line}`} dimColor wrap="wrap">
-              {line}
+              {`• ${line}`}
             </Text>
           ))}
+          {versionLine ? (
+            <Text key="foot-versions" dimColor wrap="wrap">
+              {versionLine}
+            </Text>
+          ) : null}
         </Box>
       </Box>
     )

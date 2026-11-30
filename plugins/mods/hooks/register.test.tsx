@@ -121,8 +121,8 @@ for (const surface of ['desktop', 'terminal', 'cloud'] as const) {
       for (const key of ['toggle-cache-clock', 'show-tasks-and-agents', 'toggle-tasks-and-agents']) expect(await v.find({ key, type: 'Button' }), `${key} is a Button`).toBeDefined()
     }
     expect(await v.find({ text: 'Context Inventory' }), 'last row').toBeDefined()
-    for (const line of ['Off means off in every chat.', "An eye opens or closes its mod's pane in this chat.", 'Changes apply within 3 seconds.']) expect(await v.find({ text: line }), 'footer, one sentence a line').toBeDefined()
-    expect(await v.find({ text: 'New mods appear here by themselves.' }), 'footer line on new mods').toBeDefined()
+    // Ramzi's patch: one sentence a line, each a bullet.
+    for (const line of ['Off means off in every chat.', "An eye opens or closes its mod's pane in this chat.", 'Changes apply within 3 seconds.', 'New mods appear here by themselves.']) expect(await v.find({ text: `• ${line}` }), `footer bullet: ${line}`).toBeDefined()
     // Ramzi's patch: tasks-and-agents is shown as Tasks and Agents.
     expect(await v.find({ text: 'Tasks and Agents' }), 'tasks-and-agents shows as Tasks and Agents').toBeDefined()
     expect(await v.find({ key: 'show-brain-dump' }), 'no Shown/Hidden on brain-dump').toBeUndefined()
@@ -465,7 +465,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       '/opt/p/file-tree/.claude-plugin/plugin.json': JSON.stringify({ name: 'file-tree', description: 'Progress of each agent' }),
       '/opt/p/file-tree/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
       '/opt/p/file-tree/hooks/register.ts': "await $.command.register({ name: 'filetree' })",
-      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'file-tree@market': [{ installPath: '/opt/p/file-tree' }] } }),
+      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'file-tree@market': [{ installPath: '/opt/p/file-tree', version: '0.24.0' }] } }),
       '/home/tom/.claude/settings.json': JSON.stringify({ enabledPlugins: { 'file-tree@market': true } }),
     }
     const at = (end: string) => Object.keys(files).find(k => k === end || k.endsWith(end))
@@ -512,6 +512,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     } else expect(await v.find({ text: /File Tree ✦ AI/ }), 'the token mark in words').toBeDefined()
     expect(await v.find({ key: 'show-file-tree' }), 'it has an eye').toBeDefined()
     expect(await v.find({ key: 'toggle-file-tree' }), 'and its Claude Code switch').toBeDefined()
+    // Ramzi's patch: under the footer, each listed mod's installed version, from installed_plugins.json.
+    expect(await v.find({ text: /^File Tree 0\.24\.0/ }), 'the installed version line').toBeDefined()
 
     expect(await eyeSays(v as never, surface, 'File Tree', 'file-tree'), 'closed at the start').toBe('closed')
     await hit(v as never, surface, 'show-file-tree')

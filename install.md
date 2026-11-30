@@ -41,4 +41,6 @@ chat on that machine then loaded all four by itself, with no step per session.
 **Install-7. After an update on the SSH dev host, start a new chat to load it.** There (the
 desktop app connected over SSH, 2026-11-29), after Mods-5's marketplace update and plugin update,
 the CLI printed "Restart to apply changes" and the open chat kept the old versions. Ramzi started
-a new chat to load them: he splits the session and archives the original.
+a new chat to load them: he splits the session and archives the original. Archiving a chat and
+unarchiving it also loaded them into that same chat (2026-11-29), since it starts its process
+again. The Mods pane's last line names each mod's installed version, to check against.
