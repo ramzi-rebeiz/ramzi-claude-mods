@@ -37,15 +37,6 @@ hides dotfiles; File Tree is the replacement.
 (`jsxFactory` in file-tree's `tsconfig.json`), so a local `h` turns every JSX element below it into a
 call of that value; Tasks' `twoPics` broke this way until its height became `tall`.
 
-**Build-10. Never write `$.state` from a `ui.render` hook, nor from work it starts and leaves
-running.** The engine refuses a write made while `ui.render` is being dispatched ("drawing is
-pure"): Git's first drawing started its load, and every write of that load was denied. Start such
-work from the open, or from a `$.clock.after(0, ...)` timer, which runs as another event.
-
-**Build-11. Declare every atom a module reads or updates as a const of that module.** `claude plugin
-validate` refuses `read($, x)` and `update($, x, ...)` on an atom imported from another module. Git
-keeps its atoms in `state.ts` behind its `get` and `set`.
-
 ## The tests
 
 **Build-7. Read a failed test by giving each `expect` a message.** `claude plugin test <dir>` runs
@@ -71,3 +62,12 @@ an Svg's `width` and `height` are pixels (convert with `COL_PX`, `drawn.ts`). Fi
 columns in, so a click on a top folder's name hit no layer and a click on the arrow hit the row's.
 The test engine lays nothing out, so no test caught it: put each part of a row that clicks
 differently in its own Box in the row's flow, with a layer at `left={0} right={0}` inside it.
+
+**Build-11. Never write `$.state` from a `ui.render` hook, nor from work it starts and leaves
+running.** The engine refuses a write made while `ui.render` is being dispatched ("drawing is
+pure"): Git's first drawing started its load, and every write of that load was denied. Start such
+work from the open, or from a `$.clock.after(0, ...)` timer, which runs as another event.
+
+**Build-12. Declare every atom a module reads or updates as a const of that module.** `claude plugin
+validate` refuses `read($, x)` and `update($, x, ...)` on an atom imported from another module. Git
+keeps its atoms in `state.ts` behind its `get` and `set`.
