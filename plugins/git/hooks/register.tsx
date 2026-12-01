@@ -53,6 +53,7 @@ async function openPane($: EngineInterface) {
   await $.ui.open({ id: 'git', title: TITLE })
   run.shown = true
   await markPane($, NAME, true).catch(err => log($, 'pane mark', err))
+  void ensureLoaded($)
 }
 
 async function closePane($: EngineInterface) {
@@ -243,7 +244,9 @@ export const register: Register = on => {
       const { Text } = $.ui.resolve(e)
       return <Text dimColor>{OFF_LINE}</Text>
     }
-    if (!(await get($, 'graphAt')) || !(await get($, 'prsAt'))) void ensureLoaded($)
+    // A drawing writes nothing (the engine refuses it), so a first read it finds missing is started
+    // from a timer, as another event.
+    if (!starting && (!(await get($, 'graphAt')) || !(await get($, 'prsAt')))) $.clock.after(0, () => void ensureLoaded($))
     return renderPane($, e)
   })
 }
