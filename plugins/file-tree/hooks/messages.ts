@@ -1,7 +1,7 @@
 import type { EngineInterface, Hook, RenderSurface } from 'claude-code'
 import { has, focusPane } from './util'
-import { PANE, ROOT_PRESS, OUTSIDE } from './consts'
-import { pressHeader, selectRoot, press, navigate } from './nav'
+import { PANE, ROOT_PRESS, OUTSIDE, ARROW } from './consts'
+import { pressHeader, selectRoot, press, navigate, toggleOnly } from './nav'
 import { ui, settings, previewing, zjump, grep, flashing } from './state'
 import { scrollSplit, toggleSplit, turnPage, diffFile, closePreview, editPreview, jumpDiff, scrollPreview } from './preview'
 import { pickTile, mapKey } from './scans'
@@ -127,6 +127,13 @@ export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
   }
   if (e.requestId !== PANE || (e.element !== 'rows' && e.element !== 'treemap' && !e.element.startsWith('hit:')) || !e.data || typeof e.data !== 'object') return next(e)
   const data = rowsMessage(e.data)
+  // Ramzi's patch: the expand arrow's press goes nowhere near the row's path (clickEntry): no menu to
+  // close, no selection, no double-click count. A right-click on it does nothing.
+  if (typeof data.press === 'string' && data.press.startsWith(ARROW)) {
+    await toggleOnly($, data.press.slice(ARROW.length))
+    return {}
+  }
+  if ((typeof data.menu === 'string' && data.menu.startsWith(ARROW)) || (typeof data.copy === 'string' && data.copy.startsWith(ARROW))) return {}
   if (typeof data.press === 'string') {
     await pressRow($, data.press, { ctrl: data.ctrl === true, shift: data.shift === true }, e.surface)
     return {}

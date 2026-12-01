@@ -12,7 +12,7 @@ import { gitColorsOf, glyphMode, themeOf } from './entry'
 import { rgbOf, over } from './pixmap'
 import type { ButtonProps } from './button'
 import { searchFlag } from './search'
-import { SPIN_MS, PRESS } from './consts'
+import { SPIN_MS, PRESS, ARROW } from './consts'
 
 // Ramzi's patch: a tooltip is the theme's text colour with its inverse on top, so it stands out from
 // the pane and reads in light and dark mode alike (theme keys, never a fixed hex: see test #53).
@@ -169,9 +169,17 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   // A row's click layer (hit.tsx) over the whole row, which also takes its keys and right-click; in a
   // cloud session, with no Client, the row's text is a Button instead, pressed as a click on the row
   // (pressRow), and the row keeps its own tint under the pointer.
-  const rowLayer = (key: string, id: string) => clicks ? (
-    <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+  // Ramzi's patch: `left` and `width` keep a tree row's layer off its expand arrow (deskrows.tsx).
+  const rowLayer = (key: string, id: string, left = 0, width?: number) => clicks ? (
+    <Box position="absolute" top={0} left={left} bottom={0} {...(width === undefined ? { right: 0 } : { width })}>
       <Client key={key} module="./hit.tsx" props={{ id } satisfies HitProps} width="100%" height="100%" />
+    </Box>
+  ) : null
+  // Ramzi's patch: the expand arrow's own layer, filling the arrow's Box: a press there only opens or
+  // closes the folder (ARROW). It takes no keys. A cloud session, with no Client, has no arrow press.
+  const arrowLayer = (id: string) => clicks ? (
+    <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+      <Client key={`hit:${ARROW}${id}`} module="./hit.tsx" props={{ id: `${ARROW}${id}`, keys: false } satisfies HitProps} width="100%" height="100%" />
     </Box>
   ) : null
   const rowPress = (id: string, label: string, text: RenderElement) => clicks ? text : (
@@ -185,7 +193,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const room = e.props.bodyColumns - title - buttons.reduce((w, b) => w + (desk ? DESK_ICON_COLS : b.label.length + 1), 0) - 2
     return text.length <= room ? <Text color={tint} wrap="truncate-end">{`${text} `}</Text> : null
   }
-  return { e, unicode, elements, Box, Text, Button, Input, Client, clicks, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, rowLayer, rowPress, button, labelButton, hint, tip }
+  return { e, unicode, elements, Box, Text, Button, Input, Client, clicks, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, rowLayer, arrowLayer, rowPress, button, labelButton, hint, tip }
 }
 
 export type Look = Awaited<ReturnType<typeof lookOf>>
