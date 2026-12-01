@@ -1,7 +1,7 @@
 # The Git mod: what Ramzi asked for
 
-The brief for a mod not built yet, from Ramzi's answers on 2026-11-30. It is tracked as T-27 in
-the config repo's `TASKS.md`. Read this, the mod contract in [CLAUDE.md](CLAUDE.md),
+The brief for a mod not built yet, from Ramzi's answers on 2026-11-30. It is tracked as T-1 in
+[TASKS.md](TASKS.md). Read this, the mod contract in [CLAUDE.md](CLAUDE.md),
 [building.md](building.md) and [style-guide.md](style-guide.md) before building it. Delete this
 file in the release that ships the mod, once each answer below lives in the code, its tests or
 the style guide.
