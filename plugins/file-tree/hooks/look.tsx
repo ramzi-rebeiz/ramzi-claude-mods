@@ -169,10 +169,11 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
   // A row's click layer (hit.tsx) over the whole row, which also takes its keys and right-click; in a
   // cloud session, with no Client, the row's text is a Button instead, pressed as a click on the row
   // (pressRow), and the row keeps its own tint under the pointer.
-  // Ramzi's patch: `left` and `width` keep a tree row's layer off its expand arrow (deskrows.tsx).
-  const rowLayer = (key: string, id: string, left = 0, width?: number) => clicks ? (
-    <Box position="absolute" top={0} left={left} bottom={0} {...(width === undefined ? { right: 0 } : { width })}>
-      <Client key={key} module="./hit.tsx" props={{ id } satisfies HitProps} width="100%" height="100%" />
+  // Ramzi's patch: `keys: false` for a tree row's second layer (its indent, a file's arrow slot), so one
+  // layer per row takes keys and a key moves the cursor once.
+  const rowLayer = (key: string, id: string, keys = true) => clicks ? (
+    <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+      <Client key={key} module="./hit.tsx" props={(keys ? { id } : { id, keys: false }) satisfies HitProps} width="100%" height="100%" />
     </Box>
   ) : null
   // Ramzi's patch: the expand arrow's own layer, filling the arrow's Box: a press there only opens or

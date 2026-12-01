@@ -54,3 +54,11 @@ own (`patch: ''`). What only the app shows, Mods-6 says to name in the report as
 file-tree's.** File Tree's `types/index.d.ts` declares File Tree's own state, and in another mod
 it turns every state read into a type error. The unused `$` warnings (TS6133) in the Mods and
 Tasks test files were there before 2026-11-30; count only the other errors.
+
+**Build-10. Size and place a Box in columns and lines, never pixels, and give a click layer a Box
+of its own to fill.** A Box's `width`, `height`, `left` and `top` count text columns and lines; only
+an Svg's `width` and `height` are pixels (convert with `COL_PX`, `drawn.ts`). File Tree 0.27.0 and
+0.28.0 placed a row's click layers at `left={16}` meaning pixels; in the app it landed about 16
+columns in, so a click on a top folder's name hit no layer and a click on the arrow hit the row's.
+The test engine lays nothing out, so no test caught it: put each part of a row that clicks
+differently in its own Box in the row's flow, with a layer at `left={0} right={0}` inside it.

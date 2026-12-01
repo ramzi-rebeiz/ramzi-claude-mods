@@ -50,25 +50,33 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
     return (
       <Box key={`row:${n.id}`} position="relative" flexDirection="row" alignItems="center" {...rowTint(n.id === t.cursor, p.isPicked)}>
         {n.id === t.cursor && (e.props.isFocused || !p.isPicked) && Svg ? <Box key={`bar:${n.id}`} position="absolute" top={0} left={0} bottom={0}><Svg key={`bar-svg:${n.id}`} source={barSvg(accentInk)} alt="cursor" width={2} height={ROW_PX} /></Box> : null}
-        {/* Ramzi's patch: the indent, the expand arrow and the icon are three objects. The arrow's own
-            click layer (arrowLayer) only opens or closes the folder; the row's layers cover the indent
-            and everything from the icon on, never the arrow, so a press on it selects nothing. */}
-        {Svg && r.depth ? <Svg key={`indent:${n.id}`} source={guidesSvg(r.depth)} alt="" width={r.depth * STEP_PX} height={ROW_PX} /> : null}
+        {/* Ramzi's patch: the indent, the expand arrow and the rest of the row are three Boxes side by
+            side, each with a click layer that fills only its own Box. A Box's left and width count
+            columns, not pixels, so no layer is placed by an offset. The arrow's layer (arrowLayer) only
+            opens or closes the folder; the indent's and the rest's are the row's, so a press on the
+            arrow selects nothing, and one anywhere else selects the row. */}
+        {r.depth ? (
+          <Box key={`indent:${n.id}`} position="relative" flexShrink={0} flexDirection="row">
+            {Svg ? <Svg key={`indent-svg:${n.id}`} source={guidesSvg(r.depth)} alt="" width={r.depth * STEP_PX} height={ROW_PX} /> : null}
+            {rowLayer(`hit:indent:${n.id}`, n.id, false)}
+          </Box>
+        ) : null}
         <Box key={`arrow:${n.id}`} position="relative" flexShrink={0} flexDirection="row">
           {Svg ? <Svg key={`arrow-svg:${n.id}-${n.kind !== 'dir' ? 'none' : r.open ? 'open' : 'closed'}`} source={arrowSvg(n.kind === 'dir' ? Boolean(r.open) : null)} alt={n.kind !== 'dir' ? '' : r.open ? `collapse ${n.name}` : `expand ${n.name}`} width={STEP_PX} height={ROW_PX} /> : null}
-          {n.kind === 'dir' ? arrowLayer(n.id) : null}
+          {n.kind === 'dir' ? arrowLayer(n.id) : rowLayer(`hit:slot:${n.id}`, n.id, false)}
         </Box>
-        {Svg ? <Svg key={`icon:${n.id}`} source={iconSlotSvg(icon, iconInk)} alt={`${p.isGuard ? 'guarded ' : ''}${n.kind === 'dir' ? 'folder' : n.kind === 'link' ? 'link' : 'file'} ${n.name}`} width={STEP_PX + GAP_PX} height={ROW_PX} /> : null}
-        <Box flexGrow={tight ? 0 : 1} flexShrink={1} overflow="hidden">{rowPress(n.id, n.name, name)}</Box>
-        {p.isLink ? <Text key={`link:${n.id}`} {...tint(p.linkColor)}>{` → `}</Text> : null}
-        {mark}
-        {tight ? <Box flexGrow={1} /> : null}
-        {tailCols(p.cells, `tail:${n.id}`)}
-        <Box width={2} flexShrink={0} flexDirection="row" justifyContent="flex-end" alignItems="center">
-          {p.status ? <Text {...tint(p.gitColor)} bold>{p.status}</Text> : p.isIgnored && Svg ? <Svg key={`ignored:${n.id}`} source={iconSvg('ban', mutedInk, 12)} alt="ignored by git" width={12} height={12} /> : null}
+        <Box key={`rest:${n.id}`} position="relative" flexGrow={1} flexShrink={1} flexDirection="row" alignItems="center">
+          {Svg ? <Svg key={`icon:${n.id}`} source={iconSlotSvg(icon, iconInk)} alt={`${p.isGuard ? 'guarded ' : ''}${n.kind === 'dir' ? 'folder' : n.kind === 'link' ? 'link' : 'file'} ${n.name}`} width={STEP_PX + GAP_PX} height={ROW_PX} /> : null}
+          <Box flexGrow={tight ? 0 : 1} flexShrink={1} overflow="hidden">{rowPress(n.id, n.name, name)}</Box>
+          {p.isLink ? <Text key={`link:${n.id}`} {...tint(p.linkColor)}>{` → `}</Text> : null}
+          {mark}
+          {tight ? <Box flexGrow={1} /> : null}
+          {tailCols(p.cells, `tail:${n.id}`)}
+          <Box width={2} flexShrink={0} flexDirection="row" justifyContent="flex-end" alignItems="center">
+            {p.status ? <Text {...tint(p.gitColor)} bold>{p.status}</Text> : p.isIgnored && Svg ? <Svg key={`ignored:${n.id}`} source={iconSvg('ban', mutedInk, 12)} alt="ignored by git" width={12} height={12} /> : null}
+          </Box>
+          {rowLayer(`hit:${n.id}`, n.id)}
         </Box>
-        {r.depth ? rowLayer(`hit:indent:${n.id}`, n.id, 0, r.depth * STEP_PX) : null}
-        {rowLayer(`hit:${n.id}`, n.id, (r.depth + 1) * STEP_PX)}
       </Box>
     )
   }

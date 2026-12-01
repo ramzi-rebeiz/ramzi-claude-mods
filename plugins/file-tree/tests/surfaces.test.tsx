@@ -416,6 +416,21 @@ test('desktop: the expand arrow is its own object that only opens and closes; a 
   const drawn = await texts(ui)
   expect(drawn, 'the arrow is drawn on its own').toContain('"alt":"expand repo"')
   expect(drawn, 'with its own click layer').toContain(`hit:arrow:${root}/repo`)
+  // A Box's left and width count columns, not pixels: every click layer fills its own parent Box, and the
+  // arrow's sits in the arrow's Box, so no layer can land over another part of the row.
+  const kids = (n: unknown): unknown[] => (has(n, 'children') && Array.isArray(n.children) ? n.children : [])
+  const layers: { box: unknown; holder: unknown }[] = []
+  const walk = (n: unknown, up: unknown[]) => {
+    if (has(n, 'type') && n.type === 'Client' && has(propsOf(n), 'module') && String((propsOf(n) as { module: unknown }).module).endsWith('hit.tsx')) layers.push({ box: up[up.length - 1], holder: up[up.length - 2] })
+    for (const k of kids(n)) walk(k, [...up, n])
+  }
+  walk(await ui.drawn(), [])
+  expect(layers.length > 0, 'click layers found').toBe(true)
+  const fills = (b: unknown) => { const q = propsOf(b) as Record<string, unknown> | undefined; return q?.position === 'absolute' && q.left === 0 && q.right === 0 && q.top === 0 && q.bottom === 0 }
+  expect(layers.filter(l => !fills(l.box)).length, 'every click layer fills its parent, placed by no offset').toBe(0)
+  const arrowHolder = layers.find(l => JSON.stringify(l.box).includes(`hit:arrow:${root}/repo`))?.holder
+  expect(JSON.stringify(arrowHolder ?? ''), 'the arrow layer sits in the Box that draws the arrow').toContain('"alt":"expand repo"')
+  expect(JSON.stringify(arrowHolder ?? ''), 'and that Box draws nothing of the name').not.toContain('"children":["repo"]')
   // A plain click on the repo folder's row selects it, and the next message names it.
   await ui.post({ press: `${root}/repo` }, { in: `hit:${root}/repo` })
   await clock.settle()
@@ -6203,7 +6218,8 @@ test('desktop (#47): a key that reaches every Client in the pane moves the curso
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
   const mounted = clientKeys(await ui.drawn())
-  const rows = (mounted.get('hooks/hit.tsx') ?? []).filter(k => k !== 'hit:root')
+  // Each row's main layer; a row's indent, arrow and file slot layers take no keys.
+  const rows = (mounted.get('hooks/hit.tsx') ?? []).filter(k => k !== 'hit:root' && !/^hit:(indent|slot|arrow):/.test(k))
   const all = [...mounted.values()].flat()
   // Unmeasured, the window guesses short (a row is about 1.4 cells), so fewer rows than cells are drawn.
   expect(rows.length).toBeGreaterThan(20)

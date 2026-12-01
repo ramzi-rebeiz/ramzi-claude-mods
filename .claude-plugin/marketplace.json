@@ -16,7 +16,7 @@
       },
       "homepage": "https://github.com/data-goblin/claude-code-filetree",
       "license": "MIT",
-      "version": "0.28.0"
+      "version": "0.29.0"
     },
     {
       "name": "tasks-and-agents",
