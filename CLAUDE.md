@@ -13,6 +13,7 @@ one place:
 | How every mod looks and behaves | [style-guide.md](style-guide.md) (Mods-7) |
 | What the engine, the app and the test engine do that the skill and the types do not say | [building.md](building.md) (Mods-6) |
 | What each release changed | `git log -- plugins/<mod>` |
+| The Git mod (graph and PRs), not built yet: Ramzi's answers | [git-mod-plan.md](git-mod-plan.md) |
 
 ## The mod contract
 
