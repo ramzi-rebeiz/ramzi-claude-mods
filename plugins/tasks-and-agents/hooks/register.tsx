@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
 import { BUTTON_PX, COL_PX, EYE_PX, eyeSvg, HOVER_FILL, textPx } from './drawn'
-import { appendLog, claudeDirOf, clientOf, endPane, findPaths, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
+import { appendLog, claudeDirOf, clientOf, endPane, findPaths, inVsCode, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { type Usage, usageTotal, costOf, contextOf, ctxPercent, isFable, fmtTokens, fmtCost } from './usage'
@@ -844,6 +844,7 @@ const BAND_KEY = `${NAME}:band`
 async function readSwitch($: EngineInterface) {
   try {
     // Ramzi's patch: a broken file (null) changes nothing: it never turns the mod off, nor on.
+    if (await inVsCode($)) return await setOff($, true)
     const json = await readSwitches($)
     if (!json) return
     // Ramzi's patch: the bar above the prompt can be hidden on its own.

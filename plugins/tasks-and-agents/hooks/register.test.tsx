@@ -722,6 +722,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(shown(files), 'and marked').toBe(true)
   })
 
+  test(`in a VS Code session it reads as off: no pane at the start (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const { opened, clock } = rig(on, files)
+    mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' })
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.advance(PANE_START_DELAY_MS + 1000)
+    expect(opened, 'no pane in VS Code').not.toContain('tasks-agents')
+    expect(shown(files), 'and no marker').toBe(false)
+  })
+
   // Ramzi's patch: the pane opens at a session's start, as every mod's pane does; nothing else opens it
   // by itself, and a request left from before the start opens nothing more.
   test(`it opens at the start and nothing else opens it by itself; the switchboard's requests open and close it, and ✕ drops the marker (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

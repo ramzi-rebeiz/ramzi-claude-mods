@@ -386,6 +386,19 @@ const hostTool = (input: { tool: 'PowerShell' | 'Grep' | 'Glob'; [field: string]
 const STAMP = /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/
 const NERD = /[\u{e000}-\u{f8ff}\u{f0000}-\u{fffff}]/u
 
+test('a VS Code session reads File Tree as off: its pane does not open at the start', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const clock = world(on, {
+    os: 'linux', env: { HOME: '/home/k', TMPDIR: '/tmp/', CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' }, cwd: root, top: root,
+    dirs: { [root]: [['README.md', 'file']] }, status: '## main\0', numstat: '',
+  }, ran)
+  const since = opens.length
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.advance(5000)
+  expect(opens.slice(since).some(o => has(o, 'id') && o.id === 'file-tree'), 'no tree pane in VS Code').toBe(false)
+})
+
 test('desktop: a folder expand arrow opens and closes it and leaves the selection as it was', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'

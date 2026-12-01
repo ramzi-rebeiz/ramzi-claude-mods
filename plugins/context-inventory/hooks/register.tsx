@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import { appendLog, claudeDirOf, endPane, findPaths, markPane, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath } from './platform'
+import { appendLog, claudeDirOf, endPane, findPaths, inVsCode, markPane, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, ConnectorRow, FileRow, Inventory, SkillRow } from '../types'
@@ -365,7 +365,7 @@ async function seed($: EngineInterface) {
 async function readSwitch($: EngineInterface) {
   try {
     // A broken file (null) reads as on.
-    const next = (await readSwitches($))?.[NAME] === false
+    const next = (await inVsCode($)) || (await readSwitches($))?.[NAME] === false
     if (next !== off) {
       off = next
       await update($, offAtom, () => next)

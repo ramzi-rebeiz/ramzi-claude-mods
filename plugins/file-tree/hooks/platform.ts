@@ -15,6 +15,17 @@ export function clientOf(elements: object): Elements['desktop']['Client'] | unde
   return !cloud && 'Client' in elements ? (elements as Elements['desktop']).Client : undefined
 }
 
+// ---- Off in VS Code ----
+// Ramzi's patch: the mods draw badly in the VS Code extension's chat (2026-11-30), so in a session it
+// starts (CLAUDE_CODE_ENTRYPOINT=claude-vscode) every mod reads as switched off (Mods-1) whatever
+// switches.json says, and the Mods pane does not open at the start; /mods still opens it there.
+// switches.json itself is left as it is, so the desktop app and the terminal keep their switches.
+let vscode: boolean | undefined
+export async function inVsCode($: EngineInterface): Promise<boolean> {
+  vscode ??= (await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined)) === 'claude-vscode'
+  return vscode
+}
+
 // ---- One build for Windows and Linux (WSL too) ----
 // Every mod in the pack carries this same file (scripts/check-mods.py SHARED). Ramzi's patch: Ramzi
 // works only on PCs, so Ben AI's third system and its branches are gone. It answers:

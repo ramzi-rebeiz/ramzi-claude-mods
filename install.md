@@ -48,4 +48,5 @@ desktop app connected over SSH, 2026-11-29), after Mods-5's marketplace update a
 the CLI printed "Restart to apply changes" and the open chat kept the old versions. Ramzi started
 a new chat to load them: he splits the session and archives the original. Archiving a chat and
 unarchiving it also loaded them into that same chat (2026-11-29), since it starts its process
-again. The Mods pane's last line names each mod's installed version, to check against.
+again. The Mods pane shows each mod's installed version under its switch, and its own at its bottom
+right, to check against.

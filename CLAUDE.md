@@ -24,7 +24,9 @@ the hook on).
 own key in `~/.claude/mods/switches.json` (its plugin name, e.g. `"file-tree": false`) every few
 seconds. Off, every hook passes through untouched, timers stop, nothing is added to what Claude
 reads (tools it registers go behind ToolSearch through a `tool.describe` hook), and its pane
-closes. Never rely on `claude plugin disable`, which applies only from the next chat.
+closes. Never rely on `claude plugin disable`, which applies only from the next chat. In a VS Code
+session (`inVsCode` in `platform.ts`) every mod reads as off whatever the file says, and the Mods
+pane does not open at the start.
 
 **Mods-2. Open every mod's pane at a session's start, and again when it is switched on.** At the
 start each pane mod opens its own pane unless it is switched off (Mods-1): the Mods pane first, so

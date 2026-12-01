@@ -468,6 +468,27 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+test('in a VS Code session the Mods pane does not open at the start; /mods still opens it', { timeoutMs: 20000 }, async ($, on) => {
+  const opened: string[] = []
+  on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
+  on('session.id', async () => ({ value: 'sid-vs' }) as never)
+  on('command.register', async () => ({ value: undefined }) as never)
+  const clock = mock.clock(on, { now: new Date(2026, 10, 30, 12, 0).getTime() })
+  on('ui.open', async ($, e) => {
+    opened.push((e as { id: string }).id)
+    return { value: { isPlaced: true } } as never
+  })
+  on('fs.exists', async () => ({ value: false }) as never)
+  on('fs.list', async () => ({ value: [] }) as never)
+  mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' })
+  await $.session.start({ source: 'startup', cwd: '/work', surface: 'terminal', isInteractive: true } as never)
+  await clock.advance(MODS_FRONT_MS + 1000)
+  expect(opened, 'no Mods pane at the start in VS Code').not.toContain('mods')
+  await $.command.run({ command: 'mods', args: '' } as never)
+  await clock.settle()
+  expect(opened, '/mods still opens it').toContain('mods')
+})
+
 // Ramzi's patch: this test said file-tree's eye ran /filetree (PANE_COMMAND), which only opens, so a
 // second press could not close it. Its eye now asks through the request files, as the other pane mods'.
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -476,7 +497,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       '/opt/p/file-tree/.claude-plugin/plugin.json': JSON.stringify({ name: 'file-tree', description: 'Progress of each agent' }),
       '/opt/p/file-tree/hooks/hooks.json': JSON.stringify({ modules: ['./register.ts'] }),
       '/opt/p/file-tree/hooks/register.ts': "await $.command.register({ name: 'filetree' })",
-      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'file-tree@market': [{ installPath: '/opt/p/file-tree', version: '0.24.0' }] } }),
+      '/home/tom/.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { 'file-tree@market': [{ installPath: '/opt/p/file-tree', version: '0.24.0' }], 'mods@market': [{ installPath: '/opt/p/mods', version: '0.13.0' }] } }),
       '/home/tom/.claude/settings.json': JSON.stringify({ enabledPlugins: { 'file-tree@market': true } }),
     }
     const at = (end: string) => Object.keys(files).find(k => k === end || k.endsWith(end))
@@ -523,8 +544,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     } else expect(await v.find({ text: /File Tree ✦ AI/ }), 'the token mark in words').toBeDefined()
     expect(await v.find({ key: 'show-file-tree' }), 'it has an eye').toBeDefined()
     expect(await v.find({ key: 'toggle-file-tree' }), 'and its Claude Code switch').toBeDefined()
-    // Ramzi's patch: under the footer, each listed mod's installed version, from installed_plugins.json.
-    expect(await v.find({ text: /^File Tree 0\.24\.0/ }), 'the installed version line').toBeDefined()
+    // Ramzi's patch: each listed mod's installed version under its switch, and the Mods mod's own at
+    // the pane's bottom right, from installed_plugins.json.
+    expect((await v.find({ key: 'version-file-tree' }))?.text, 'File Tree version under its switch').toBe('0.24.0')
+    expect((await v.find({ key: 'foot-own' }))?.text, 'the Mods version at the bottom right').toBe('Mods 0.13.0')
+    expect(await v.find({ text: /^File Tree 0\.24\.0/ }), 'no versions line any more').toBeUndefined()
 
     expect(await eyeSays(v as never, surface, 'File Tree', 'file-tree'), 'closed at the start').toBe('closed')
     await hit(v as never, surface, 'show-file-tree')

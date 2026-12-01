@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { PANE } from './consts'
-import { readSwitches } from './platform'
+import { inVsCode, readSwitches } from './platform'
 
 // Ramzi's patch: the switchboard (/mods) turns this mod off and on in the chat that is open, as it
 // does Context Inventory and Tasks and Agents, by writing "file-tree": false into switches.json in
@@ -11,5 +11,5 @@ export const power = { off: false }
 
 // A missing or broken file, or a missing key, means on: only an explicit false turns the mod off.
 export async function readOff($: EngineInterface): Promise<boolean> {
-  return (await readSwitches($))?.[PANE] === false
+  return (await inVsCode($)) || (await readSwitches($))?.[PANE] === false
 }

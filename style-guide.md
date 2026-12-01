@@ -113,7 +113,9 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 - **Shortcuts are the mouse's first.** On the desktop Ramzi uses a click, a double-click, Space and
   the right-click menu; a key that only the terminal needs (File Tree's `t`) stays off the desktop's
   shortcut list, and a shortcut that no longer works is cut, not rebuilt.
-- **The Mods pane's footer** is one bulleted line per sentence, above the versions line
-  (Install-7 in [install.md](install.md)).
+- **The Mods pane's footer** is one bulleted line per sentence. Each mod's installed version sits
+  under its switch, and the Mods mod's own at the pane's bottom right (Install-7 in
+  [install.md](install.md)).
 - **Selecting is referencing.** What is selected in File Tree is what the next message's note names
   and what the strip above the prompt shows. Anything that selects must keep the three in step.
+  A folder's expand arrow selects nothing: it only opens or closes the folder.

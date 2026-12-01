@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { BUTTON_PX, COL_PX, EYE_OFF, EYE_ON, EYE_PX, eyeSvg, HOVER_FILL } from './drawn'
-import { appendLog, claudeDirOf, clientOf, expandHome, findPaths, homeOf, isWin, loadCloud, logPath, MODS_FRONT_MS, paneFile, readSwitches as readFile, removeIfThere, switchesText, writeEmpty, writeSwitches } from './platform'
+import { appendLog, claudeDirOf, clientOf, expandHome, findPaths, homeOf, inVsCode, isWin, loadCloud, logPath, MODS_FRONT_MS, paneFile, readSwitches as readFile, removeIfThere, switchesText, writeEmpty, writeSwitches } from './platform'
 
 // The Mods pane: one row per knowledge-work mod, with an On/Off switch that works
 // in every chat (switches.json). Mods that draw something also get Shown/Hidden,
@@ -535,6 +535,8 @@ export const register: Register = on => {
       asked.clear()
       await $.command.register({ name: 'mods', description: 'Open the Mods pane: turn each mod on or off, or show or hide it, in every chat', immediate: true })
       lastRaw = await switchesText($)
+      // Ramzi's patch: none of it in VS Code (inVsCode in platform.ts).
+      if (await inVsCode($)) return next(e)
       // Ramzi's patch: the Mods pane opens first at a session's start (the left-most tab); the others
       // open PANE_START_DELAY_MS later; then it comes to the front, still open, so it is the one shown.
       void $.ui.open({ id: PANE, title: TITLE }).catch(err => log($, 'open at start', err))
@@ -643,7 +645,9 @@ export const register: Register = on => {
       )
 
     const versions = await installedVersions($).catch(() => ({}) as Record<string, string>)
-    const versionLine = list.flatMap(m => (m.plugin && versions[m.plugin] ? [`${m.title} ${versions[m.plugin]}`] : [])).join(' · ')
+    // Ramzi's patch: each mod's installed version sits under its switch; the Mods mod's own, which has
+    // no row, sits at the pane's bottom right.
+    const ownVersion = Object.entries(versions).find(([k]) => k.split('@')[0] === 'mods')?.[1] ?? ''
     const rows = list.map(m => {
       const off = m.via === 'file' ? isOff(json, m.name) : m.via === 'plugin' ? pluginOff(settings, m.plugin) : false
       const hidden = isHidden(json, m.name)
@@ -651,6 +655,14 @@ export const register: Register = on => {
       const canHide = !panel && m.hide && m.via === 'file'
       const up = eyes.get(m.name) === true
       const controls = m.switchable || panel
+      const version = m.plugin ? (versions[m.plugin] ?? '') : ''
+      const versionText = version ? (
+        <Box key={`version-${m.name}`} flexShrink={0}>
+          <Text dimColor size="footnote" tabular>
+            {version}
+          </Text>
+        </Box>
+      ) : null
       // What the terminal's eye and switch Buttons say.
       const eyeWord = canHide ? hidden ? <Text dimColor>Hidden</Text> : <Text color={GOOD}>Shown</Text> : up ? <Text color={GOOD}>Open</Text> : <Text dimColor>Closed</Text>
       const switchWord = off ? <Text dimColor>Off</Text> : <Text color={GOOD}>On</Text>
@@ -726,14 +738,17 @@ export const register: Register = on => {
             </Box>
             {about}
             {controls ? (
-              <Box flexDirection="row" alignItems="center" flexShrink={0} width={eyeCols + switchCols}>
-                <Box flexShrink={0} width={eyeCols} flexDirection="row" justifyContent="flex-end">
-                  {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, EYE_PX, BUTTON_PX, actionWord('hide', !hidden)) : null}
-                  {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, EYE_PX, BUTTON_PX, actionWord('pane', up)) : null}
+              <Box flexDirection="column" alignItems="flex-end" flexShrink={0} width={eyeCols + switchCols}>
+                <Box flexDirection="row" alignItems="center" flexShrink={0} width={eyeCols + switchCols}>
+                  <Box flexShrink={0} width={eyeCols} flexDirection="row" justifyContent="flex-end">
+                    {canHide && !off ? hitBox(`show-${m.name}`, `${hidden ? 'hidden' : 'shown'}-on`, over => eyeSvg(!hidden, over), hidden ? `${m.title} hidden` : `${m.title} shown`, EYE_PX, BUTTON_PX, actionWord('hide', !hidden)) : null}
+                    {panel && !off ? hitBox(`show-${m.name}`, up ? 'open' : 'closed', over => eyeSvg(up, over), `${m.title} pane ${up ? 'open' : 'closed'}`, EYE_PX, BUTTON_PX, actionWord('pane', up)) : null}
+                  </Box>
+                  <Box flexShrink={0} width={switchCols} flexDirection="row" justifyContent="flex-end">
+                    {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, SWITCH_PX, BUTTON_PX, actionWord('switch', !off)) : null}
+                  </Box>
                 </Box>
-                <Box flexShrink={0} width={switchCols} flexDirection="row" justifyContent="flex-end">
-                  {m.switchable ? hitBox(`toggle-${m.name}`, off ? 'off' : 'on', over => toggleSvg(!off, over), `${m.title} ${off ? 'off' : 'on'}`, SWITCH_PX, BUTTON_PX, actionWord('switch', !off)) : null}
-                </Box>
+                {versionText}
               </Box>
             ) : null}
           </Box>
@@ -770,12 +785,13 @@ export const register: Register = on => {
                 )
               ) : null}
             </Box>
-            <Box flexShrink={0} width={SWITCH_COLS}>
+            <Box flexShrink={0} width={SWITCH_COLS} flexDirection="column">
               {m.switchable ? (
                 <Button key={`toggle-${m.name}`} onPress={noop}>
                   {switchWord}
                 </Button>
               ) : null}
+              {versionText}
             </Box>
           </Box>
         </Box>
@@ -791,16 +807,18 @@ export const register: Register = on => {
               {note}
             </Text>
           ) : null}
-          {/* Ramzi's patch: one sentence a line, each a bullet; then every listed mod's installed version. */}
+          {/* Ramzi's patch: one sentence a line, each a bullet. */}
           {FOOTER.map(line => (
             <Text key={`foot-${line}`} dimColor wrap="wrap">
               {`• ${line}`}
             </Text>
           ))}
-          {versionLine ? (
-            <Text key="foot-versions" dimColor wrap="wrap">
-              {versionLine}
-            </Text>
+          {ownVersion ? (
+            <Box key="foot-own" flexDirection="row" justifyContent="flex-end">
+              <Text dimColor size="footnote" tabular>
+                {`Mods ${ownVersion}`}
+              </Text>
+            </Box>
           ) : null}
         </Box>
       </Box>
