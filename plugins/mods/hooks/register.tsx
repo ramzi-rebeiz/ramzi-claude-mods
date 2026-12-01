@@ -87,6 +87,9 @@ const iconOf = (name: string) => ICON_OF[name] ?? 'box'
 // reads it and writes an open or close request; it never writes "<id>:hidden", which is left to a
 // mod with no pane. The eye said shown for a pane that started closed, so the first press hid nothing.
 const PANE_MODS = new Set(['tasks-and-agents', 'context-inventory', 'file-tree'])
+// How long after a start the Mods pane keeps coming back to the front, and how often it looks.
+const FRONT_WATCH_MS = 15_000
+const FRONT_POLL_MS = 500
 // A press shows its outcome at once and holds it while its request waits this long for the mod;
 // after that, or once the mod took the request, the marker says.
 // The pane's footer, one sentence a line.
@@ -540,11 +543,23 @@ export const register: Register = on => {
       // Ramzi's patch: the Mods pane opens first at a session's start (the left-most tab); the others
       // open PANE_START_DELAY_MS later; then it comes to the front, still open, so it is the one shown.
       void $.ui.open({ id: PANE, title: TITLE }).catch(err => log($, 'open at start', err))
+      // Ramzi's patch: another mod's pane can open later than MODS_FRONT_MS (a slow start), and an open
+      // takes the front, so until FRONT_WATCH_MS every pane that newly opens brings this one back to the
+      // front. A tab the person picks while no pane opens stays theirs; so does File Tree's Preview tab,
+      // opened only by the person (Mods-2).
+      let seen = new Set<string>()
+      const front = async () => {
+        const panes = await $.ui.panes().catch(() => [])
+        if (!panes.some(p => p.id === PANE)) return
+        const fresh = panes.some(p => p.id !== PANE && p.id !== 'file-preview' && !seen.has(p.id))
+        const first = seen.size === 0
+        seen = new Set(panes.map(p => p.id))
+        if (first || fresh) await $.ui.open({ id: PANE, title: TITLE, focus: true })
+      }
       $.clock.after(MODS_FRONT_MS, () => {
-        void (async () => {
-          if (!(await $.ui.panes().catch(() => [])).some(p => p.id === PANE)) return
-          await $.ui.open({ id: PANE, title: TITLE, focus: true })
-        })().catch(err => log($, 'front at start', err))
+        void front().catch(err => log($, 'front at start', err))
+        const watch = $.clock.every(FRONT_POLL_MS, () => void front().catch(err => log($, 'front at start', err)))
+        $.clock.after(FRONT_WATCH_MS - MODS_FRONT_MS, () => watch.cancel())
       })
       $.clock.every(POLL_MS, () => {
         void poll($).catch(err => log($, 'poll', err))

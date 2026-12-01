@@ -606,5 +606,20 @@ for (const closed of [false, true]) {
     expect(mods().length, 'not yet in front').toBe(1)
     await clock.advance(1)
     expect(mods(), closed ? 'a closed pane is not opened again' : 'opened again, with focus').toEqual(closed ? [{ id: 'mods', focus: undefined }] : [{ id: 'mods', focus: undefined }, { id: 'mods', focus: true }])
+
+    if (closed) return
+    // Another mod's pane opening late takes the front; the Mods pane comes back in front of it.
+    up.add('context-inventory')
+    await clock.advance(1000)
+    expect(mods().length, 'back in front after a late pane opened').toBe(3)
+    await clock.advance(1000)
+    expect(mods().length, 'no new pane: it leaves the front alone').toBe(3)
+    up.add('file-preview')
+    await clock.advance(1000)
+    expect(mods().length, "the person's Preview tab keeps the front").toBe(3)
+    await clock.advance(20_000)
+    up.add('tasks-agents')
+    await clock.advance(1000)
+    expect(mods().length, 'after the watch ends, a new pane keeps the front').toBe(3)
   })
 }
