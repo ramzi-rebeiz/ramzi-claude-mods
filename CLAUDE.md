@@ -14,7 +14,6 @@ one place:
 | What the engine, the app and the test engine do that the skill and the types do not say | [building.md](building.md) (Mods-6) |
 | What each release changed | `git log -- plugins/<mod>` |
 | Open work on the mods, and how an item is written and cleared | [TASKS.md](TASKS.md) |
-| The Git mod (graph and PRs), not built yet: Ramzi's answers | [git-mod-plan.md](git-mod-plan.md) |
 
 ## The mod contract
 

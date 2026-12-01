@@ -28,9 +28,4 @@ guide); never leave it for a "clean up completed tasks" request.
 
 ## Open items
 
-- ⬜ 🔧 🏠 **T-1 · Build the Git mod: a Graph tab and a PRs tab**
-  *(Ramzi, 2026-11-30; was T-27 in the config repo. The Graph tab draws a graph like VS Code's
-  but clearer, headed by how far the current branch is ahead of and behind main. The PRs tab is a
-  filterable, sortable table of his open PRs across every repo, with GitHub links. It uses no AI
-  tokens. His answers to the design questions are the brief:
-  [git-mod-plan.md](git-mod-plan.md). Waits on his go, since it is a large build)*
+None.

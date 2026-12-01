@@ -16,11 +16,12 @@ claude plugin marketplace add ramzi-rebeiz/ramzi-claude-mods
 claude plugin install file-tree@ramzi-claude-mods --config work=off --config jump=tree
 claude plugin install tasks-and-agents@ramzi-claude-mods
 claude plugin install context-inventory@ramzi-claude-mods
+claude plugin install git@ramzi-claude-mods
 claude plugin install mods@ramzi-claude-mods
 ```
 
 **Install-8. In a cloud environment's setup script, run Install-2's commands, file-tree's `--config`
-flags included, then `claude plugin update <mod>@ramzi-claude-mods` for each of the four.** The
+flags included, then `claude plugin update <mod>@ramzi-claude-mods` for each mod installed.** The
 first cloud test (2026-11-30) ran `install` alone and loaded an old snapshot of the mods, and its
 script left out the flags, so its log said 31 userConfig options were unset (Install-4).
 

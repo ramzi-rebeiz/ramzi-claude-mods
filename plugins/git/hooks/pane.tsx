@@ -6,6 +6,7 @@ import type { Elements, EngineInterface, RenderElement, RenderInputOf } from 'cl
 import type { Ci, GraphRow, GraphView, LaneView, Picked, PrRow, RepoChoice, Review } from '../types'
 import { BUTTON_PX } from './drawn'
 import { branchUrl, commitUrl, compareUrl, repoUrl } from './git'
+import { headlineText, laneLabel } from './graph'
 import { chipSvg, chipWidth, ROW_PX, rowGlyphs, rowSvg, sliceWidth } from './picture'
 import { clientOf, tildePath } from './platform'
 import { ago, aheadBehindText, CIS, COLUMNS, REVIEWS, tableRows } from './prs'
@@ -48,9 +49,6 @@ export function when(ms: number, now: number): string {
   const d = new Date(ms)
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${ago(ms, now)} ago`
 }
-export const headlineText = (g: GraphView) => (g.headline ? `${g.headline.ahead} ahead · ${g.headline.behind} behind ${g.base}` : g.branch === 'HEAD' ? 'detached HEAD' : `no ${g.baseRef} to compare with`)
-// How a lane reads: "from main" or "on <branch>", the word the default branch goes by in this repo.
-export const laneLabel = (l: LaneView, base: string) => (l.kind === 'main' ? '' : l.from === 'main' || l.from === base ? `from ${base}` : `on ${l.from}`)
 export const prColor = (state: string) => (state === 'OPEN' ? GOOD : state === 'MERGED' ? MERGED : BAD)
 const reviewColor = (r: Review) => (r === 'approved' ? GOOD : r === 'changes asked' ? BUSY : undefined)
 const ciColor = (c: Ci) => (c === 'passing' ? GOOD : c === 'failing' ? BAD : c === 'running' ? BUSY : undefined)

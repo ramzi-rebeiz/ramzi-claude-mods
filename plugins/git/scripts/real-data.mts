@@ -6,8 +6,8 @@
 import { execFile } from 'node:child_process'
 import { readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { aheadBehind, copyOfPath, fetchMyPrs, fetchRepoPrs, findRepos, type Io } from '../hooks/git'
-import { readGraph } from '../hooks/graph'
+import { aheadBehind, copyOfPath, fetchMyPrs, fetchRepoPrs, findRepos, type Io, readPatch, splitPatch } from '../hooks/git'
+import { headlineText, laneLabel, readGraph } from '../hooks/graph'
 import { rowGlyphs, rowSvg, sliceWidth } from '../hooks/picture'
 import { cellText, COLUMNS, DEFAULT_SORT, tableRows } from '../hooks/prs'
 import type { PrRow } from '../types'
@@ -46,8 +46,8 @@ console.log(`\ncopyOfPath(${copy.path}/README.md) =`, copyOfPath(repos, `${copy.
 const repoPrs = await fetchRepoPrs(io, copy.path, repo.slug)
 console.log(`\n${repo.slug}: ${repoPrs.length} PRs on GitHub (any state)`)
 const graph = await readGraph(io, { repo: repo.name, slug: repo.slug, copy: copy.path, branch: copy.branch, prs: repoPrs, showAll: args.includes('--all'), showDone: args.includes('--done') })
-console.log(`\nGraph of ${graph.copy} [${graph.branch}]: ${graph.headline ? `${graph.headline.ahead} ahead · ${graph.headline.behind} behind ${graph.base}` : 'no headline'}; ${graph.others} others' branches hidden`)
-for (const l of graph.lanes) console.log(`  lane ${String(l.col).padStart(2)} ${l.name.padEnd(28)} ${l.kind.padEnd(5)} ${l.from ? (l.from === 'main' ? 'from main' : `on ${l.from}`) : ''} ahead ${l.ahead}${l.older ? ` (+${l.older} older)` : ''} ${l.pr ? `#${l.pr.number} ${l.pr.state.toLowerCase()}` : ''} ${l.done ? 'DONE' : ''}${l.shown ? '' : ' (folded)'}`)
+console.log(`\nGraph of ${graph.copy} [${graph.branch}]: ${headlineText(graph)}; ${graph.others} others' branches hidden`)
+for (const l of graph.lanes) console.log(`  lane ${String(l.col).padStart(2)} ${l.name.padEnd(28)} ${l.kind.padEnd(5)} ${laneLabel(l, graph.base)} ahead ${l.ahead}${l.older ? ` (+${l.older} older)` : ''} ${l.pr ? `#${l.pr.number} ${l.pr.state.toLowerCase()}` : ''} ${l.done ? 'DONE' : ''}${l.shown ? '' : ' (folded)'}`)
 for (const r of graph.rows) console.log(`  ${rowGlyphs(graph.cols, r.segs).padEnd(graph.cols * 2)} ${r.hash.slice(0, 8)} ${r.tips.map(t => `[${t.label}]`).join('')} ${r.subject.slice(0, 60)}`)
 
 const mine = await fetchMyPrs(io, home)
@@ -64,6 +64,12 @@ console.log(COLUMNS.map(c => c.label.padEnd(c.width)).join(' '))
 for (const r of tableRows(rows, { query: '', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now })) console.log(COLUMNS.map(c => cellText(r, c.id, now).slice(0, c.width).padEnd(c.width)).join(' '))
 console.log(`\nfiltered "review:changes": ${tableRows(rows, { query: 'review:changes', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => `#${r.number}`).join(' ')}`)
 
+const top = graph.rows.find(r => r.files.length)
+if (top) {
+  const { files, cut } = splitPatch(await readPatch(io, copy.path, top.hash))
+  console.log(`\ndiff of ${top.hash.slice(0, 8)}: ${files.map(f => `${f.path} +${f.add} -${f.del}`).join(', ')}${cut ? ' (cut)' : ''}; the log said ${top.files.map(f => `${f.path} +${f.add} -${f.del}`).join(', ')}`)
+}
+
 if (htmlAt) {
   const w = sliceWidth(graph.cols)
   const body = graph.rows
@@ -72,6 +78,11 @@ if (htmlAt) {
       return `<div class="row${r.dim ? ' dim' : ''}">${rowSvg(graph.cols, r.segs)}<span class="sub">${r.subject.replace(/</g, '&lt;')}</span>${chips}</div>`
     })
     .join('\n')
-  writeFileSync(htmlAt, `<!doctype html><meta charset="utf-8"><style>body{font:13px -apple-system,'Segoe UI',sans-serif;background:#1e1e1e;color:#ddd;margin:8px}.row{display:flex;align-items:center;height:24px;white-space:nowrap}.row svg{flex:none;width:${w}px}.sub{margin:0 8px;overflow:hidden;text-overflow:ellipsis;max-width:520px}.dim{opacity:.6}.chip{border:1px solid;border-radius:6px;padding:0 6px;margin-left:4px;font-size:11px}</style>\n${body}`)
+  const legend = graph.lanes
+    .filter(l => l.shown)
+    .map(l => `<div class="row${l.done ? ' dim' : ''}"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="${l.color}"/></svg><b style="color:${l.color};margin:0 8px">${l.name}</b><span class="sub">${laneLabel(l, graph.base)} · ${l.ahead} ahead</span>${l.pr ? `<span class="chip">#${l.pr.number} ${l.pr.state.toLowerCase()}</span>` : ''}</div>`)
+    .join('\n')
+  const head = `<h3>${headlineText(graph)}</h3><div class="sub">${graph.branch} in ${graph.repo}</div>${legend}<hr>`
+  writeFileSync(htmlAt, `<!doctype html><meta charset="utf-8"><style>h3{margin:4px 0}hr{border:0;border-top:1px solid #444}body{font:13px -apple-system,'Segoe UI',sans-serif;background:#1e1e1e;color:#ddd;margin:8px}.row{display:flex;align-items:center;height:24px;white-space:nowrap}.row svg{flex:none;width:${w}px}.sub{margin:0 8px;overflow:hidden;text-overflow:ellipsis;max-width:520px}.dim{opacity:.6}.chip{border:1px solid;border-radius:6px;padding:0 6px;margin-left:4px;font-size:11px}</style>\n${head}${body}`)
   console.log(`\nwrote ${htmlAt}`)
 }

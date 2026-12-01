@@ -8,6 +8,7 @@ Whose each mod in `plugins/` is, under what terms, and how to take its author's 
 | `tasks-and-agents` | `helper-desk`, `/helpers` | Ben AI's `benai-mods` bundle of 2026-11-13, the free [Claude Code Mods Pack](https://benai.kit.com/claude-code-mods-pack), in commit `b7dd405` | none shipped |
 | `context-inventory` | `chat-inventory`, `/inventory` | the same bundle, in commit `be03c73` | none shipped |
 | `mods` | `mods`, `/mods` | the same bundle, in commit `be03c73` | none shipped |
+| `git` | none: `git`, `/git` | written here for Ramzi (Git 0.1.0), no upstream | Ramzi's own |
 
 **Upstream-1. Keep this repository private.** Ben AI's bundle has no public repository and ships
 no licence, so his code is not ours to publish.

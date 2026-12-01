@@ -67,6 +67,22 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 - It wraps within the room between its control and the pane's edge; it never runs past the edge.
   A path is the one exception: cut it at its start (`truncate-start`) to keep its own name.
 
+- **A hover card** (Git's commit card) is a tooltip in the row's keyed Box with more in it: who,
+  when, the message, the files with + and −, and its own controls. It opens downward over the rows
+  below, so those rows sit in a `column-reverse` Box drawn bottom row first, and the card, drawn
+  later, paints over them.
+- **A right-click opens a one-row menu right under the row clicked** (File Tree's GitHub link, Git's
+  commit actions): Links that open GitHub, chips for the rest, ✕ to close it. Where there is no right
+  click (the terminal, a cloud session), the row's press picks it and opens the same row.
+
+## Tables
+
+- **Every column sorts from its header** (a second press turns it round) **and filters**: the
+  Search box matches every column, `column:text` narrows to one, and a figure column takes `<` or
+  `>` (`age:>7`); a column with few values (repo, review, CI) also gets a picker. Git's PRs tab is
+  the pattern.
+- **A narrow pane draws each record on more lines rather than dropping a column.**
+
 ## Layout
 
 - **Compact rows.** Breathing room comes from spacing, not borders or rules: chips one text row tall

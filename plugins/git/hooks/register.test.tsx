@@ -1,7 +1,6 @@
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { LOG_FORMAT, MY_PRS_QUERY, parseLog, slugOf } from './git'
-import { splitPatch } from './load'
+import { LOG_FORMAT, MY_PRS_QUERY, parseLog, slugOf, splitPatch } from './git'
 import { cellText, DEFAULT_SORT, nextSort, parseQuery, tableRows } from './prs'
 import { rowGlyphs, rowSvg } from './picture'
 import type { PrRow } from '../types'

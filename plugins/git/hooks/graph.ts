@@ -276,3 +276,8 @@ export async function readGraph(
   const headline = o.branch === 'HEAD' ? await aheadBehind(io, o.copy, ref, 'HEAD') : await aheadBehind(io, o.copy, ref, o.branch)
   return buildGraph({ repo: o.repo, slug: o.slug, copy: o.copy, branch: o.branch, base, baseRef: ref, baseHash, headHash, headline, refs, mainList, exclusive, extra, prs: o.prs, showAll: o.showAll, showDone: o.showDone })
 }
+
+// The headline the Graph tab leads with, and how a lane reads, in the pane and in scripts/real-data.mts.
+export const headlineText = (g: GraphView) => (g.headline ? `${g.headline.ahead} ahead · ${g.headline.behind} behind ${g.base}` : g.branch === 'HEAD' ? 'detached HEAD' : `no ${g.baseRef} to compare with`)
+// How a lane reads: "from main" or "on <branch>", the word the default branch goes by in this repo.
+export const laneLabel = (l: LaneView, base: string) => (l.kind === 'main' ? '' : l.from === 'main' || l.from === base ? `from ${base}` : `on ${l.from}`)

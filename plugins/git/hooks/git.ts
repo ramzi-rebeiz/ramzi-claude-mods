@@ -208,6 +208,36 @@ export async function readPatch(io: Io, cwd: string, hash: string): Promise<stri
   return out(io, cwd, ['show', '--no-color', '--format=', '--diff-merges=first-parent', hash], 30_000)
 }
 
+// The diff view's files, cut short of what one drawing holds.
+// A drawing holds 100,000 characters at most (the Code element's limit), so the diff stops short of it.
+const DIFF_CAP = 90_000
+const DIFF_FILES = 60
+export function splitPatch(text: string): { files: { path: string; add: number; del: number; patch: string }[]; cut: boolean } {
+  const files: { path: string; add: number; del: number; patch: string }[] = []
+  let used = 0
+  let cut = false
+  const parts = text.split(/^(?=diff --git )/m).filter(p => p.startsWith('diff --git '))
+  for (const part of parts) {
+    const path = /^diff --git a\/.+? b\/(.+)$/m.exec(part)?.[1] ?? '?'
+    const lines = part.split('\n')
+    const at = lines.findIndex(l => l.startsWith('@@') || l.startsWith('Binary files'))
+    const body = (at === -1 ? '' : lines.slice(at).join('\n')).replace(/\n+$/, '')
+    let add = 0
+    let del = 0
+    for (const l of lines.slice(Math.max(0, at))) {
+      if (l.startsWith('+') && !l.startsWith('+++')) add += 1
+      else if (l.startsWith('-') && !l.startsWith('---')) del += 1
+    }
+    if (files.length >= DIFF_FILES || used + body.length > DIFF_CAP) {
+      cut = true
+      continue
+    }
+    used += body.length
+    files.push({ path, add, del, patch: body })
+  }
+  return { files, cut }
+}
+
 // ---- PRs ----
 
 export function reviewOf(decision: unknown, draft: unknown): Review {
