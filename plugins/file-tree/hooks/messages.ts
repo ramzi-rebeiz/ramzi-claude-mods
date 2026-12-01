@@ -1,7 +1,7 @@
 import type { EngineInterface, Hook, RenderSurface } from 'claude-code'
 import { has, focusPane } from './util'
-import { PANE, ROOT_PRESS, OUTSIDE } from './consts'
-import { pressHeader, selectRoot, press, navigate } from './nav'
+import { PANE, ROOT_PRESS, OUTSIDE, ARROW } from './consts'
+import { pressHeader, selectRoot, press, navigate, toggleOnly } from './nav'
 import { ui, settings, previewing, zjump, grep, flashing } from './state'
 import { scrollSplit, toggleSplit, turnPage, diffFile, closePreview, editPreview, jumpDiff, scrollPreview } from './preview'
 import { pickTile, mapKey } from './scans'
@@ -83,6 +83,10 @@ export async function pressRow($: EngineInterface, id: string, mods: { ctrl?: bo
     if (zjump.rows.includes(id)) await jumpTo($, id)
     return
   }
+  if (id.startsWith(ARROW)) {
+    await toggleOnly($, id.slice(ARROW.length))
+    return
+  }
   if (id.startsWith('grep:')) {
     const at = grep.rows.findIndex(h => grepId(h) === id)
     const hit = grep.rows[at]
@@ -127,6 +131,10 @@ export const onMessage: Hook<'ui.message'> = async ($, e, next) => {
   }
   if (e.requestId !== PANE || (e.element !== 'rows' && e.element !== 'treemap' && !e.element.startsWith('hit:')) || !e.data || typeof e.data !== 'object') return next(e)
   const data = rowsMessage(e.data)
+  for (const k of ['copy', 'menu'] as const) {
+    const v = data[k]
+    if (typeof v === 'string' && v.startsWith(ARROW)) data[k] = v.slice(ARROW.length)
+  }
   if (typeof data.press === 'string') {
     await pressRow($, data.press, { ctrl: data.ctrl === true, shift: data.shift === true }, e.surface)
     return {}

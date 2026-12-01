@@ -24,7 +24,7 @@ const DESK_SHIMMER_MAX = 4
 const DESK_ROW_CHARS = 40
 
 export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
-  const { e, t, Box, Text, Client, clicks, Svg, desk, theme, tones, rowColors, accentInk, accentText, mutedInk, rowTint, rowLayer, rowPress, tint, at, from, grepping, drawn, deskFrom, rowParts, tailCols, grepNote } = c
+  const { e, t, Box, Text, Client, clicks, Svg, desk, theme, tones, rowColors, accentInk, accentText, mutedInk, rowTint, rowLayer, arrowLayer, rowPress, tint, at, from, grepping, drawn, deskFrom, rowParts, tailCols, grepNote } = c
   const editInk = (k: Edit) => (k === 'D' ? ink(theme.urgent, DESK.urgent) : ink(settings.palette.git[k], DESK_GIT[k] ?? DESK.accent))
   const deskRow = (p: ReturnType<typeof rowParts>, deskShimmer: boolean) => {
     const r = p.r
@@ -60,6 +60,7 @@ export function deskRowsOf(c: Look & Layout & Grid & Columns & Specs) {
           {p.status ? <Text {...tint(p.gitColor)} bold>{p.status}</Text> : p.isIgnored && Svg ? <Svg key={`ignored:${n.id}`} source={iconSvg('ban', mutedInk, 12)} alt="ignored by git" width={12} height={12} /> : null}
         </Box>
         {rowLayer(`hit:${n.id}`, n.id)}
+        {n.kind === 'dir' ? arrowLayer(n.id, r.depth * STEP_PX, STEP_PX) : null}
       </Box>
     )
   }
