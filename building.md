@@ -62,6 +62,9 @@ an Svg's `width` and `height` are pixels (convert with `COL_PX`, `drawn.ts`). Fi
 columns in, so a click on a top folder's name hit no layer and a click on the arrow hit the row's.
 The test engine lays nothing out, so no test caught it: put each part of a row that clicks
 differently in its own Box in the row's flow, with a layer at `left={0} right={0}` inside it.
+0.29.0 did that, and the app then drew no indent, its own Svg perhaps dropped for its empty `alt`.
+0.30.0 went back to 0.26.0's one Svg per row, where an arrow press selects the row; a split row
+must show its indent in the app before it ships again.
 
 **Build-11. Never write `$.state` from a `ui.render` hook, nor from work it starts and leaves
 running.** The engine refuses a write made while `ui.render` is being dispatched ("drawing is

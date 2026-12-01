@@ -740,7 +740,7 @@ async function finish($: EngineInterface, id: string, phase: HelperPhase, usage:
 const STEP_TOOL = 'mcp__tasks-and-agents__step'
 // Added to every subagent's brief at its spawn (see agent.spawn for why not prompt.compose).
 const STEP_PROMPT =
-  'Report progress with mcp__tasks-and-agents__step: total (3-8) and done 0 now, then each time a step finishes, with a note naming the next step.'
+  'Report progress with mcp__tasks-and-agents__step: now, done 0, total (3-8) and steps (each step\'s name, a few words); then done each time a step finishes.'
 const MAX_REPORTED = 50
 
 /** The helper a subagent's call belongs to, adopted from $.agent.list() when its spawn was missed. */
@@ -751,7 +751,7 @@ async function helperOf($: EngineInterface, id: string) {
 
 /**
  * Ramzi's patch: the steps a card lists: the subagent's own task list when it keeps one, else the
- * steps its reports counted, named by their notes ("Step 4" for one not reached yet). No AI cost:
+ * steps its reports counted, named by its first call's steps and its notes ("Step 4" for one never named). No AI cost:
  * the names come from what it already sends.
  */
 function stepsOf(hp: Helper): { text: string; status: PlanStatus }[] {
@@ -778,7 +778,7 @@ function setTodo(hp: Helper, list: StepIn[]) {
   hp.progress = list.length ? { done: doneCount(list), total: list.length, live: !!now, note: now?.text ?? '' } : null
 }
 
-/** The step tool: { done, total, note? } fills the calling subagent's card bar. */
+/** The step tool: { done, total, note?, steps? } fills the calling subagent's card bar. */
 async function stepFromTool($: EngineInterface, id: string, args: Record<string, unknown>) {
   const total = typeof args.total === 'number' ? Math.round(args.total) : NaN
   const done = typeof args.done === 'number' ? Math.round(args.done) : NaN
@@ -789,7 +789,9 @@ async function stepFromTool($: EngineInterface, id: string, args: Record<string,
   if (!hp) return 'Noted.'
   const note = typeof args.note === 'string' ? cut(oneLine(args.note), 80) : ''
   hp.progress = { done: d, total: t, live: d < t, note }
-  // Ramzi's patch: the note names the step it starts, so the card can list the steps by name.
+  // Ramzi's patch: the first call's steps name every step at once, so none is left as "Step 3" when a
+  // later report skips its note; a note still names the step it starts.
+  if (Array.isArray(args.steps) && args.steps.length) hp.reported = args.steps.slice(0, MAX_REPORTED).map(x => cut(oneLine(String(x)), 80))
   if (note && d < t) {
     const named = (hp.reported ?? []).slice(0, t)
     named[d] = note
@@ -1588,13 +1590,14 @@ export const register: Register = on => {
     // Ramzi's patch: a cheap progress report for subagents, which fills their card's bar.
     await $.tool.register({
       name: 'step',
-      description: 'Subagents: report progress for the card the person watches. Call with total (3-8) and done 0 first, then as each step finishes.',
+      description: 'Subagents: report progress for the card the person watches. Call first with done 0, total (3-8) and steps (every step\'s name), then with done as each step finishes.',
       inputSchema: {
         type: 'object',
         properties: {
           done: { type: 'integer', minimum: 0, description: 'Steps done.' },
           total: { type: 'integer', minimum: 1 },
           note: { type: 'string', description: 'Step now under way, a few words.' },
+          steps: { type: 'array', items: { type: 'string' }, description: 'First call: each step\'s name, a few words, in order.' },
         },
         required: ['done', 'total'],
       },

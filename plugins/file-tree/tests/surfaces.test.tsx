@@ -399,59 +399,6 @@ test('a VS Code session reads File Tree as off: its pane does not open at the st
   expect(opens.slice(since).some(o => has(o, 'id') && o.id === 'file-tree'), 'no tree pane in VS Code').toBe(false)
 })
 
-test('desktop: the expand arrow is its own object that only opens and closes; a repo folder click references it', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
-  const root = '/home/k'
-  const clock = world(on, {
-    os: 'linux', env: { HOME: '/home/k', TMPDIR: '/tmp/' }, cwd: root, top: root,
-    dirs: { [root]: [['repo', 'dir'], ['README.md', 'file']], [`${root}/repo`]: [['.git', 'dir'], ['src', 'dir'], ['x.ts', 'file']], [`${root}/repo/src`]: [['a.ts', 'file']] },
-    status: '## main\0', numstat: '',
-  }, ran)
-  const sent = async () => JSON.stringify(await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } }))
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  await clock.advance(1000)
-  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
-  await clock.settle()
-  const drawn = await texts(ui)
-  expect(drawn, 'the arrow is drawn on its own').toContain('"alt":"expand repo"')
-  expect(drawn, 'with its own click layer').toContain(`hit:arrow:${root}/repo`)
-  // A Box's left and width count columns, not pixels: every click layer fills its own parent Box, and the
-  // arrow's sits in the arrow's Box, so no layer can land over another part of the row.
-  const kids = (n: unknown): unknown[] => (has(n, 'children') && Array.isArray(n.children) ? n.children : [])
-  const layers: { box: unknown; holder: unknown }[] = []
-  const walk = (n: unknown, up: unknown[]) => {
-    if (has(n, 'type') && n.type === 'Client' && has(propsOf(n), 'module') && String((propsOf(n) as { module: unknown }).module).endsWith('hit.tsx')) layers.push({ box: up[up.length - 1], holder: up[up.length - 2] })
-    for (const k of kids(n)) walk(k, [...up, n])
-  }
-  walk(await ui.drawn(), [])
-  expect(layers.length > 0, 'click layers found').toBe(true)
-  const fills = (b: unknown) => { const q = propsOf(b) as Record<string, unknown> | undefined; return q?.position === 'absolute' && q.left === 0 && q.right === 0 && q.top === 0 && q.bottom === 0 }
-  expect(layers.filter(l => !fills(l.box)).length, 'every click layer fills its parent, placed by no offset').toBe(0)
-  const arrowHolder = layers.find(l => JSON.stringify(l.box).includes(`hit:arrow:${root}/repo`))?.holder
-  expect(JSON.stringify(arrowHolder ?? ''), 'the arrow layer sits in the Box that draws the arrow').toContain('"alt":"expand repo"')
-  expect(JSON.stringify(arrowHolder ?? ''), 'and that Box draws nothing of the name').not.toContain('"children":["repo"]')
-  // A plain click on the repo folder's row selects it, and the next message names it.
-  await ui.post({ press: `${root}/repo` }, { in: `hit:${root}/repo` })
-  await clock.settle()
-  expect(await sent(), 'a click on a repo folder references it').toContain(`selection (what \\"this\\"/\\"it\\" means): ${root}/repo`)
-  // Now select README.md, then press the repo's arrow twice: it opens and closes, README.md stays.
-  await ui.post({ press: `${root}/README.md` }, { in: `hit:${root}/README.md` })
-  await clock.settle()
-  await ui.post({ press: `arrow:${root}/repo/src` }, { in: `hit:arrow:${root}/repo/src` })
-  await clock.settle()
-  expect(await texts(ui), 'the nested arrow opened src').toContain('a.ts')
-  await ui.post({ press: `arrow:${root}/repo` }, { in: `hit:arrow:${root}/repo` })
-  await clock.settle()
-  expect(await texts(ui), 'the arrow closed repo').not.toContain('x.ts')
-  const after = await sent()
-  expect(after, 'README.md is still the reference').toContain(`means): ${root}/README.md`)
-  expect(after.includes(`means): ${root}/repo`), 'the arrow selected nothing').toBe(false)
-  await ui.post({ menu: `arrow:${root}/repo` }, { in: `hit:arrow:${root}/repo` })
-  await clock.settle()
-  expect(await sent(), 'a right-click on the arrow changes nothing').toContain(`means): ${root}/README.md`)
-})
-
 test('Linux Claude Code app: desktop pane draws, selects, opens with the default app', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
@@ -6218,8 +6165,7 @@ test('desktop (#47): a key that reaches every Client in the pane moves the curso
   const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
   await clock.settle()
   const mounted = clientKeys(await ui.drawn())
-  // Each row's main layer; a row's indent, arrow and file slot layers take no keys.
-  const rows = (mounted.get('hooks/hit.tsx') ?? []).filter(k => k !== 'hit:root' && !/^hit:(indent|slot|arrow):/.test(k))
+  const rows = (mounted.get('hooks/hit.tsx') ?? []).filter(k => k !== 'hit:root')
   const all = [...mounted.values()].flat()
   // Unmeasured, the window guesses short (a row is about 1.4 cells), so fewer rows than cells are drawn.
   expect(rows.length).toBeGreaterThan(20)

@@ -195,19 +195,6 @@ export function rowSvg(depth: number, chevron: 'open' | 'closed' | null, icon: I
   return frame(w, ROW_PX, guides + chev + pic)
 }
 
-// Ramzi's patch: a tree row's picture in three parts, so the expand arrow is drawn, and clicked, apart
-// from the folder's icon and name (deskrows.tsx): the indent's guides, the arrow, then the icon.
-export function guidesSvg(depth: number): string {
-  return frame(depth * STEP_PX, ROW_PX, Array.from({ length: depth }, (_, i) => `<rect x="${i * STEP_PX + 7.5}" y="0" width="1" height="${ROW_PX}" fill="${DESK.guide}" fill-opacity="0.35" stroke="none"/>`).join(''))
-}
-// A file's slot is the same width, empty, so its icon lines up with a folder's.
-export function arrowSvg(open: boolean | null, color: string = DESK.muted): string {
-  return frame(STEP_PX, ROW_PX, open === null ? '' : glyph(open ? 'chevron-down' : 'chevron-right', color, (STEP_PX - CHEVRON_PX) / 2, (ROW_PX - CHEVRON_PX) / 2, CHEVRON_PX, 3.2))
-}
-export function iconSlotSvg(icon: IconName | null, color: string): string {
-  return frame(STEP_PX + GAP_PX, ROW_PX, icon ? glyph(icon, color, 0, (ROW_PX - 16) / 2, 16) : '')
-}
-
 export const DOT_PX = 14
 
 // Ramzi's patch: the dot for a change Claude made: solid on the file itself, smaller inside a soft halo on each folder above it.

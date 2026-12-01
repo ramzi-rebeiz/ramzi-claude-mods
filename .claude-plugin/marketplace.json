@@ -16,13 +16,13 @@
       },
       "homepage": "https://github.com/data-goblin/claude-code-filetree",
       "license": "MIT",
-      "version": "0.29.0"
+      "version": "0.30.0"
     },
     {
       "name": "tasks-and-agents",
       "source": "./plugins/tasks-and-agents",
       "description": "Tasks and Agents: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane, Tasks, with the task list and one live card per subagent",
-      "version": "0.23.0",
+      "version": "0.24.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"
@@ -51,7 +51,7 @@
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every installed mod by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

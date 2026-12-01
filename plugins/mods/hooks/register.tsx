@@ -136,7 +136,7 @@ type Row = Mod & { switchable: boolean; chatOnly: boolean; via: 'file' | 'plugin
 const AI: Record<string, { uses: boolean; tip: string }> = {
   'tasks-and-agents': {
     uses: true,
-    tip: 'Uses AI tokens. Its step tool (~150 tokens of definition; ~320 with its plan tool outside the desktop app) goes with every request Claude makes: each step of a reply, in the main chat and in each subagent; mostly cached, billed at a tenth. Each subagent gets a ~50-token line asking it to report progress, then ~50 tokens per report. Off: none of this.',
+    tip: 'Uses AI tokens. Its step tool (~175 tokens of definition; ~345 with its plan tool outside the desktop app) goes with every request Claude makes: each step of a reply, in the main chat and in each subagent; mostly cached, billed at a tenth. Each subagent gets a ~55-token line asking it to report progress and name its steps, then ~50 tokens per report. Off: none of this.',
   },
   'file-tree': {
     uses: true,

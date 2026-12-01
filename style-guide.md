@@ -134,4 +134,3 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   [install.md](install.md)).
 - **Selecting is referencing.** What is selected in File Tree is what the next message's note names
   and what the strip above the prompt shows. Anything that selects must keep the three in step.
-  A folder's expand arrow selects nothing: it only opens or closes the folder.
