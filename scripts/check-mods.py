@@ -75,8 +75,8 @@ ALL = tuple(e['name'] for e in market['plugins'])
 SHARED = {
     'hooks/platform.ts': ALL,
     'hooks/connectors.ts': ('tasks-and-agents', 'context-inventory'),
-    'hooks/hit.tsx': ('mods', 'tasks-and-agents'),
-    'hooks/drawn.ts': ('mods', 'tasks-and-agents', 'file-tree'),
+    'hooks/hit.tsx': ('mods', 'tasks-and-agents', 'git'),
+    'hooks/drawn.ts': ('mods', 'tasks-and-agents', 'file-tree', 'git'),
 }
 for rel, holders in SHARED.items():
     copies = {}

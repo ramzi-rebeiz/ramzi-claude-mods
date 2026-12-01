@@ -65,6 +65,8 @@ const ICONS: Record<string, string> = {
   tree: '<path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/>',
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  // Ramzi's patch: Lucide's git-branch, for the Git mod.
+  git: '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
   box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
   eye: EYE_ON,
   eyeOff: EYE_OFF,
@@ -78,6 +80,7 @@ const ICON_OF: Record<string, string> = {
   'tasks-and-agents': 'sliders',
   'context-inventory': 'clipboard',
   'file-tree': 'tree',
+  git: 'git',
   'context-gauge': 'gauge',
   'output-tray': 'inbox',
 }
@@ -86,7 +89,7 @@ const iconOf = (name: string) => ICON_OF[name] ?? 'box'
 // plugin's panes), so each keeps a marker file while its pane is open in a chat (paneFile). Their eye
 // reads it and writes an open or close request; it never writes "<id>:hidden", which is left to a
 // mod with no pane. The eye said shown for a pane that started closed, so the first press hid nothing.
-const PANE_MODS = new Set(['tasks-and-agents', 'context-inventory', 'file-tree'])
+const PANE_MODS = new Set(['tasks-and-agents', 'context-inventory', 'file-tree', 'git'])
 // How long after a start the Mods pane keeps coming back to the front, and how often it looks.
 const FRONT_WATCH_MS = 15_000
 const FRONT_POLL_MS = 500
@@ -140,6 +143,11 @@ const AI: Record<string, { uses: boolean; tip: string }> = {
     tip: 'Uses AI tokens. While a file or folder is selected, each message you send carries a ~20-40-token note naming it; once sent, it stays in the chat and is re-read (cached) on later requests. Off: none of this.',
   },
   'context-inventory': { uses: false, tip: '100% deterministic: it calls no model and adds nothing to what Claude reads.' },
+  // Ramzi's patch: audited 2026-11-30 at 0.1.0. Everything else it shows comes from git and gh.
+  'git': {
+    uses: true,
+    tip: 'Uses AI tokens. While a commit is picked in its graph, each message you send carries a ~40-token note naming it (hash, subject, repo); once sent, it stays in the chat and is re-read (cached) on later requests. Nothing picked, or off: none of this.',
+  },
 }
 // The Claude crab (solid) for a mod that spends tokens; an abacus, plain arithmetic, for one
 // that is pure machinery (a cog reads as a settings button).
@@ -159,6 +167,7 @@ const MODS: readonly Mod[] = [
   // context-inventory (/context-inventory) on 2026-11-29, with their switches.json keys.
   { name: 'tasks-and-agents', title: 'Tasks and Agents', what: 'Task list and progress bar, plus a card per subagent', hide: false, ask: false, tip: '/tasks-agents to open' },
   { name: 'context-inventory', title: 'Context Inventory', what: 'Connectors, files and skills this chat used', hide: false, ask: false, tip: '/context-inventory to open' },
+  { name: 'git', title: 'Git', what: 'Branch graph ahead of and behind main, and your open PRs', hide: false, ask: false, tip: '/git to open' },
 ]
 
 // Module variables reset on a reload; the switches themselves live in the file.

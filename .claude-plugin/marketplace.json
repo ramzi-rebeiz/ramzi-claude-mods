@@ -39,10 +39,19 @@
       }
     },
     {
+      "name": "git",
+      "source": "./plugins/git",
+      "description": "Git: a side pane with a Graph tab (how far the branch is ahead of and behind main, your branches in coloured lanes with their PRs) and a PRs tab (your open PRs across every repo, filterable and sortable)",
+      "version": "0.1.0",
+      "author": {
+        "name": "Ramzi Rebeiz"
+      }
+    },
+    {
       "name": "mods",
       "source": "./plugins/mods",
       "description": "A Mods pane that finds every installed mod by itself, also the ones installed from a marketplace, turns each one on or off in every chat, and opens the side-pane ones",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "author": {
         "name": "Ben AI",
         "url": "https://www.benai.co"

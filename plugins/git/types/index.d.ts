@@ -85,10 +85,10 @@ export type GraphView = {
 export type RepoChoice = { id: string; name: string; slug: string; copies: { path: string; branch: string }[] }
 /** The working copy the Graph tab shows. */
 export type ViewAt = { repo: string; copy: string }
-/** The commit the next message names. */
-export type Picked = { hash: string; repo: string; subject: string }
-/** A commit's patch, one entry a file, for the diff view. */
-export type DiffView = { hash: string; subject: string; files: { path: string; patch: string }[]; cut: boolean }
+/** The commit the next message names: its hash, its repo's name, the working copy it was picked in, its subject. */
+export type Picked = { hash: string; repo: string; copy: string; subject: string }
+/** A commit's patch, one entry a file, for the diff view; `cut` when files or lines past the cap were left out. */
+export type DiffView = { hash: string; subject: string; files: { path: string; add: number; del: number; patch: string }[]; cut: boolean }
 
 export type ColumnId = 'repo' | 'branch' | 'pr' | 'about' | 'review' | 'ci' | 'age' | 'activity' | 'main'
 export type Sort = { col: ColumnId; desc: boolean }

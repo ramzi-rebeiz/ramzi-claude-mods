@@ -111,7 +111,7 @@ export function buildGraph(input: GraphInput): GraphView {
     // Its base: walk the tip's first parents past its own commits.
     let from = 'main'
     let fork = ''
-    for (let h: string | undefined = tip; h; h = all.get(h)?.parents[0]) {
+    for (let h: string | undefined = tip; h; h = all.get(h as string)?.parents[0]) {
       const at = owner.get(h)
       if (at === idx) continue
       if (at !== undefined) from = lanes[at]?.name ?? 'main'
@@ -265,7 +265,7 @@ export async function readGraph(
   const byHash = new Map([...exclusive, ...mainList].map(c => [c.hash, c]))
   const forks = new Set<string>()
   for (const r of shown) {
-    for (let h: string | undefined = r.local || r.remote; h; h = byHash.get(h)?.parents[0]) {
+    for (let h: string | undefined = r.local || r.remote; h; h = byHash.get(h as string)?.parents[0]) {
       if (off.has(h)) continue
       forks.add(h)
       break
