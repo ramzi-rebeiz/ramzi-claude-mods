@@ -399,33 +399,6 @@ test('a VS Code session reads File Tree as off: its pane does not open at the st
   expect(opens.slice(since).some(o => has(o, 'id') && o.id === 'file-tree'), 'no tree pane in VS Code').toBe(false)
 })
 
-test('desktop: a folder expand arrow opens and closes it and leaves the selection as it was', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
-  const root = '/home/k/proj'
-  const clock = world(on, {
-    os: 'linux', env: { HOME: '/home/k', TMPDIR: '/tmp/' }, cwd: root, top: root,
-    dirs: { [root]: [['src', 'dir'], ['README.md', 'file']], [`${root}/src`]: [['a.ts', 'file']] },
-    status: '## main\0', numstat: '',
-  }, ran)
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  await clock.advance(1000)
-  const ui = await $.ui.mount({ plugin: 'file-tree', surface: 'desktop', component: 'Pane', requestId: 'file-tree', props: paneProps(60) })
-  await clock.settle()
-  expect(await texts(ui), 'the arrow has its own click layer').toContain(`hit:arrow:${root}/src`)
-  await ui.post({ press: `${root}/README.md` }, { in: `hit:${root}/README.md` })
-  await clock.settle()
-  await ui.post({ press: `arrow:${root}/src` }, { in: `hit:arrow:${root}/src` })
-  await clock.settle()
-  expect(await texts(ui), 'the arrow opened src').toContain('a.ts')
-  const sent = JSON.stringify(await $.prompt.submit({ text: 'what is this?', wait: false, origin: { kind: 'composer' } }))
-  expect(sent, 'README.md is still the reference').toContain(`${root}/README.md`)
-  expect(sent.includes(`${root}/src"`) || sent.includes(`${root}/src\\"`), 'src did not become the reference').toBe(false)
-  await ui.post({ press: `arrow:${root}/src` }, { in: `hit:arrow:${root}/src` })
-  await clock.settle()
-  expect(await texts(ui), 'a second press on the arrow closed src').not.toContain('a.ts')
-})
-
 test('Linux Claude Code app: desktop pane draws, selects, opens with the default app', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'

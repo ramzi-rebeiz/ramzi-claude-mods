@@ -12,7 +12,7 @@ import { gitColorsOf, glyphMode, themeOf } from './entry'
 import { rgbOf, over } from './pixmap'
 import type { ButtonProps } from './button'
 import { searchFlag } from './search'
-import { SPIN_MS, PRESS, ARROW } from './consts'
+import { SPIN_MS, PRESS } from './consts'
 
 // Ramzi's patch: a tooltip is the theme's text colour with its inverse on top, so it stands out from
 // the pane and reads in light and dark mode alike (theme keys, never a fixed hex: see test #53).
@@ -174,13 +174,6 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
       <Client key={key} module="./hit.tsx" props={{ id } satisfies HitProps} width="100%" height="100%" />
     </Box>
   ) : null
-  // Ramzi's patch: a folder's expand arrow gets a layer of its own over the row's, `left` px in and
-  // `width` wide, so a click on it only opens or closes the folder (ARROW). It takes no keys.
-  const arrowLayer = (id: string, left: number, width: number) => clicks ? (
-    <Box position="absolute" top={0} left={left} bottom={0} width={width}>
-      <Client key={`hit:${ARROW}${id}`} module="./hit.tsx" props={{ id: `${ARROW}${id}`, keys: false } satisfies HitProps} width="100%" height="100%" />
-    </Box>
-  ) : null
   const rowPress = (id: string, label: string, text: RenderElement) => clicks ? text : (
     <Button key={`${PRESS}${id}`} plain label={label} onPress={() => undefined}>{text}</Button>
   )
@@ -192,7 +185,7 @@ export async function lookOf($: EngineInterface, e: PaneEvent) {
     const room = e.props.bodyColumns - title - buttons.reduce((w, b) => w + (desk ? DESK_ICON_COLS : b.label.length + 1), 0) - 2
     return text.length <= room ? <Text color={tint} wrap="truncate-end">{`${text} `}</Text> : null
   }
-  return { e, unicode, elements, Box, Text, Button, Input, Client, clicks, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, rowLayer, arrowLayer, rowPress, button, labelButton, hint, tip }
+  return { e, unicode, elements, Box, Text, Button, Input, Client, clicks, Svg, desk, Image, t, light, theme, tones, mutedText, gitColors, addColor, delColor, warnColor, guarded, rowColors, accentInk, accentText, mutedInk, dc, tint, ground, searchBg, toggle, deskSel, deskHover, deskCur, deskCursor, jumpSel, rowTint, rowLayer, rowPress, button, labelButton, hint, tip }
 }
 
 export type Look = Awaited<ReturnType<typeof lookOf>>

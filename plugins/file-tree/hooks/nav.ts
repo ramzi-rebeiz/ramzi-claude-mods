@@ -50,21 +50,6 @@ async function expandAll($: EngineInterface): Promise<void> {
   void watchTree($)
 }
 
-// Ramzi's patch: a click on a folder's expand arrow opens or closes it and nothing else: the cursor and
-// the selection, so the next message's reference, stay where they were.
-export async function toggleOnly($: EngineInterface, id: string): Promise<void> {
-  const n = (await get($)).nodes.find(x => x.id === id)
-  if (n?.kind !== 'dir') return
-  flashing.autoOpened.delete(n.id)
-  if (!(await get($)).expanded.includes(n.id)) await loadDirs($, [n.id])
-  await patch($, t => {
-    const open = new Set(t.expanded)
-    if (!open.delete(n.id)) open.add(n.id)
-    return { expanded: [...open] }
-  })
-  void watchTree($)
-}
-
 export async function press($: EngineInterface, n: FileNode): Promise<void> {
   const now = await $.clock.now()
   const isDouble = ui.lastPress.key === n.id && now - ui.lastPress.at < DOUBLE_MS
