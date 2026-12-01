@@ -1,0 +1,9 @@
+{
+  "name": "git",
+  "version": "0.1.0",
+  "description": "Git: a side pane with a Graph tab (how far the branch is ahead of and behind main, your branches in coloured lanes with their PRs) and a PRs tab (your open PRs across every repo, filterable and sortable)",
+  "author": {
+    "name": "Ramzi Rebeiz"
+  },
+  "types": "./types/index.d.ts"
+}
