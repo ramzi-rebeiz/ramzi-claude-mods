@@ -85,7 +85,6 @@ export async function press($: EngineInterface, key: string, surface?: RenderSur
       await set($, 'menu', '')
       return true
     case 'copy':
-    case 'cardcopy':
       await copy($, arg, surface)
       return true
     case 'diff':

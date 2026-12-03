@@ -374,13 +374,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /▴ Up|▾ Down/ }), 'no paging controls').toBeUndefined()
   })
 
-  // Ramzi's patch: a pane has one scroll, the app's, so the pane is exactly as tall as its sections:
-  // no spare rows, no minimum height, no scroll bar or hover layer of its own.
+  // Ramzi's patch: a pane has one scroll, the app's: the pane fills its body (paneRows), with no spare
+  // rows, no fixed height, no scroll bar or hover layer of its own.
   test(`the pane's root holds only its sections, with no spare rows (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { ui } = await withFiles($, on, surface, 20)
     const tree = (await ui.drawn()) as Node
     expect(keysOf(tree), 'the three sections and nothing above or below').toEqual(['connectors', 'files', 'skills'])
-    expect(tree.props?.minHeight, 'no minimum height').toBeUndefined()
+    expect(tree.props?.minHeight, 'it fills the body').toBe(20)
     expect(tree.props?.height, 'no fixed height').toBeUndefined()
     expect(await ui.find({ key: 'files-bar' }), 'no drawn scroll bar').toBeUndefined()
     expect(await ui.find({ key: 'files-over' }), 'no hover layer').toBeUndefined()

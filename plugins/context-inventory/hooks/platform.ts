@@ -15,6 +15,15 @@ export function clientOf(elements: object): Elements['desktop']['Client'] | unde
   return !cloud && 'Client' in elements ? (elements as Elements['desktop']).Client : undefined
 }
 
+// ---- A pane fills its body ----
+// Ramzi's patch: a pane's root is at least as tall as the rows the app gives its body (minHeight, in
+// the same cells), so its scroll region reaches the pane's bottom and the app's scroll bar shows only
+// when the content is taller. A pane as short as its content left the rest of the pane dead
+// (Git 0.1.0). style-guide.md's "one scroll" bullet.
+export function paneRows(e: { props: { scroll?: { bodyRows?: number } } }): number {
+  return Math.max(1, e.props.scroll?.bodyRows ?? 1)
+}
+
 // ---- Off in VS Code ----
 // Ramzi's patch: the mods draw badly in the VS Code extension's chat (2026-11-30), so in a session it
 // starts (CLAUDE_CODE_ENTRYPOINT=claude-vscode) every mod reads as switched off (Mods-1) whatever

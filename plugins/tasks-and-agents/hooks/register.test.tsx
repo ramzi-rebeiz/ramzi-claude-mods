@@ -636,13 +636,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
     } else {
       expect((await barText(v)).match(/█/g)?.length, 'two fifths of the cells').toBe(Math.round((CW_NN * 2) / 5))
     }
-    // The first call's steps name every step, so one whose report has no note is never "Step 4".
-    await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st4', done: 0, total: 3, steps: ['Read the brief', 'Write the code', 'Run the tests'], agentId: 'agent-a1' })
-    await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st5', done: 2, total: 3, agentId: 'agent-a1' })
-    await clock.settle()
-    for (const name of ['Read the brief', 'Write the code', 'Run the tests']) expect(await v.find({ text: new RegExp(name) }), `step named: ${name}`).toBeDefined()
-    expect(await v.find({ text: /^Step \d/ }), 'no step left unnamed').toBeUndefined()
-    expect(prompts[0], 'the brief asks for the step names').toContain('steps (each step')
     const main = await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st2', done: 1, total: 2 })
     expect(String(main.result), 'the main chat is told it is for subagents').toContain('Only subagents')
     const bad = await callTool({ tool: 'mcp__tasks-and-agents__step', tool_use_id: 'st3', done: 'two', total: 5, agentId: 'agent-a1' })

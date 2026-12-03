@@ -68,9 +68,10 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   A path is the one exception: cut it at its start (`truncate-start`) to keep its own name.
 
 - **A hover card** (Git's commit card) is a tooltip in the row's keyed Box with more in it: who,
-  when, the message, the files with + and −, and its own controls. It opens downward over the rows
-  below, so those rows sit in a `column-reverse` Box drawn bottom row first, and the card, drawn
-  later, paints over them.
+  when, the message, the files with + and −. It opens upward, one row clear of its row
+  (`bottom={2}`), over rows drawn before it: a card under the pointer keeps its row hovered, so a
+  card that touched its row, or opened downward, kept the pointer from the next row. It holds no
+  controls, since the pointer cannot reach it; the row's right-click menu does the acting.
 - **A right-click opens a one-row menu right under the row clicked** (File Tree's GitHub link, Git's
   commit actions): Links that open GitHub, chips for the rest, ✕ to close it. Where there is no right
   click (the terminal, a cloud session), the row's press picks it and opens the same row.
@@ -107,8 +108,9 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   picture from the columns at 8.6 px.
 - **A pane has one scroll, the app's own**, and nothing inside a pane scrolls by itself. So a long
   section pages with Up and Down buttons (Context Inventory's Context files, 15 rows a page), and a
-  pane never draws spare rows or a scroll bar of its own: it is exactly as tall as its content, so
-  the app's scroll bar shows only when the content overflows the body. File Tree scrolls the whole
+  pane never draws spare rows or a scroll bar of its own: its root fills the body (`paneRows` in
+  `platform.ts`, as `minHeight`), so its scroll region reaches the pane's bottom and the app's scroll
+  bar shows only when the content overflows it. File Tree scrolls the whole
   pane natively, header included: a window of rows moved by the plugin on `ui.scroll` redraws the
   pane on every tick and was never smooth (File Tree 0.19 to 0.21), and a header pinned over its own
   scroll region cannot be built (Build-4 in [building.md](building.md)).

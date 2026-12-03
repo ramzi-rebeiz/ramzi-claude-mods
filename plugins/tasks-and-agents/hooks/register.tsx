@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
 import { BUTTON_PX, COL_PX, EYE_PX, eyeSvg, HOVER_FILL, textPx } from './drawn'
-import { appendLog, claudeDirOf, clientOf, endPane, findPaths, inVsCode, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
+import { appendLog, claudeDirOf, clientOf, endPane, findPaths, inVsCode, loadCloud, markPane, mkdirs, PANE_START_DELAY_MS, paneRows, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { type Usage, usageTotal, costOf, contextOf, ctxPercent, isFable, fmtTokens, fmtCost } from './usage'
@@ -2106,7 +2106,7 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column" width={width}>
+      <Box flexDirection="column" width={width} minHeight={paneRows(e)}>
         {tasks as never}
         <Box key="header" flexDirection="row" justifyContent="space-between" gap={1} width={width} marginBottom={1}>
           <Text bold color={running.length ? ACCENT : list.length ? GOOD : undefined}>

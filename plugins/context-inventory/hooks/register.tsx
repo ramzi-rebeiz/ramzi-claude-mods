@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import { appendLog, claudeDirOf, endPane, findPaths, inVsCode, markPane, PANE_START_DELAY_MS, readSwitches, servePane, startPane, tildePath } from './platform'
+import { appendLog, claudeDirOf, endPane, findPaths, inVsCode, markPane, PANE_START_DELAY_MS, paneRows, readSwitches, servePane, startPane, tildePath } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, ConnectorRow, FileRow, Inventory, SkillRow } from '../types'
@@ -705,10 +705,10 @@ export const register: Register = on => {
         )
       : none
 
-    // Ramzi's patch: exactly as tall as its sections, so the app's own pane scroll bar shows only when
-    // they overflow the body.
+    // Ramzi's patch: it fills the body (paneRows, platform.ts), so the app's own pane scroll bar shows
+    // only when its sections overflow it.
     return (
-      <Box flexDirection="column" width={width}>
+      <Box flexDirection="column" width={width} minHeight={paneRows(e)}>
         {/* Ramzi's patch: no Hide button; the tab's ✕ closes the pane. */}
         {section('connectors', 'Connectors', String(conns.length), connectorBody)}
         {section('files', 'Context files', String(files.length), fileBody)}

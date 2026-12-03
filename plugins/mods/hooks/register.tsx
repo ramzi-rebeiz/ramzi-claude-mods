@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { BUTTON_PX, COL_PX, EYE_OFF, EYE_ON, EYE_PX, eyeSvg, HOVER_FILL } from './drawn'
-import { appendLog, claudeDirOf, clientOf, expandHome, findPaths, homeOf, inVsCode, isWin, loadCloud, logPath, MODS_FRONT_MS, paneFile, readSwitches as readFile, removeIfThere, switchesText, writeEmpty, writeSwitches } from './platform'
+import { appendLog, claudeDirOf, clientOf, expandHome, findPaths, homeOf, inVsCode, isWin, loadCloud, logPath, MODS_FRONT_MS, paneFile, paneRows, readSwitches as readFile, removeIfThere, switchesText, writeEmpty, writeSwitches } from './platform'
 
 // The Mods pane: one row per knowledge-work mod, with an On/Off switch that works
 // in every chat (switches.json). Mods that draw something also get Shown/Hidden,
@@ -823,7 +823,7 @@ export const register: Register = on => {
     })
 
     return (
-      <Box flexDirection="column" width={cols}>
+      <Box flexDirection="column" width={cols} minHeight={paneRows(e)}>
         {rows}
         <Box marginTop={1} flexDirection="column">
           {note ? (

@@ -8,7 +8,7 @@ import { BUTTON_PX } from './drawn'
 import { branchUrl, commitUrl, compareUrl, repoUrl } from './git'
 import { headlineText, laneLabel } from './graph'
 import { chipSvg, chipWidth, ROW_PX, rowGlyphs, rowSvg, sliceWidth } from './picture'
-import { clientOf, tildePath } from './platform'
+import { clientOf, paneRows, tildePath } from './platform'
 import { ago, aheadBehindText, CIS, COLUMNS, REVIEWS, tableRows } from './prs'
 import { get, run } from './state'
 import type { ColumnId } from '../types'
@@ -251,7 +251,9 @@ function cardLines(c: Ctx, g: GraphView, row: GraphRow, ink: string | undefined)
   return lines
 }
 
-// The actions on a commit: the right-click menu on the desktop, the row's own actions elsewhere.
+// The commit's actions: the right-click menu's row, and in the terminal and a cloud session the
+// picked row's. The desktop's hover card holds none: it opens a row clear of its own row, so the
+// pointer cannot reach it.
 function actions(c: Ctx, g: GraphView, row: GraphRow, prefix: string): RenderElement {
   const { Box, Text } = c.els
   const lane = g.lanes[row.lane]
@@ -259,7 +261,7 @@ function actions(c: Ctx, g: GraphView, row: GraphRow, prefix: string): RenderEle
   return (
     <Box key={`${prefix}:${row.hash}`} flexDirection="row" alignItems="center" gap={1} flexWrap="wrap">
       <Text dimColor>{short(row.hash)}</Text>
-      {control(c, `${prefix === 'menu' ? 'copy' : 'cardcopy'}:${row.hash}`, 'Copy hash', { word: 'Copy hash' })}
+      {control(c, `copy:${row.hash}`, 'Copy hash', { word: 'Copy hash' })}
       {g.slug ? link(c, `${prefix}-gh:${row.hash}`, commitUrl(g.slug, row.hash), '↗ Open on GitHub', ACCENT) : null}
       {prefix === 'menu' && pr ? link(c, `${prefix}-pr:${row.hash}`, pr.url, `↗ PR #${pr.number}`, prColor(pr.state)) : null}
       {prefix === 'menu' && g.slug ? link(c, `${prefix}-cmp:${row.hash}`, compareUrl(g.slug, g.base, row.hash), `↗ Compare with ${g.base}`, ACCENT) : null}
@@ -280,9 +282,9 @@ function commitRow(c: Ctx, g: GraphView, row: GraphRow, picked: boolean, menu: b
   const out: RenderElement[] = []
   if (c.desk && Svg) {
     const card = Client ? (
-      <Box display="none" hover={{ display: 'flex' }} position="absolute" top={1} left={0} width={c.cols} flexDirection="column" backgroundColor={TIP_BG} paddingX={1}>
+      <Box display="none" hover={{ display: 'flex' }} position="absolute" bottom={2} left={0} width={c.cols} flexDirection="column" backgroundColor={TIP_BG} paddingX={1}>
         {cardLines(c, g, row, TIP_INK)}
-        {actions(c, g, row, 'card')}
+        <Text color={TIP_INK} dimColor>{`${short(row.hash)} · right-click for its actions`}</Text>
       </Box>
     ) : null
     out.push(
@@ -415,18 +417,14 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
   )
 
   const rows = g.rows.flatMap(r => commitRow(c, g, r, picked?.hash === r.hash && picked.copy === g.copy, menu === r.hash))
-  // On the desktop each row's card opens downward over the rows below it, and a later drawing paints
-  // over an earlier one, so the rows are drawn bottom first and laid out top first (column-reverse).
+  // Ramzi's patch: on the desktop each row's card opens upward, one row clear of it (bottom={2}): the
+  // pointer moving down never crosses a card, and moving up reaches the row just above before the card,
+  // since a card under the pointer keeps its row hovered. A later drawing paints over an earlier one,
+  // so the rows are drawn top first and each card paints over the rows above it.
   out.push(
-    c.desk && c.Client ? (
-      <Box key="rows" flexDirection="column-reverse" width={c.cols} marginTop={1}>
-        {rows.reverse()}
-      </Box>
-    ) : (
-      <Box key="rows" flexDirection="column" width={c.cols} marginTop={1}>
-        {rows}
-      </Box>
-    ),
+    <Box key="rows" flexDirection="column" width={c.cols} marginTop={1}>
+      {rows}
+    </Box>,
   )
   if (!g.rows.length) out.push(<Text key="no-rows" dimColor>No commits to draw.</Text>)
   return out
@@ -593,7 +591,7 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
   const tab = await get($, 'tab')
   const body = tab === 'prs' ? await prsTab($, c) : await graphTab($, c)
   return (
-    <Box flexDirection="column" width={c.cols}>
+    <Box flexDirection="column" width={c.cols} minHeight={paneRows(e)}>
       {await tabStrip($, c, tab)}
       {body}
     </Box>

@@ -2,6 +2,7 @@ import type { EngineInterface, RenderElement } from 'claude-code'
 import { type PaneEvent, lookOf } from './look'
 import { settings, zjump, ui, machine, grep } from './state'
 import { PANE } from './consts'
+import { paneRows } from './platform'
 import { jumpBlurCancel, jumpClose } from './jump'
 import { previewPane } from './previewpane'
 import { layoutOf } from './layout'
@@ -55,7 +56,7 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
   const split = await peekPane($, d)
   const f = { ...d, ...footerOf($, d) }
   const { t, Box, Text, Client, desk, ground, rowColors, room, grepping, inSet, specs, bar, headerRow, headerRule, overlay, keyRows, deskShortcuts } = f
-  const bodyRows = Math.max(1, e.props.scroll?.bodyRows ?? 1)
+  const bodyRows = paneRows(e)
   // Ramzi's patch: on the desktop the whole pane scrolls natively, header and tree together, as
   // upstream drew it. The app gives a pane one scroll; a tree window the plugin moved itself (0.19 to
   // 0.21) redrew on every wheel tick and was never smooth.
