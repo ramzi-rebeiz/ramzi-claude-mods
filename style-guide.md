@@ -67,22 +67,35 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 - It wraps within the room between its control and the pane's edge; it never runs past the edge.
   A path is the one exception: cut it at its start (`truncate-start`) to keep its own name.
 
-- **A hover card** (Git's commit card) is a tooltip in the row's keyed Box with more in it: who,
-  when, the message, the files with + and −. It opens upward, one row clear of its row
-  (`bottom={2}`), over rows drawn before it: a card under the pointer keeps its row hovered, so a
-  card that touched its row, or opened downward, kept the pointer from the next row. It holds no
-  controls, since the pointer cannot reach it; the row's right-click menu does the acting.
 - **A right-click opens a one-row menu right under the row clicked** (File Tree's GitHub link, Git's
   commit actions): Links that open GitHub, chips for the rest, ✕ to close it. Where there is no right
   click (the terminal, a cloud session), the row's press picks it and opens the same row.
 
-## Tables
+## Lists and records
 
-- **Every column sorts from its header** (a second press turns it round) **and filters**: the
-  Search box matches every column, `column:text` narrows to one, and a figure column takes `<` or
-  `>` (`age:>7`); a column with few values (repo, review, CI) also gets a picker. Git's PRs tab is
-  the pattern.
-- **A narrow pane draws each record on more lines rather than dropping a column.**
+- **A record's details open in a tab of their own, filled by a double-click** (Git's Commit tab),
+  never in a hover card, which Ramzi rejected. The double-click leaves the shown tab where it is, and
+  the filled tab's chip flashes twice instead: on the desktop its picture lays the accent over it twice
+  in about 1.2 s with SMIL and ends on the plain look, keyed by the fill count so each fill starts it
+  again, and drawn only until a timer says it has played; on the terminal two inverse blinks, also from
+  timers (Build-11 in [building.md](building.md)). Until the first fill the tab says in one quiet line
+  how to fill it.
+- **A record is a card of two lines, a blank line between cards, never a row of a table** (Git's PRs
+  tab; the table read as a wall of text). Line 1: its state as a pill, its title in normal weight and
+  full brightness cut with …, its number at the right, dim and linked. Line 2, dim and at `footnote`
+  size on the desktop: where it lives (repo › branch, each a link), a mark only where it says
+  something (a CI mark; "61 behind main" in amber, only above 0), and its age at the right. The whole
+  card tints under the pointer.
+- **A pill marks a state**: a small rounded picture filled faintly in its colour, its word in the
+  colour, with an ink for light mode and one for dark (Git's `pillSvg`). Git's commit branches take
+  it too.
+- **Search, filters and sort sit above the list, never on column headers.** The Search box has a row
+  of its own and matches every column; `column:text` narrows to one and a figure column takes `<` or
+  `>` (`age:>7`), said briefly in its placeholder and nowhere else. Under it, one row of controls
+  spaced apart: a picker for each column with few values (repo, review, CI), then "Sort by" with one
+  picker of every column and a toggle reading "↓ Descending" or "↑ Ascending". Each group keeps its
+  width (`flexShrink={0}` in a wrapping row), so a narrow pane puts the sort group on a second row
+  rather than squashing either.
 
 ## Layout
 

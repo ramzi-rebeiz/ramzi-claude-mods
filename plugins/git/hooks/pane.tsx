@@ -1,17 +1,17 @@
 // The Git pane as drawn: the tab strip, the Graph tab (headline, repo picker, lanes, commit rows with
-// their hover card and menu), the diff view and the PRs tab, for the desktop app, a cloud session (no
-// Client) and the terminal; and the strip above the prompt naming the picked commit. It reads $.state
-// (state.ts) and draws; every press it draws comes back through register.tsx's hooks to press.ts.
+// their menu), the Commit tab (the commit double-clicked last, with its diff) and the PRs tab (a card a
+// PR), for the desktop app, a cloud session (no Client) and the terminal; and the strip above the prompt
+// naming the picked commit. It reads $.state (state.ts) and draws; every press it draws comes back
+// through register.tsx's hooks to press.ts.
 import type { Elements, EngineInterface, RenderElement, RenderInputOf } from 'claude-code'
-import type { Ci, GraphRow, GraphView, LaneView, Picked, PrRow, RepoChoice, Review } from '../types'
+import type { Ci, CommitView, GraphRow, GraphView, LaneView, Picked, PrRow, PrState, RepoChoice, Review } from '../types'
 import { BUTTON_PX } from './drawn'
 import { branchUrl, commitUrl, compareUrl, repoUrl } from './git'
 import { headlineText, laneLabel } from './graph'
-import { chipSvg, chipWidth, ROW_PX, rowGlyphs, rowSvg, sliceWidth } from './picture'
+import { chipSvg, chipWidth, PILL_PX, pillSvg, pillWidth, ROW_PX, rowGlyphs, rowSvg, sliceWidth, type Tone } from './picture'
 import { clientOf, paneRows, tildePath } from './platform'
-import { ago, aheadBehindText, CIS, COLUMNS, REVIEWS, tableRows } from './prs'
+import { agesText, ago, aheadText, behindText, ciMark, CIS, COLUMNS, REVIEW_LABEL, REVIEWS, tableRows } from './prs'
 import { get, run } from './state'
-import type { ColumnId } from '../types'
 
 export type PaneEvent = RenderInputOf<'Pane', 'terminal'> | RenderInputOf<'Pane', 'desktop'>
 export type BandEvent = RenderInputOf<'AbovePrompt', 'terminal'> | RenderInputOf<'AbovePrompt', 'desktop'>
@@ -30,11 +30,18 @@ const LANE_TINT = '#8080802e'
 const TIP_BG = 'text'
 const TIP_INK = 'inverseText'
 
-// The hover card's limits: lines of the message body and files listed.
-const CARD_BODY = 8
-const CARD_FILES = 10
-// Below this many columns the PRs table draws each PR on two lines.
-const WIDE_TABLE = 100
+// The Commit tab lists at most this many files; the diff under it has them all.
+const COMMIT_FILES = 40
+// The search terms, said once, in the box itself.
+const SEARCH_HINT = 'Search   (column:text, age:>7)'
+// A review state's pill: Approved green, Changes asked orange, Waiting grey, Draft grey and faint.
+const GREY: Tone = { light: '#59636e', dark: '#9198a1' }
+const REVIEW_TONE: Record<Review, Tone> = {
+  approved: { light: '#1a7f37', dark: '#3fb950' },
+  'changes asked': { light: '#bc4c00', dark: '#f0883e' },
+  waiting: GREY,
+  draft: { ...GREY, faint: true },
+}
 
 const LAYER = { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center' } as const
 const HERE = { top: 0, bottom: 0 }
@@ -50,9 +57,7 @@ export function when(ms: number, now: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${ago(ms, now)} ago`
 }
 export const prColor = (state: string) => (state === 'OPEN' ? GOOD : state === 'MERGED' ? MERGED : BAD)
-const reviewColor = (r: Review) => (r === 'approved' ? GOOD : r === 'changes asked' ? BUSY : undefined)
 const ciColor = (c: Ci) => (c === 'passing' ? GOOD : c === 'failing' ? BAD : c === 'running' ? BUSY : undefined)
-const ciGlyph = (c: Ci) => (c === 'passing' ? '✓ passing' : c === 'failing' ? '✗ failing' : c === 'running' ? '● running' : '—')
 const doneWord = (l: LaneView) => (l.pr?.state === 'MERGED' ? 'merged' : l.pr?.state === 'CLOSED' ? 'closed' : 'in main')
 
 // What one drawing needs: the elements, the surface, the width and the clock.
@@ -68,20 +73,22 @@ type Ctx = {
 // A control: on the desktop a drawn chip (style-guide.md, Buttons) with its two looks and a click layer
 // (hit.tsx posts { press: true }, which press.ts runs by this key) and a tooltip; in a cloud session,
 // which draws no Client, and on the terminal, a Button pressed by the same key. `word` is what a cloud
-// Button says a press does; the terminal shows the label, bracketed while lit.
-function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: string; tip?: string; right?: boolean } = {}): RenderElement {
+// Button says a press does; the terminal shows the label, bracketed while lit. `flash` (a fill count) draws
+// the desktop chip's two pulses, new with each count; `blink` inverts the terminal's label (a cloud
+// Button's word takes a dot) while the timers in press.ts hold it on.
+function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: string; tip?: string; right?: boolean; flash?: number; blink?: boolean } = {}): RenderElement {
   const { Box, Text, Button } = c.els
   const { Svg, Client } = c
   if (c.desk && Svg && Client) {
     const w = chipWidth(label)
-    const sig = `${o.lit ? 'on' : 'off'}-${label}`
+    const sig = `${o.lit ? 'on' : 'off'}-${label}${o.flash ? `-f${o.flash}` : ''}`
     return (
       <Box key={`box-${key}`} position="relative" flexShrink={0} flexDirection="row" alignItems="center">
         <Box {...LAYER} {...HERE} hover={AWAY}>
-          <Svg key={`${key}-pic-${sig}`} source={chipSvg(label, Boolean(o.lit), false)} alt={label} width={w} height={BUTTON_PX} />
+          <Svg key={`${key}-pic-${sig}`} source={chipSvg(label, Boolean(o.lit), false, Boolean(o.flash))} alt={label} width={w} height={BUTTON_PX} />
         </Box>
         <Box {...LAYER} {...AWAY} hover={HERE}>
-          <Svg key={`${key}-lit-${sig}`} source={chipSvg(label, Boolean(o.lit), true)} alt={label} width={w} height={BUTTON_PX} />
+          <Svg key={`${key}-lit-${sig}`} source={chipSvg(label, Boolean(o.lit), true, Boolean(o.flash))} alt={label} width={w} height={BUTTON_PX} />
         </Box>
         <Svg key={`${key}-room`} source={room(w, BUTTON_PX)} alt={label} width={w} height={BUTTON_PX} />
         <Box position="absolute" top={0} left={0} right={0} bottom={0}>
@@ -97,11 +104,34 @@ function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: 
       </Box>
     )
   }
-  if (c.desk) return <Button key={key} label={o.word ?? label} onPress={() => undefined} />
+  if (c.desk) return <Button key={key} label={`${o.blink ? '● ' : ''}${o.word ?? label}`} onPress={() => undefined} />
+  if (o.blink)
+    return (
+      <Button key={key} plain onPress={() => undefined}>
+        <Text inverse bold>{o.lit ? `[${label}]` : ` ${label} `}</Text>
+      </Button>
+    )
   return (
     <Button key={key} plain dimColor={!o.lit} onPress={() => undefined}>
       {o.lit ? `[${label}]` : ` ${label} `}
     </Button>
+  )
+}
+
+// A pill: on the desktop a picture filled faintly in its colour (picture.ts); elsewhere its word in the
+// colour, a faint one dimmed.
+function pill(c: Ctx, key: string, label: string, tone: Tone): RenderElement {
+  const { Box, Text } = c.els
+  if (c.desk && c.Svg)
+    return (
+      <Box key={key} flexShrink={0} flexDirection="row" alignItems="center">
+        <c.Svg key={`${key}-${label}-${tone.dark}`} source={pillSvg(label, tone)} alt={label} width={pillWidth(label)} height={PILL_PX} />
+      </Box>
+    )
+  return (
+    <Text key={key} color={tone.dark} dimColor={tone.faint} bold>
+      {label}
+    </Text>
   )
 }
 
@@ -115,17 +145,21 @@ function link(c: Ctx, key: string, href: string, text: string, color?: string): 
   )
 }
 
-// ---- The tab strip, shared by both tabs ----
+// ---- The tab strip, shared by every tab ----
 
-async function tabStrip($: EngineInterface, c: Ctx, tab: 'graph' | 'prs'): Promise<RenderElement> {
+type Tab = 'graph' | 'prs' | 'commit'
+async function tabStrip($: EngineInterface, c: Ctx, tab: Tab): Promise<RenderElement> {
   const { Box, Text } = c.els
   const note = await get($, 'note')
+  // The Commit chip flashes after each fill until press.ts's timer says it has played.
+  const flash = await get($, 'flash')
   return (
     <Box key="strip" flexDirection="column" width={c.cols}>
       <Box flexDirection="row" alignItems="center" justifyContent="space-between" width={c.cols}>
         <Box flexDirection="row" gap={1} flexShrink={0}>
           {control(c, 'tab-graph', 'Graph', { lit: tab === 'graph', word: 'Show the graph' })}
           {control(c, 'tab-prs', 'PRs', { lit: tab === 'prs', word: 'Show the PRs' })}
+          {control(c, 'tab-commit', 'Commit', { lit: tab === 'commit', word: 'Show the commit', flash: flash.live ? flash.n : 0, blink: await get($, 'blink') })}
         </Box>
         {control(c, 'refresh', '↻ Refresh', { word: 'Refresh', tip: 'git fetch, then read the graph and the PRs again', right: true })}
       </Box>
@@ -194,99 +228,41 @@ function tipChips(c: Ctx, g: GraphView, row: GraphRow): RenderElement[] {
   return out
 }
 
-// What a commit says beyond its subject: who, when, the message, the files, the branches, the hash.
-// The desktop draws it as the row's hover card; the terminal and a cloud session draw it under the
-// picked row.
-function cardLines(c: Ctx, g: GraphView, row: GraphRow, ink: string | undefined): RenderElement[] {
-  const { Box, Text } = c.els
-  const who = row.coAuthors.length ? `${row.author} with ${row.coAuthors.join(', ')}` : row.author
-  const body = row.body ? row.body.split('\n').filter(l => !/^Co-Authored-By:/i.test(l)) : []
-  const shownBody = body.slice(0, CARD_BODY)
-  const files = row.files.slice(0, CARD_FILES)
-  const add = row.files.reduce((n, f) => n + f.add, 0)
-  const del = row.files.reduce((n, f) => n + f.del, 0)
-  const lines: RenderElement[] = [
-    <Text key="who" color={ink} wrap="truncate-end">
-      <Text bold color={ink}>{who}</Text>
-      {`  ${when(row.time, c.now)}`}
-    </Text>,
-    <Text key="subject" bold color={ink} wrap="wrap">
-      {row.subject}
-    </Text>,
-    ...shownBody.map((l, i) => (
-      <Text key={`body${i}`} color={ink} wrap="truncate-end">
-        {l || ' '}
-      </Text>
-    )),
-  ]
-  if (body.length > shownBody.length) lines.push(<Text key="more-body" color={ink} dimColor>{`… ${body.length - shownBody.length} more lines`}</Text>)
-  lines.push(
-    <Text key="files-head" color={ink}>
-      {`${row.files.length} file${row.files.length === 1 ? '' : 's'} changed `}
-      <Text color={GOOD}>{`+${add}`}</Text>
-      <Text color={BAD}>{` −${del}`}</Text>
-    </Text>,
-  )
-  for (const f of files)
-    lines.push(
-      <Box key={`file:${f.path}`} flexDirection="row" gap={1} height={1}>
-        <Box flexShrink={1} overflow="hidden" height={1}>
-          <Text color={ink} wrap="truncate-start">
-            {f.path}
-          </Text>
-        </Box>
-        <Text color={GOOD}>{`+${f.add}`}</Text>
-        <Text color={BAD}>{`−${f.del}`}</Text>
-      </Box>,
-    )
-  if (row.files.length > files.length) lines.push(<Text key="more-files" color={ink} dimColor>{`… ${row.files.length - files.length} more files`}</Text>)
-  if (row.tips.length)
-    lines.push(
-      <Text key="chips" wrap="wrap">
-        {row.tips.map(t => (
-          <Text key={`chip:${t.label}`} color={g.lanes[t.lane]?.color}>{`[${t.label}] `}</Text>
-        ))}
-      </Text>,
-    )
-  return lines
-}
+// What the actions of a commit link to: its hash, its repo on GitHub, the base it compares with, its PR.
+type Acts = { hash: string; slug: string; base: string; pr: { number: number; state: PrState; url: string } | null }
 
-// The commit's actions: the right-click menu's row, and in the terminal and a cloud session the
-// picked row's. The desktop's hover card holds none: it opens a row clear of its own row, so the
-// pointer cannot reach it.
-function actions(c: Ctx, g: GraphView, row: GraphRow, prefix: string): RenderElement {
+// A commit's actions: the right-click menu's row (with ✕), and in the terminal and a cloud session the
+// picked row's; and the Commit tab's row, whose Open the diff draws the diff under it, or hides it.
+function actions(c: Ctx, a: Acts, prefix: 'menu' | 'commit', diffShown = false): RenderElement {
   const { Box, Text } = c.els
-  const lane = g.lanes[row.lane]
-  const pr = lane?.pr
+  const menu = prefix === 'menu'
   return (
-    <Box key={`${prefix}:${row.hash}`} flexDirection="row" alignItems="center" gap={1} flexWrap="wrap">
-      <Text dimColor>{short(row.hash)}</Text>
-      {control(c, `copy:${row.hash}`, 'Copy hash', { word: 'Copy hash' })}
-      {g.slug ? link(c, `${prefix}-gh:${row.hash}`, commitUrl(g.slug, row.hash), '↗ Open on GitHub', ACCENT) : null}
-      {prefix === 'menu' && pr ? link(c, `${prefix}-pr:${row.hash}`, pr.url, `↗ PR #${pr.number}`, prColor(pr.state)) : null}
-      {prefix === 'menu' && g.slug ? link(c, `${prefix}-cmp:${row.hash}`, compareUrl(g.slug, g.base, row.hash), `↗ Compare with ${g.base}`, ACCENT) : null}
-      {prefix === 'menu' ? control(c, `diff:${row.hash}`, 'Open the diff', { word: 'Open the diff' }) : null}
-      {prefix === 'menu' ? control(c, 'menu-close', '✕', { word: 'Close' }) : null}
+    <Box key={`${prefix}:${a.hash}`} flexDirection="row" alignItems="center" gap={1} flexWrap="wrap">
+      <Text dimColor>{short(a.hash)}</Text>
+      {control(c, `copy:${a.hash}`, 'Copy hash', { word: 'Copy hash' })}
+      {a.slug ? link(c, `${prefix}-gh:${a.hash}`, commitUrl(a.slug, a.hash), '↗ Open on GitHub', ACCENT) : null}
+      {a.pr ? link(c, `${prefix}-pr:${a.hash}`, a.pr.url, `↗ PR #${a.pr.number}`, prColor(a.pr.state)) : null}
+      {a.slug ? link(c, `${prefix}-cmp:${a.hash}`, compareUrl(a.slug, a.base, a.hash), `↗ Compare with ${a.base}`, ACCENT) : null}
+      {menu ? control(c, `diff:${a.hash}`, 'Open the diff', { word: 'Open the diff' }) : diffShown ? control(c, 'commit-diff-hide', 'Hide the diff', { word: 'Hide the diff' }) : control(c, 'commit-diff', 'Open the diff', { word: 'Open the diff' })}
+      {menu ? control(c, 'menu-close', '✕', { word: 'Close' }) : null}
     </Box>
   )
 }
+const menuActs = (g: GraphView, row: GraphRow): Acts => {
+  const pr = g.lanes[row.lane]?.pr
+  return { hash: row.hash, slug: g.slug, base: g.base, pr: pr ? { number: pr.number, state: pr.state, url: pr.url } : null }
+}
 
 // One commit row. Desktop: the row's slice of the graph, the subject, the branch chips and the age; a
-// click layer (rowhit.tsx) over the row picks it (a left click) or opens its menu (a right click), and
-// a card under the pointer says the rest. Elsewhere the row is a Button whose press picks it and opens
-// its details and actions under it.
+// click layer (rowhit.tsx) over the row picks it (a left click), fills the Commit tab (a double-click)
+// or opens its menu (a right click). Elsewhere the row is a Button whose press picks it and opens its
+// actions under it, and whose second press within the double-click time fills the Commit tab.
 function commitRow(c: Ctx, g: GraphView, row: GraphRow, picked: boolean, menu: boolean): RenderElement[] {
   const { Box, Text, Button } = c.els
   const { Svg, Client } = c
   const lane = g.lanes[row.lane]
   const out: RenderElement[] = []
   if (c.desk && Svg) {
-    const card = Client ? (
-      <Box display="none" hover={{ display: 'flex' }} position="absolute" bottom={2} left={0} width={c.cols} flexDirection="column" backgroundColor={TIP_BG} paddingX={1}>
-        {cardLines(c, g, row, TIP_INK)}
-        <Text color={TIP_INK} dimColor>{`${short(row.hash)} · right-click for its actions`}</Text>
-      </Box>
-    ) : null
     out.push(
       <Box key={`row:${row.hash}`} position="relative" flexDirection="row" alignItems="center" width={c.cols} height={1} backgroundColor={picked ? PICK_TINT : undefined} hover={{ backgroundColor: picked ? PICK_TINT : HOVER_TINT }}>
         <Svg key={`g:${row.hash}:${g.cols}:${picked}:${row.segs.length}`} source={rowSvg(g.cols, row.segs, picked)} alt="" width={sliceWidth(g.cols)} height={ROW_PX} />
@@ -305,16 +281,9 @@ function commitRow(c: Ctx, g: GraphView, row: GraphRow, picked: boolean, menu: b
         </Box>
         {Client ? null : <Button key={`c:${row.hash}`} plain label={picked ? ' ◂' : ' ▸'} onPress={() => undefined} />}
         <Text dimColor>{` ${ago(row.time, c.now)}`}</Text>
-        {card}
       </Box>,
     )
-    if (menu || (!Client && picked)) out.push(actions(c, g, row, 'menu'))
-    if (!Client && picked)
-      out.push(
-        <Box key={`detail:${row.hash}`} flexDirection="column" paddingLeft={2} width={c.cols}>
-          {cardLines(c, g, row, undefined)}
-        </Box>,
-      )
+    if (menu || (!Client && picked)) out.push(actions(c, menuActs(g, row), 'menu'))
     return out
   }
   out.push(
@@ -328,38 +297,94 @@ function commitRow(c: Ctx, g: GraphView, row: GraphRow, picked: boolean, menu: b
       </Box>
     </Box>,
   )
-  if (picked) {
-    out.push(
-      <Box key={`detail:${row.hash}`} flexDirection="column" paddingLeft={2} width={c.cols}>
-        {cardLines(c, g, row, undefined)}
-      </Box>,
-    )
-    out.push(actions(c, g, row, 'menu'))
-  }
+  if (picked) out.push(actions(c, menuActs(g, row), 'menu'))
   return out
 }
 
-async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
-  const { els } = c
-  const { Box, Text, Code } = els
-  const g = await get($, 'graph')
-  const repos = await get($, 'repos')
-  const follow = await get($, 'follow')
-  const view = await get($, 'view')
-  const diff = await get($, 'diff')
-  const out: RenderElement[] = []
+// ---- The Commit tab ----
 
-  if (diff) {
+// The message under the subject, without the co-author trailers (named beside the author) and the blank
+// lines at its ends.
+function messageLines(body: string): string[] {
+  const lines = body.split('\n').filter(l => !/^Co-Authored-By:/i.test(l))
+  while (lines.length && !lines[0]!.trim()) lines.shift()
+  while (lines.length && !lines.at(-1)!.trim()) lines.pop()
+  return lines
+}
+
+// The commit double-clicked last: its subject, who and when, its message, its branches, its files, its
+// actions, and its diff once asked for. Before any double-click, a line saying how to fill it.
+async function commitTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
+  const { Box, Text, Code } = c.els
+  const cv: CommitView | null = await get($, 'commit')
+  if (!cv)
+    return [
+      <Text key="commit-none" dimColor wrap="wrap">
+        Double-click a commit in Graph to see it here.
+      </Text>,
+    ]
+  const diff = await get($, 'diff')
+  const shown = diff && diff.hash === cv.hash ? diff : null
+  const row = cv.row
+  const who = row.coAuthors.length ? `${row.author} with ${row.coAuthors.join(', ')}` : row.author
+  const body = messageLines(row.body)
+  const add = row.files.reduce((n, f) => n + f.add, 0)
+  const del = row.files.reduce((n, f) => n + f.del, 0)
+  const files = row.files.slice(0, COMMIT_FILES)
+  const out: RenderElement[] = [
+    <Box key="commit-head" flexDirection="column" width={c.cols} marginTop={c.desk ? 1 : 0}>
+      <Text size="heading" weight="semibold" wrap="wrap">
+        {row.subject}
+      </Text>
+      <Text dimColor wrap="wrap">
+        <Text weight="semibold">{who}</Text>
+        {`  ·  ${when(row.time, c.now)}  ·  ${cv.repo}`}
+      </Text>
+    </Box>,
+  ]
+  if (body.length)
     out.push(
-      <Box key="diff-head" flexDirection="row" alignItems="center" gap={1} width={c.cols}>
-        {control(c, 'diff-back', '← Graph', { word: 'Back to the graph' })}
-        <Box flexShrink={1} overflow="hidden" height={1}>
-          <Text bold wrap="truncate-end">{`${short(diff.hash)} ${diff.subject}`}</Text>
-        </Box>
+      <Box key="commit-body" flexDirection="column" width={c.cols} marginTop={1}>
+        {body.map((l, i) => (
+          <Text key={`body${i}`} wrap="wrap">
+            {l || ' '}
+          </Text>
+        ))}
       </Box>,
     )
-    if (!diff.files.length) out.push(<Text key="diff-none" dimColor>No changes to show (a merge, or an empty commit).</Text>)
-    for (const f of diff.files)
+  if (cv.tips.length)
+    out.push(
+      <Box key="commit-tips" flexDirection="row" alignItems="center" gap={1} flexWrap="wrap" width={c.cols} marginTop={1}>
+        {cv.tips.map(t => pill(c, `tip:${t.label}`, t.label, { light: t.color, dark: t.color }))}
+      </Box>,
+    )
+  out.push(
+    <Box key="commit-files" flexDirection="column" width={c.cols} marginTop={1}>
+      <Text dimColor>
+        {`${row.files.length} file${row.files.length === 1 ? '' : 's'} changed  `}
+        <Text color={GOOD}>{`+${add}`}</Text>
+        <Text color={BAD}>{` −${del}`}</Text>
+      </Text>
+      {files.map(f => (
+        <Box key={`file:${f.path}`} flexDirection="row" gap={1} height={1}>
+          <Box flexShrink={1} overflow="hidden" height={1}>
+            <Text wrap="truncate-start">{f.path}</Text>
+          </Box>
+          <Text color={GOOD}>{`+${f.add}`}</Text>
+          <Text color={BAD}>{`−${f.del}`}</Text>
+        </Box>
+      ))}
+      {row.files.length > files.length ? <Text dimColor>{`… ${row.files.length - files.length} more files; the diff has them all`}</Text> : null}
+    </Box>,
+  )
+  out.push(
+    <Box key="commit-acts" width={c.cols} marginTop={1}>
+      {actions(c, { hash: cv.hash, slug: cv.slug, base: cv.base, pr: cv.pr }, 'commit', Boolean(shown))}
+    </Box>,
+  )
+  if (shown) {
+    if (!shown.files.length) out.push(<Text key="diff-none" dimColor>No changes to show (a merge, or an empty commit).</Text>)
+    for (const f of shown.files)
       out.push(
         <Box key={`diff:${f.path}`} flexDirection="column" width={c.cols} marginTop={1}>
           <Text wrap="truncate-start">
@@ -370,9 +395,19 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
           {f.patch ? <Code source={f.patch} path={f.path} format="diff" wrap="truncate-end" /> : <Text dimColor>binary or mode change only</Text>}
         </Box>,
       )
-    if (diff.cut) out.push(<Text key="diff-cut" dimColor>{'… the rest is too long to draw here; Open on GitHub shows all of it.'}</Text>)
-    return out
+    if (shown.cut) out.push(<Text key="diff-cut" dimColor>{'… the rest is too long to draw here; Open on GitHub shows all of it.'}</Text>)
   }
+  return out
+}
+
+// ---- The Graph tab's rows ----
+async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
+  const { Box, Text } = c.els
+  const g = await get($, 'graph')
+  const repos = await get($, 'repos')
+  const follow = await get($, 'follow')
+  const view = await get($, 'view')
+  const out: RenderElement[] = []
 
   if (!g) {
     out.push(repoPicker(c, repos, view?.copy ?? '', follow))
@@ -417,10 +452,6 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
   )
 
   const rows = g.rows.flatMap(r => commitRow(c, g, r, picked?.hash === r.hash && picked.copy === g.copy, menu === r.hash))
-  // Ramzi's patch: on the desktop each row's card opens upward, one row clear of it (bottom={2}): the
-  // pointer moving down never crosses a card, and moving up reaches the row just above before the card,
-  // since a card under the pointer keeps its row hovered. A later drawing paints over an earlier one,
-  // so the rows are drawn top first and each card paints over the rows above it.
   out.push(
     <Box key="rows" flexDirection="column" width={c.cols} marginTop={1}>
       {rows}
@@ -432,50 +463,71 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
 
 // ---- The PRs tab ----
 
-const widthOf = (id: ColumnId) => COLUMNS.find(col => col.id === id)?.width ?? 8
-
-function prCell(c: Ctx, row: PrRow, id: ColumnId): RenderElement {
-  const { Text } = c.els
-  switch (id) {
-    case 'repo':
-      return link(c, `repo:${row.slug}#${row.number}`, repoUrl(row.slug), row.repo)
-    case 'branch':
-      return link(c, `branch:${row.slug}#${row.number}`, branchUrl(row.slug, row.head), row.head)
-    case 'pr':
-      return link(c, `pr:${row.slug}#${row.number}`, row.url, `#${row.number}`, GOOD)
-    case 'about':
-      return <Text wrap="truncate-end">{row.title}</Text>
-    case 'review':
-      return (
-        <Text color={reviewColor(row.review)} dimColor={!reviewColor(row.review)} wrap="truncate-end">
-          {row.review}
-        </Text>
-      )
-    case 'ci':
-      return (
-        <Text color={ciColor(row.ci)} dimColor={row.ci === 'none'} wrap="truncate-end">
-          {ciGlyph(row.ci)}
-        </Text>
-      )
-    case 'age':
-      return <Text dimColor>{ago(row.created, c.now)}</Text>
-    case 'activity':
-      return <Text>{ago(row.updated, c.now)}</Text>
-    case 'main':
-      return (
-        <Text color={row.behind ? BUSY : undefined} dimColor={row.ahead === null}>
-          {aheadBehindText(row.ahead, row.behind)}
-        </Text>
-      )
-  }
-}
-
 // The branch's way to the Graph tab: shows that repo's graph with its lane marked.
 const graphKey = (row: PrRow) => `br:${row.slug}#${row.number}`
 
+// One PR as a card of two lines. Line 1: its review state as a pill, its title, its number. Line 2,
+// quieter (footnote size on the desktop): repo › branch, the jump to its graph, CI, how far behind and
+// ahead of main, and its age. The desktop tints the whole card under the pointer.
+function prCard(c: Ctx, row: PrRow): RenderElement {
+  const { Box, Text, Button, Link } = c.els
+  const id = `${row.slug}#${row.number}`
+  const small = c.desk ? ('footnote' as const) : undefined
+  const ci = ciMark(row.ci)
+  const behind = behindText(row)
+  const ahead = aheadText(row)
+  return (
+    <Box key={`pr:${id}`} flexDirection="column" width={c.cols} paddingX={c.desk ? 1 : 0} marginBottom={1} {...(c.desk ? { hover: { backgroundColor: HOVER_TINT } } : {})}>
+      <Box flexDirection="row" alignItems="center" gap={1} height={1}>
+        {pill(c, `rv:${id}`, REVIEW_LABEL[row.review], REVIEW_TONE[row.review])}
+        <Box flexGrow={1} flexShrink={1} overflow="hidden" height={1}>
+          <Text wrap="truncate-end">{row.title}</Text>
+        </Box>
+        <Text key={`pr:${id}`} dimColor>
+          <Link href={row.url}>{`#${row.number}`}</Link>
+        </Text>
+      </Box>
+      <Box flexDirection="row" alignItems="center" gap={2} height={1}>
+        <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1} overflow="hidden" height={1}>
+          <Box flexShrink={1} overflow="hidden" height={1}>
+            <Text size={small} dimColor wrap="truncate-end">
+              <Link href={repoUrl(row.slug)}>{row.repo}</Link>
+              {' › '}
+              <Link href={branchUrl(row.slug, row.head)}>{row.head}</Link>
+            </Text>
+          </Box>
+          {row.cloned ? (
+            <Button key={graphKey(row)} plain dimColor onPress={() => undefined}>
+              ⎇
+            </Button>
+          ) : null}
+        </Box>
+        {ci ? (
+          <Text size={small} color={ciColor(row.ci)}>
+            {ci}
+          </Text>
+        ) : null}
+        {behind ? (
+          <Text size={small} color={BUSY}>
+            {behind}
+          </Text>
+        ) : null}
+        {ahead ? (
+          <Text size={small} dimColor>
+            {ahead}
+          </Text>
+        ) : null}
+        <Box flexGrow={1} />
+        <Text size={small} dimColor wrap="truncate-end">
+          {agesText(row, c.now)}
+        </Text>
+      </Box>
+    </Box>
+  )
+}
+
 async function prsTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
-  const { els } = c
-  const { Box, Text, Button, Input, Select } = els
+  const { Box, Text, Input, Select } = c.els
   const rows = await get($, 'prs')
   const at = await get($, 'prsAt')
   const query = await get($, 'query')
@@ -485,92 +537,46 @@ async function prsTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
   const out: RenderElement[] = []
 
   out.push(
-    <Text key="count" bold wrap="truncate-end">
-      {at ? `${rows.length} open PR${rows.length === 1 ? '' : 's'} of yours${shown.length !== rows.length ? ` · ${shown.length} shown` : ''}` : 'Reading your PRs from GitHub…'}
-      <Text dimColor>{at ? `  read ${ago(at, c.now)} ago` : ''}</Text>
+    <Text key="count" dimColor wrap="truncate-end">
+      {at ? `${rows.length} open PR${rows.length === 1 ? '' : 's'} of yours${shown.length !== rows.length ? ` · ${shown.length} shown` : ''} · read ${ago(at, c.now)} ago` : 'Reading your PRs from GitHub…'}
     </Text>,
   )
+  // The Search box, its row its own.
   if (Input)
     out.push(
-      <Box key="search" flexDirection="row" alignItems="center" gap={1} width={c.cols}>
-        <Box flexGrow={1} flexShrink={1}>
-          <Input key="q" placeholder="Search" value={query} onSubmit={() => undefined} />
+      <Box key="search" flexDirection="row" width={c.cols} marginTop={c.desk ? 1 : 0}>
+        <Box flexGrow={1}>
+          <Input key="q" placeholder={SEARCH_HINT} value={query} onSubmit={() => undefined} />
         </Box>
-        {query || filters.repo || filters.review || filters.ci ? control(c, 'clear', 'Clear', { word: 'Clear the search', tip: 'Clear the search and every filter', right: true }) : null}
       </Box>,
     )
+  // The filters, then what they sort by and which way: one row, or two (filters, then sort) when the pane
+  // is too narrow for one, never squashed (each group keeps its width and wraps whole).
   const repoNames = [...new Set(rows.map(r => r.slug))].sort()
-  if (Select)
-    out.push(
-      <Box key="filters" flexDirection="row" alignItems="center" gap={2} flexWrap="wrap" width={c.cols}>
-        <Select key="f-repo" label="Repo" options={[{ value: '', label: 'All' }, ...repoNames.map(s => ({ value: s, label: s.split('/')[1] ?? s }))]} value={filters.repo} onSelect={() => undefined} />
-        <Select key="f-review" label="Review" options={[{ value: '', label: 'All' }, ...REVIEWS.map(r => ({ value: r, label: r }))]} value={filters.review} onSelect={() => undefined} />
-        <Select key="f-ci" label="CI" options={[{ value: '', label: 'All' }, ...CIS.map(s => ({ value: s, label: s === 'none' ? 'no checks' : s }))]} value={filters.ci} onSelect={() => undefined} />
-      </Box>,
-    )
+  const narrowed = Boolean(query || filters.repo || filters.review || filters.ci)
   out.push(
-    <Text key="hint" dimColor wrap="wrap">
-      {'Search matches every column; column:text narrows one (branch:dc- review:changes), and age:>7 or behind:>0 compare.'}
-    </Text>,
-  )
-
-  const wide = c.cols >= WIDE_TABLE
-  const fixed = COLUMNS.filter(col => col.id !== 'about').reduce((n, col) => n + widthOf(col.id) + 1, 0)
-  const aboutW = Math.max(12, c.cols - fixed - 1)
-  const cellW = (id: ColumnId) => (id === 'about' ? aboutW : widthOf(id))
-  const arrow = (id: ColumnId) => (sort.col === id ? (sort.desc ? ' ▼' : ' ▲') : '')
-  // The header: every column sorts from its name; a second press turns it round.
-  out.push(
-    <Box key="head" flexDirection="row" flexWrap={wide ? 'nowrap' : 'wrap'} gap={1} width={c.cols} marginTop={1}>
-      {COLUMNS.map(col => (
-        <Box key={`h:${col.id}`} width={wide ? cellW(col.id) : undefined} flexShrink={0} height={1} overflow="hidden">
-          <Button key={`sort:${col.id}`} plain dimColor={sort.col !== col.id} onPress={() => undefined}>
-            {`${col.label}${arrow(col.id)}`}
-          </Button>
+    <Box key="controls" flexDirection="row" alignItems="center" flexWrap="wrap" columnGap={4} width={c.cols} marginTop={1}>
+      {Select ? (
+        <Box key="filter-group" flexDirection="row" alignItems="center" gap={2} flexShrink={0}>
+          <Select key="f-repo" label="Repo" options={[{ value: '', label: 'All' }, ...repoNames.map(s => ({ value: s, label: s.split('/')[1] ?? s }))]} value={filters.repo} onSelect={() => undefined} />
+          <Select key="f-review" label="Review" options={[{ value: '', label: 'All' }, ...REVIEWS.map(r => ({ value: r, label: REVIEW_LABEL[r] }))]} value={filters.review} onSelect={() => undefined} />
+          <Select key="f-ci" label="CI" options={[{ value: '', label: 'All' }, ...CIS.map(s => ({ value: s, label: s === 'none' ? 'no checks' : s }))]} value={filters.ci} onSelect={() => undefined} />
+          {narrowed ? control(c, 'clear', 'Clear', { word: 'Clear the search', tip: 'Clear the search and every filter', right: true }) : null}
         </Box>
-      ))}
+      ) : null}
+      <Box key="sort-group" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+        {Select ? <Select key="sort-by" label="Sort by" options={COLUMNS.map(col => ({ value: col.id, label: col.label }))} value={sort.col} onSelect={() => undefined} /> : null}
+        {control(c, 'sort-dir', sort.desc ? '↓ Descending' : '↑ Ascending', { word: sort.desc ? 'Sort ascending' : 'Sort descending' })}
+      </Box>
     </Box>,
   )
+
   if (at && !shown.length) out.push(<Text key="none" dimColor>{rows.length ? 'No PR matches the search.' : 'No open PRs of yours.'}</Text>)
-  for (const row of shown) {
-    const toGraph = row.cloned ? (
-      <Button key={graphKey(row)} plain dimColor onPress={() => undefined}>
-        ⎇
-      </Button>
-    ) : null
-    if (wide)
-      out.push(
-        <Box key={`pr:${row.slug}#${row.number}`} flexDirection="row" gap={1} width={c.cols} height={1}>
-          {COLUMNS.map(col => (
-            <Box key={`${col.id}:${row.slug}#${row.number}`} flexDirection="row" width={cellW(col.id)} flexShrink={0} height={1} overflow="hidden">
-              {col.id === 'branch' ? toGraph : null}
-              {prCell(c, row, col.id)}
-            </Box>
-          ))}
-        </Box>,
-      )
-    else
-      out.push(
-        <Box key={`pr:${row.slug}#${row.number}`} flexDirection="column" width={c.cols} marginTop={1}>
-          <Box flexDirection="row" gap={1} height={1} width={c.cols} overflow="hidden">
-            {prCell(c, row, 'pr')}
-            {prCell(c, row, 'repo')}
-            {toGraph}
-            {prCell(c, row, 'branch')}
-          </Box>
-          <Box flexDirection="row" height={1} width={c.cols} overflow="hidden">
-            {prCell(c, row, 'about')}
-          </Box>
-          <Box flexDirection="row" gap={2} height={1} width={c.cols} overflow="hidden">
-            {prCell(c, row, 'review')}
-            {prCell(c, row, 'ci')}
-            <Text dimColor>{`${ago(row.created, c.now)} old · active ${ago(row.updated, c.now)} ago`}</Text>
-            <Text dimColor>vs main</Text>
-            {prCell(c, row, 'main')}
-          </Box>
-        </Box>,
-      )
-  }
+  out.push(
+    <Box key="cards" flexDirection="column" width={c.cols} marginTop={1}>
+      {shown.map(row => prCard(c, row))}
+    </Box>,
+  )
   return out
 }
 
@@ -589,7 +595,7 @@ export async function renderPane($: EngineInterface, e: PaneEvent): Promise<Rend
     now: await $.clock.now(),
   }
   const tab = await get($, 'tab')
-  const body = tab === 'prs' ? await prsTab($, c) : await graphTab($, c)
+  const body = tab === 'prs' ? await prsTab($, c) : tab === 'commit' ? await commitTab($, c) : await graphTab($, c)
   return (
     <Box flexDirection="column" width={c.cols} minHeight={paneRows(e)}>
       {await tabStrip($, c, tab)}

@@ -1,7 +1,7 @@
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { LOG_FORMAT, MY_PRS_QUERY, parseLog, slugOf, splitPatch } from './git'
-import { cellText, DEFAULT_SORT, nextSort, parseQuery, tableRows } from './prs'
+import { cellText, DEFAULT_SORT, parseQuery, sortBy, tableRows, turnSort } from './prs'
 import { rowGlyphs, rowSvg } from './picture'
 import type { PrRow } from '../types'
 
@@ -211,7 +211,7 @@ test('a patch splits by file with its counts, and a long one is cut', async () =
   expect(splitPatch(long).cut, 'past 60 files the rest is cut').toBe(true)
 })
 
-test('the PRs table filters on every column and sorts from each header', async () => {
+test('the PRs list filters on every column and sorts by any, either way', async () => {
   const now = NOW_MS
   const row = (n: number, o: Partial<PrRow>): PrRow => ({ slug: 'a/x', repo: 'x', number: n, title: `t${n}`, url: '', head: `x-ramzi-${n}`, base: 'main', state: 'OPEN', review: 'waiting', ci: 'none', created: now - n * 86_400_000, updated: now - n * 3_600_000, commits: 1, ahead: n, behind: 0, cloned: true, ...o })
   const rows = [row(1, { review: 'approved', ci: 'passing' }), row(2, { review: 'changes asked', ci: 'failing', behind: 4 }), row(9, { slug: 'b/y', repo: 'y', title: 'Billing timeline' })]
@@ -225,9 +225,10 @@ test('the PRs table filters on every column and sorts from each header', async (
   expect(q('repo:y'), 'the repo').toEqual([9])
   expect(tableRows(rows, { query: '', filters: { repo: 'b/y', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => r.number), 'the Repo picker').toEqual([9])
   expect(tableRows(rows, { query: '', filters: { repo: '', review: '', ci: 'failing' }, sort: DEFAULT_SORT, now }).map(r => r.number), 'the CI picker').toEqual([2])
-  const byPr = nextSort(DEFAULT_SORT, 'pr')
+  const byPr = sortBy(DEFAULT_SORT, 'pr')
   expect(tableRows(rows, { query: '', filters: { repo: '', review: '', ci: '' }, sort: byPr, now }).map(r => r.number), 'PR sorts newest first').toEqual([9, 2, 1])
-  expect(tableRows(rows, { query: '', filters: { repo: '', review: '', ci: '' }, sort: nextSort(byPr, 'pr'), now }).map(r => r.number), 'a second press turns it round').toEqual([1, 2, 9])
+  expect(tableRows(rows, { query: '', filters: { repo: '', review: '', ci: '' }, sort: turnSort(byPr), now }).map(r => r.number), 'the order toggle turns it round').toEqual([1, 2, 9])
+  expect(sortBy(turnSort(byPr), 'pr'), 'picking the same column keeps the order').toEqual({ col: 'pr', desc: false })
   expect(cellText(rows[1]!, 'main', now), 'ahead and behind main').toBe('2↑ 4↓')
   expect(parseQuery('title:bill').map(t => t.col), 'aliases name columns').toEqual(['about'])
 })
@@ -267,8 +268,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       expect(has(text, '<svg'), 'each row draws its slice of the graph').toBe(true)
       expect(has(text, 'rowhit.tsx'), 'a row takes clicks through its layer').toBe(true)
-      expect(has(text, 'Ramzi Rebeiz with Claude Opus 5.5'), 'the hover card names the co-author').toBe(true)
-      expect(has(text, 'src/app.ts'), 'and the files changed with + and −').toBe(true)
+      expect(has(text, 'Ramzi Rebeiz with'), 'a row carries no hover card').toBe(false)
     }
   })
 
@@ -299,11 +299,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(has(sent, 'Stacked work'), 'with its subject and repo').toBe(true)
     const band = await $.ui.mount({ plugin: 'git', surface, component: 'AbovePrompt', requestId: 'band', props: { bodyColumns: 80, maxRows: 5, hasSurvey: false, scroll: { offset: 0, bodyRows: 5 }, view: {} } as never })
     expect(has(await drawn(band), 'Git: this message names'), 'the strip above the prompt names it').toBe(true)
-    if (surface === 'terminal') {
-      const text = await drawn(ui)
-      expect(has(text, 'Ramzi Rebeiz with Claude Opus 5.5'), 'the terminal shows the commit under its row').toBe(true)
-      expect(has(text, 'Open the diff'), 'and its actions').toBe(true)
-    }
+    if (surface === 'terminal') expect(has(await drawn(ui), 'Open the diff'), 'the terminal opens its actions under the row').toBe(true)
     await band.press({ key: 'unpick' })
     await clock.settle()
     const after = JSON.stringify(await $.prompt.submit({ text: 'and now?', wait: false, origin: { kind: 'composer' } } as never))
@@ -325,9 +321,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press(ui, surface, `diff:${H('b1')}`)
     await clock.settle()
     const diff = await drawn(ui)
-    expect(has(diff, '+new line'), 'the diff view draws the patch').toBe(true)
-    expect(has(diff, 'src/app.ts'), 'with the file and its counts').toBe(true)
-    await press(ui, surface, 'diff-back')
+    expect(has(diff, '+new line'), 'Open the diff shows the patch in the Commit tab').toBe(true)
+    expect(has(diff, 'Why it was done.'), 'under the commit itself').toBe(true)
+    await press(ui, surface, 'commit-diff-hide')
+    await clock.settle()
+    expect(has(await drawn(ui), '+new line'), 'Hide the diff takes it away').toBe(false)
+    await press(ui, surface, 'tab-graph')
     await clock.settle()
     expect(has(await drawn(ui), '3 ahead · 0 behind main'), 'back to the graph').toBe(true)
   })
@@ -343,10 +342,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(has(text, 'A library change'), 'a PR of a repo not cloned here').toBe(true)
     expect(has(text, 'https://github.com/ramzi/lib/pull/9'), 'the PR linked to GitHub').toBe(true)
     expect(has(text, 'https://github.com/ramzi/proj/tree/dc-ramzi-2'), 'the branch linked to GitHub').toBe(true)
-    expect(has(text, 'changes asked'), 'review state').toBe(true)
-    expect(has(text, 'failing'), 'CI').toBe(true)
-    expect(has(text, '3↑ 2↓'), 'ahead and behind main, counted in the clone').toBe(true)
-    expect(has(text, '"placeholder":"Search"'), 'the search box says Search').toBe(true)
+    expect(has(text, 'Changes asked'), 'the review state').toBe(true)
+    expect(has(text, '✗'), 'the CI mark').toBe(true)
+    expect(has(text, '2 behind main'), 'behind main, counted in the clone').toBe(true)
+    expect(has(text, '3 ahead'), 'and ahead').toBe(true)
+    expect(has(text, '"placeholder":"Search'), 'the search box says Search').toBe(true)
+    expect(has(text, 'column:text narrows'), 'no help line under the filters').toBe(false)
     await ui.input({ key: 'q', text: 'library', kind: 'change' })
     text = await drawn(ui)
     expect(has(text, 'A library change'), 'the search keeps a match').toBe(true)
@@ -357,13 +358,61 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(has(text, 'Stacked work for the reports'), 'the CI filter keeps the failing one').toBe(true)
     expect(has(text, 'A library change'), 'and drops the passing one').toBe(false)
     await ui.select({ key: 'f-ci', value: '' })
-    await ui.press({ key: 'sort:pr' })
+    await ui.select({ key: 'sort-by', value: 'pr' })
     text = await drawn(ui)
     expect(text.indexOf('A library change') < text.indexOf('Stacked work for the reports'), 'sorted by PR number, highest first').toBe(true)
+    expect(has(text, '↓ Descending'), 'the toggle says which way').toBe(true)
+    await press(ui, surface, 'sort-dir')
+    text = await drawn(ui)
+    expect(text.indexOf('A library change') > text.indexOf('Stacked work for the reports'), 'the toggle turns it round').toBe(true)
+    expect(has(text, '↑ Ascending'), 'and says so').toBe(true)
     await ui.press({ key: 'br:ramzi/proj#6' })
     await clock.settle()
     text = await drawn(ui)
     expect(has(text, '3 ahead · 0 behind main'), 'the branch opens the Graph tab on its repo').toBe(true)
+  })
+
+  test(`a double-click fills the Commit tab without moving to it, and its chip flashes (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const w = fresh()
+    const { ui, clock } = await start($, on, w, surface)
+    const rowPress = () => (surface === 'desktop' ? ui.post({ press: H('b1') }, { in: `c:${H('b1')}` }) : ui.press({ key: `c:${H('b1')}` }))
+    await press(ui, surface, 'tab-commit')
+    await clock.settle()
+    expect(has(await drawn(ui), 'Double-click a commit in Graph to see it here.'), 'empty until a double-click').toBe(true)
+    await press(ui, surface, 'tab-graph')
+    await rowPress()
+    await clock.advance(1000)
+    await rowPress()
+    await clock.settle()
+    expect(has(await drawn(ui), 'Why it was done.'), 'two slow presses pick and unpick, and fill nothing').toBe(false)
+    await clock.advance(1000)
+    await rowPress()
+    await rowPress()
+    await clock.settle()
+    let text = await drawn(ui)
+    expect(has(text, '3 ahead · 0 behind main'), 'the Graph tab stays shown').toBe(true)
+    if (surface === 'desktop') expect(has(text, '<animate'), "the Commit chip's picture flashes").toBe(true)
+    else expect(has(text, '"inverse":true'), 'the Commit chip blinks').toBe(true)
+    const sent = JSON.stringify(await $.prompt.submit({ text: 'x', wait: false, origin: { kind: 'composer' } } as never))
+    expect(has(sent, H('b1')), 'the commit stays picked').toBe(true)
+    await clock.advance(2000)
+    await clock.settle()
+    text = await drawn(ui)
+    expect(has(text, '<animate') || has(text, '"inverse":true'), 'the flash ends').toBe(false)
+    await press(ui, surface, 'tab-commit')
+    await clock.settle()
+    text = await drawn(ui)
+    expect(has(text, 'Stacked work'), 'the subject').toBe(true)
+    expect(has(text, 'Ramzi Rebeiz with Claude Opus 5.5'), 'the author with the co-author').toBe(true)
+    expect(has(text, 'Why it was done.'), 'the message').toBe(true)
+    expect(has(text, 'Co-Authored-By'), 'without its trailer').toBe(false)
+    expect(has(text, 'src/app.ts'), 'the files').toBe(true)
+    expect(has(text, `https://github.com/ramzi/proj/commit/${H('b1')}`), 'Open on GitHub').toBe(true)
+    expect(has(text, 'https://github.com/ramzi/proj/pull/6'), 'its PR').toBe(true)
+    expect(has(text, `https://github.com/ramzi/proj/compare/main...${H('b1')}`), 'Compare with main').toBe(true)
+    await press(ui, surface, 'commit-diff')
+    await clock.settle()
+    expect(has(await drawn(ui), '+new line'), 'Open the diff draws it under the details').toBe(true)
   })
 
   test(`the graph follows the repo last edited, snaps back after a pick, and stays put with follow off (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

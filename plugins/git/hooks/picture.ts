@@ -1,5 +1,6 @@
 // The pictures the Git pane draws: one row's slice of the graph (an SVG on the desktop, glyphs on the
-// terminal), from the segments graph.ts lays out, and the rounded chip buttons (drawn.ts's outline).
+// terminal), from the segments graph.ts lays out, the rounded chip buttons (drawn.ts's outline), and the
+// pills that mark a PR's review state and a commit's branches.
 import { BUTTON_PX, outline, textPx } from './drawn'
 import type { Seg } from '../types'
 
@@ -64,10 +65,31 @@ const CHIP_PAD = 8
 export const chipWidth = (label: string) => Math.ceil(textPx(label, 12)) + CHIP_PAD * 2
 // A chip: the rounded outline around its text, the text sized to the measured width (style-guide.md,
 // Chips). `lit` fills it, the look of a tab or a toggle that is on; `over` is its look under the pointer.
-export function chipSvg(label: string, lit: boolean, over: boolean): string {
+// `flash` lays the accent over it twice in FLASH_S and leaves the plain look: the Commit tab's chip as a
+// double-click fills it. The Svg's key carries the fill's count, so each fill draws a new picture and the
+// animation starts again.
+export const FLASH_S = 1.2
+const flashRect = (w: number) => `<rect x="0.5" y="0.5" width="${w - 1}" height="${BUTTON_PX - 1}" rx="6" fill="#d97757" opacity="0"><animate attributeName="opacity" values="0;0.6;0;0.6;0" keyTimes="0;0.25;0.5;0.75;1" dur="${FLASH_S}s" begin="0s" fill="freeze"/></rect>`
+export function chipSvg(label: string, lit: boolean, over: boolean, flash = false): string {
   const w = chipWidth(label)
   const text = textPx(label, 12)
   const fill = lit ? `<rect x="0.5" y="0.5" width="${w - 1}" height="${BUTTON_PX - 1}" rx="6" fill="#8080803d"/>` : ''
-  const esc = label.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${BUTTON_PX}" viewBox="0 0 ${w} ${BUTTON_PX}"><style>.t{fill:#3a3a3c}@media (prefers-color-scheme: dark){.t{fill:#d4d4d8}}</style>${fill}${outline(w, over)}<text class="t" x="${CHIP_PAD}" y="14" font-family="${FONT}" font-size="12"${lit ? ' font-weight="600"' : ''} textLength="${text.toFixed(1)}" lengthAdjust="spacing">${esc}</text></svg>`
+  const glow = flash ? flashRect(w) : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${BUTTON_PX}" viewBox="0 0 ${w} ${BUTTON_PX}"><style>.t{fill:#3a3a3c}@media (prefers-color-scheme: dark){.t{fill:#d4d4d8}}</style>${fill}${glow}${outline(w, over)}<text class="t" x="${CHIP_PAD}" y="14" font-family="${FONT}" font-size="12"${lit ? ' font-weight="600"' : ''} textLength="${text.toFixed(1)}" lengthAdjust="spacing">${esc(label)}</text></svg>`
+}
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+
+// A pill's colour: its ink in light mode and in dark mode (the tint behind is the same ink, faint), and
+// `faint` for one that reads as set aside (a draft).
+export type Tone = { light: string; dark: string; faint?: true }
+export const PILL_PX = 18
+const PILL_PAD = 7
+export const pillWidth = (label: string) => Math.ceil(textPx(label, 11)) + PILL_PAD * 2
+// A small rounded pill, filled faintly in its colour, its word in the colour: a PR's review state, a
+// commit's branch.
+export function pillSvg(label: string, tone: Tone): string {
+  const w = pillWidth(label)
+  const text = textPx(label, 11)
+  const op = tone.faint ? ' opacity="0.6"' : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${PILL_PX}" viewBox="0 0 ${w} ${PILL_PX}"><style>.p{fill:${tone.light}}.t{fill:${tone.light}}@media (prefers-color-scheme: dark){.p{fill:${tone.dark}}.t{fill:${tone.dark}}}</style><g${op}><rect class="p" x="0" y="0" width="${w}" height="${PILL_PX}" rx="${PILL_PX / 2}" fill-opacity="0.16"/><text class="t" x="${PILL_PAD}" y="12.5" font-family="${FONT}" font-size="11" font-weight="600" textLength="${text.toFixed(1)}" lengthAdjust="spacing">${esc(label)}</text></g></svg>`
 }

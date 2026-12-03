@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import { aheadBehind, copyOfPath, fetchMyPrs, fetchRepoPrs, findRepos, type Io, readPatch, splitPatch } from '../hooks/git'
 import { headlineText, laneLabel, readGraph } from '../hooks/graph'
 import { rowGlyphs, rowSvg, sliceWidth } from '../hooks/picture'
-import { cellText, COLUMNS, DEFAULT_SORT, tableRows } from '../hooks/prs'
+import { agesText, aheadText, behindText, ciMark, DEFAULT_SORT, REVIEW_LABEL, tableRows } from '../hooks/prs'
 import type { PrRow } from '../types'
 
 const io: Io = {
@@ -60,8 +60,11 @@ for (const pr of mine) {
 }
 const now = Date.now()
 console.log(`\nMy open PRs: ${rows.length}`)
-console.log(COLUMNS.map(c => c.label.padEnd(c.width)).join(' '))
-for (const r of tableRows(rows, { query: '', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now })) console.log(COLUMNS.map(c => cellText(r, c.id, now).slice(0, c.width).padEnd(c.width)).join(' '))
+// Each PR as the tab's two-line card, in the words the pane draws.
+for (const r of tableRows(rows, { query: '', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now })) {
+  console.log(`  [${REVIEW_LABEL[r.review]}] ${r.title}  #${r.number}`)
+  console.log(`      ${[`${r.repo} › ${r.head}`, ciMark(r.ci), behindText(r), aheadText(r), agesText(r, now)].filter(Boolean).join('  ')}\n`)
+}
 console.log(`\nfiltered "review:changes": ${tableRows(rows, { query: 'review:changes', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => `#${r.number}`).join(' ')}`)
 
 const top = graph.rows.find(r => r.files.length)

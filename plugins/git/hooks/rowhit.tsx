@@ -1,8 +1,9 @@
 import type { ClientModule } from 'claude-code'
 
 // A commit row's click layer on the desktop (the shared hit.tsx takes only a left click): a left click
-// posts { press: <hash> }, which picks the commit for the next message, and a right click posts
-// { menu: <hash> }, which opens its menu under the row. The hooks answer both in ui.message.
+// posts { press: <hash> }, which picks the commit for the next message (two within the double-click
+// time fill the Commit tab, press.ts), and a right click posts { menu: <hash> }, which opens its menu
+// under the row. The hooks answer both in ui.message.
 type Local = { ref: { id: string; off?: () => void } }
 const RowHit: ClientModule<{ id: string }, Local> = (props, surface) => {
   const { Box } = surface.elements

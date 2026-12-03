@@ -2,7 +2,7 @@
 // for themselves between events (reset by a reload, which reads it all again).
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginState } from 'claude-code'
-import type { DiffView, Filters, GraphView, Picked, Pr, PrRow, RepoChoice, Sort, ViewAt } from '../types'
+import type { CommitView, DiffView, Filters, GraphView, Picked, Pr, PrRow, RepoChoice, Sort, ViewAt } from '../types'
 import type { Io, Repo } from './git'
 import { DEFAULT_SORT } from './prs'
 
@@ -11,7 +11,7 @@ export const PANE = 'git'
 export const TITLE = 'Git'
 
 const offA = atom({ plugin: 'git', key: 'off' } as const, false)
-const tabA = atom({ plugin: 'git', key: 'tab' } as const, 'graph' as 'graph' | 'prs')
+const tabA = atom({ plugin: 'git', key: 'tab' } as const, 'graph' as 'graph' | 'prs' | 'commit')
 const viewA = atom({ plugin: 'git', key: 'view' } as const, null as ViewAt | null)
 const reposA = atom({ plugin: 'git', key: 'repos' } as const, [] as RepoChoice[])
 const followA = atom({ plugin: 'git', key: 'follow' } as const, true)
@@ -24,7 +24,10 @@ const graphAtA = atom({ plugin: 'git', key: 'graphAt' } as const, 0)
 const prsAtA = atom({ plugin: 'git', key: 'prsAt' } as const, 0)
 const pickedA = atom({ plugin: 'git', key: 'picked' } as const, null as Picked | null)
 const menuA = atom({ plugin: 'git', key: 'menu' } as const, '')
+const commitA = atom({ plugin: 'git', key: 'commit' } as const, null as CommitView | null)
 const diffA = atom({ plugin: 'git', key: 'diff' } as const, null as DiffView | null)
+const flashA = atom({ plugin: 'git', key: 'flash' } as const, { n: 0, live: false })
+const blinkA = atom({ plugin: 'git', key: 'blink' } as const, false)
 const sortA = atom({ plugin: 'git', key: 'sort' } as const, DEFAULT_SORT as Sort)
 const queryA = atom({ plugin: 'git', key: 'query' } as const, '')
 const filtersA = atom({ plugin: 'git', key: 'filters' } as const, { repo: '', review: '', ci: '' } as Filters)
@@ -63,8 +66,14 @@ export async function get<K extends keyof S>($: EngineInterface, key: K): Promis
       return (await read($, pickedA)) as S[K]
     case 'menu':
       return (await read($, menuA)) as S[K]
+    case 'commit':
+      return (await read($, commitA)) as S[K]
     case 'diff':
       return (await read($, diffA)) as S[K]
+    case 'flash':
+      return (await read($, flashA)) as S[K]
+    case 'blink':
+      return (await read($, blinkA)) as S[K]
     case 'sort':
       return (await read($, sortA)) as S[K]
     case 'query':
@@ -120,8 +129,17 @@ export async function set<K extends keyof S>($: EngineInterface, key: K, value: 
     case 'menu':
       await update($, menuA, () => value as S['menu'])
       return
+    case 'commit':
+      await update($, commitA, () => value as S['commit'])
+      return
     case 'diff':
       await update($, diffA, () => value as S['diff'])
+      return
+    case 'flash':
+      await update($, flashA, () => value as S['flash'])
+      return
+    case 'blink':
+      await update($, blinkA, () => value as S['blink'])
       return
     case 'sort':
       await update($, sortA, () => value as S['sort'])
@@ -139,7 +157,8 @@ export async function set<K extends keyof S>($: EngineInterface, key: K, value: 
 }
 
 // The hooks' own: the engine's io, home and the session's folder, every repo found, each repo's PRs
-// (for the tip badges), the working copy last edited in this chat, and whether the pane is open.
+// (for the tip badges), the working copy last edited in this chat, whether the pane is open, and the
+// last press on a commit row (a second on the same row within DOUBLE_MS is a double-click).
 export const run = {
   io: null as Io | null,
   home: '',
@@ -149,4 +168,5 @@ export const run = {
   repos: [] as Repo[],
   repoPrs: new Map<string, Pr[]>(),
   edited: null as ViewAt | null,
+  lastPress: { hash: '', at: 0 },
 }

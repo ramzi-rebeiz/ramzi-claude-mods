@@ -1,20 +1,21 @@
-// The PRs tab's table as data: its columns, what each cell says, and how the rows filter and sort.
-// Every column sorts from its header, and every column filters: the Search box matches every column's
-// text, `column:text` narrows to one (`branch:dc-`, `review:changes`), and a figure column takes
-// `<` or `>` (`age:>7`, `behind:>0`); the Repo, Review and CI pickers are the same filter as a list.
+// The PRs tab's list as data: its columns, what each says, how the cards filter and sort, and the words
+// a card draws. Every column sorts from the Sort by picker (its order a toggle beside it), and every
+// column filters: the Search box matches every column's text, `column:text` narrows to one
+// (`branch:dc-`, `review:changes`), and a figure column takes `<` or `>` (`age:>7`, `behind:>0`); the
+// Repo, Review and CI pickers are the same filter as a list.
 import type { Ci, ColumnId, Filters, PrRow, Review, Sort } from '../types'
 
-export type Column = { id: ColumnId; label: string; width: number; numeric: boolean }
+export type Column = { id: ColumnId; label: string; numeric: boolean }
 export const COLUMNS: readonly Column[] = [
-  { id: 'repo', label: 'Repo', width: 18, numeric: false },
-  { id: 'branch', label: 'Branch', width: 16, numeric: false },
-  { id: 'pr', label: 'PR', width: 6, numeric: true },
-  { id: 'about', label: 'About', width: 40, numeric: false },
-  { id: 'review', label: 'Review', width: 14, numeric: false },
-  { id: 'ci', label: 'CI', width: 9, numeric: false },
-  { id: 'age', label: 'Age', width: 6, numeric: true },
-  { id: 'activity', label: 'Active', width: 8, numeric: true },
-  { id: 'main', label: 'vs main', width: 10, numeric: true },
+  { id: 'repo', label: 'Repo', numeric: false },
+  { id: 'branch', label: 'Branch', numeric: false },
+  { id: 'pr', label: 'PR', numeric: true },
+  { id: 'about', label: 'About', numeric: false },
+  { id: 'review', label: 'Review', numeric: false },
+  { id: 'ci', label: 'CI', numeric: false },
+  { id: 'age', label: 'Age', numeric: true },
+  { id: 'activity', label: 'Active', numeric: true },
+  { id: 'main', label: 'Behind main', numeric: true },
 ]
 
 const DAY = 86_400_000
@@ -113,8 +114,19 @@ export function tableRows(rows: readonly PrRow[], o: { query: string; filters: F
     return (ka < kb ? -1 : ka > kb ? 1 : 0) * dir || b.updated - a.updated
   })
 }
-// A header press: the column it names sorts, a second press turns it round.
-export function nextSort(sort: Sort, col: ColumnId): Sort {
-  return sort.col === col ? { col, desc: !sort.desc } : { col, desc: col === 'activity' || col === 'age' ? false : col === 'pr' }
+// A pick in Sort by: the column sorts in its own first order (newest PR first, most recent first); the
+// same column again keeps the order the toggle set.
+export function sortBy(sort: Sort, col: ColumnId): Sort {
+  return sort.col === col ? sort : { col, desc: col === 'pr' }
 }
+// The order toggle beside it turns the sort round.
+export const turnSort = (sort: Sort): Sort => ({ col: sort.col, desc: !sort.desc })
+
+// ---- The words of a PR card, alike on every surface ----
+
+export const REVIEW_LABEL: Record<Review, string> = { approved: 'Approved', 'changes asked': 'Changes asked', waiting: 'Waiting', draft: 'Draft' }
+export const ciMark = (c: Ci) => (c === 'passing' ? '✓' : c === 'failing' ? '✗' : c === 'running' ? '●' : '')
+export const behindText = (row: PrRow) => (row.behind ? `${row.behind} behind main` : '')
+export const aheadText = (row: PrRow) => (row.ahead ? `${row.ahead} ahead` : '')
+export const agesText = (row: PrRow, now: number) => `${ago(row.created, now)} old · active ${ago(row.updated, now)} ago`
 export const DEFAULT_SORT: Sort = { col: 'activity', desc: false }

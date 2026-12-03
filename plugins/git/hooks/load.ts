@@ -72,7 +72,6 @@ export async function setView($: EngineInterface, at: ViewAt | null): Promise<vo
   const cur = await get($, 'view')
   if (cur?.repo === at?.repo && cur?.copy === at?.copy) return
   await set($, 'view', at)
-  await set($, 'diff', null)
 }
 
 // An edit landed in a working copy: it is the one most recently edited, and the graph follows it while
@@ -162,13 +161,13 @@ export async function loadPrs($: EngineInterface): Promise<void> {
 
 // ---- The refresh button ----
 
-// `git fetch` first, so ahead and behind are current: on the Graph tab the shown repo, on the PRs tab
+// `git fetch` first, so ahead and behind are current: on the Graph and Commit tabs the shown repo, on the PRs tab
 // every cloned repo with an open PR of Ramzi's. Then everything is read again.
-export async function refresh($: EngineInterface, tab: 'graph' | 'prs'): Promise<void> {
+export async function refresh($: EngineInterface, tab: 'graph' | 'prs' | 'commit'): Promise<void> {
   const io = ioOf($)
   await loadRepos($)
   const where: string[] = []
-  if (tab === 'graph') {
+  if (tab !== 'prs') {
     const at = await currentView($)
     if (at) where.push(at.copy.path)
   } else {
@@ -185,15 +184,14 @@ export async function refresh($: EngineInterface, tab: 'graph' | 'prs'): Promise
   await Promise.all([loadGraph($, true), loadPrs($)])
 }
 
-// ---- The diff view ----
+// ---- The Commit tab's diff ----
 
-export async function openDiff($: EngineInterface, hash: string): Promise<void> {
-  const at = await currentView($)
-  const graph = await get($, 'graph')
-  if (!at) return
+// Reads the patch of the Commit tab's commit, in the working copy it was double-clicked in.
+export async function openDiff($: EngineInterface): Promise<void> {
+  const commit = await get($, 'commit')
+  if (!commit) return
   await note($, 'Reading the diff…')
-  const { files, cut } = splitPatch(await readPatch(ioOf($), at.copy.path, hash))
-  const subject = graph?.rows.find(r => r.hash === hash)?.subject ?? ''
-  await set($, 'diff', ({ hash, subject, files, cut }))
+  const { files, cut } = splitPatch(await readPatch(ioOf($), commit.copy, commit.hash))
+  await set($, 'diff', { hash: commit.hash, subject: commit.row.subject, files, cut })
   await note($, '')
 }

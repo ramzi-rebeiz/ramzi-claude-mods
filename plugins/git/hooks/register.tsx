@@ -1,6 +1,6 @@
 // The Git mod: one pane, "Git", with a Graph tab (how far the checked-out branch is ahead of and behind
-// main, Ramzi's branches in coloured lanes with their PRs) and a PRs tab (his open PRs across every
-// repo, filtered and sorted). It reads git and GitHub through git.ts alone, and writes nothing but a
+// main, Ramzi's branches in coloured lanes with their PRs), a PRs tab (his open PRs across every repo,
+// filtered and sorted) and a Commit tab (the commit double-clicked last, with its diff). It reads git and GitHub through git.ts alone, and writes nothing but a
 // `git fetch` from its refresh button. A commit picked in the graph is named in the next message, as
 // File Tree's selection is: the one thing it adds to what Claude reads.
 import type { EngineInterface, Register, Timer } from 'claude-code'

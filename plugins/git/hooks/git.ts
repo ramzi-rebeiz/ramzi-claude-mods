@@ -203,12 +203,12 @@ export async function fetchOrigin(io: Io, cwd: string): Promise<string> {
   }
 }
 
-// One commit's patch against its first parent, for the diff view.
+// One commit's patch against its first parent, for the Commit tab's diff.
 export async function readPatch(io: Io, cwd: string, hash: string): Promise<string> {
   return out(io, cwd, ['show', '--no-color', '--format=', '--diff-merges=first-parent', hash], 30_000)
 }
 
-// The diff view's files, cut short of what one drawing holds.
+// The Commit tab's diff files, cut short of what one drawing holds.
 // A drawing holds 100,000 characters at most (the Code element's limit), so the diff stops short of it.
 const DIFF_CAP = 90_000
 const DIFF_FILES = 60

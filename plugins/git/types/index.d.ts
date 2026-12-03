@@ -87,7 +87,21 @@ export type RepoChoice = { id: string; name: string; slug: string; copies: { pat
 export type ViewAt = { repo: string; copy: string }
 /** The commit the next message names: its hash, its repo's name, the working copy it was picked in, its subject. */
 export type Picked = { hash: string; repo: string; copy: string; subject: string }
-/** A commit's patch, one entry a file, for the diff view; `cut` when files or lines past the cap were left out. */
+/**
+ * The commit the Commit tab shows, as it was when double-clicked: the row, and what of its graph the tab
+ * draws (its repo, the base its Compare link names, its branch chips' colours, its lane's PR).
+ */
+export type CommitView = {
+  hash: string
+  repo: string
+  slug: string
+  copy: string
+  base: string
+  row: GraphRow
+  tips: { label: string; color: string; head: boolean }[]
+  pr: { number: number; state: PrState; url: string } | null
+}
+/** A commit's patch, one entry a file, for the Commit tab's diff; `cut` when files or lines past the cap were left out. */
 export type DiffView = { hash: string; subject: string; files: { path: string; add: number; del: number; patch: string }[]; cut: boolean }
 
 export type ColumnId = 'repo' | 'branch' | 'pr' | 'about' | 'review' | 'ci' | 'age' | 'activity' | 'main'
@@ -99,7 +113,7 @@ declare module 'claude-code' {
     git: {
       /** True when switches.json turns the mod off, or the session is VS Code's. */
       off: boolean
-      tab: 'graph' | 'prs'
+      tab: 'graph' | 'prs' | 'commit'
       view: ViewAt | null
       repos: RepoChoice[]
       /** Follow the repo most recently edited in this chat. */
@@ -118,7 +132,14 @@ declare module 'claude-code' {
       picked: Picked | null
       /** The commit whose menu is open; '' for none. */
       menu: string
+      /** The Commit tab's commit, filled by a double-click on a row; null before any. */
+      commit: CommitView | null
+      /** Its diff, shown under it once asked for. */
       diff: DiffView | null
+      /** Fills of the Commit tab so far, and whether the last one's flash is still playing. */
+      flash: { n: number; live: boolean }
+      /** The terminal's Commit chip, inverted while it blinks. */
+      blink: boolean
       sort: Sort
       query: string
       filters: Filters
