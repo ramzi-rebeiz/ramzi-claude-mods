@@ -65,6 +65,9 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 - **A clickable control gets no tooltip:** its click layer lies over its picture and takes the
   pointer first, so a `<title>` there never shows. Its label says what it does instead, and a
   cloud Button's word what a press does.
+- **Kept by Ramzi's word (2026-12-03): File Tree's icon-only header buttons keep their hover
+  tips** (`tip` in its `look.tsx`). An icon with no label needs its name, and Ramzi wants them; do
+  not remove or convert them under the rule above.
 - Not in the band above the prompt: there the app drew tooltips offset above the band. A band
   control's look under the pointer is its cue.
 
