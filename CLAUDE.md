@@ -69,6 +69,11 @@ in a scratch copy (Build-9 in [building.md](building.md)). A session cannot
 see the desktop app: render a new picture (an SVG) in headless Chrome to check it, and say in
 the report which behaviour was not checked in the app.
 
+**Mods-9. Set the mods' order in one place, `PANE_ORDER` in `platform.ts`, and nowhere else.** It is
+the order the panes' tabs open in at a session's start (Mods-2) and the order the Mods pane lists
+the mods in, so a change to it, or a new pane mod added to it, moves both at once. Ramzi set it
+(2026-12-04): Mods, then Git, File Tree, Tasks and Agents, Context Inventory.
+
 ## Look and feel
 
 **Mods-7. Build every control, layout and picture as [style-guide.md](style-guide.md) says, and add

@@ -59,13 +59,17 @@ function figure(row: PrRow, id: ColumnId, now: number, sub = ''): number {
   if (id === 'main') return sub === 'ahead' ? (row.ahead ?? -1) : (row.behind ?? -1)
   return 0
 }
+// Ramzi's patch: Review sorts by whose move it is, the reds first: Changes requested, Re-review
+// requested, Approval required, Changes approved, Draft.
+const REVIEW_RANK: Record<Review, number> = { 'changes asked': 0, 're-review': 1, waiting: 2, approved: 3, draft: 4 }
 const sortKey = (row: PrRow, id: ColumnId, now: number): string | number => {
+  if (id === 'review') return REVIEW_RANK[row.review]
   const col = COLUMNS.find(c => c.id === id)
   return col?.numeric ? figure(row, id, now) : cellText(row, id, now).toLowerCase()
 }
 
 export const ALL = ''
-export const REVIEWS: readonly Review[] = ['approved', 'changes asked', 're-review', 'waiting', 'draft']
+export const REVIEWS: readonly Review[] = ['changes asked', 're-review', 'waiting', 'approved', 'draft']
 export const CIS: readonly Ci[] = ['passing', 'failing', 'running', 'none']
 
 // One term of the search: `col:text`, `col:>n`, or plain text matched against every column.
@@ -131,4 +135,5 @@ export const ciMark = (c: Ci) => (c === 'passing' ? '✓' : c === 'failing' ? '�
 export const behindText = (row: PrRow) => (row.behind ? `${row.behind} behind main` : '')
 export const aheadText = (row: PrRow) => (row.ahead ? `${row.ahead} ahead` : '')
 export const agesText = (row: PrRow, now: number) => `${ago(row.created, now)} old · active ${ago(row.updated, now)} ago`
-export const DEFAULT_SORT: Sort = { col: 'activity', desc: false }
+// Ramzi's patch: by Review, the reds first.
+export const DEFAULT_SORT: Sort = { col: 'review', desc: false }
