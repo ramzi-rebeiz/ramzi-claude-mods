@@ -49,11 +49,11 @@ and its `$.ui.scroll` hold never fired. Its worlds are fakes too: File Tree's `T
 every `git diff` with c.ts's one patch, so a path for a file with no changes needs a world of its
 own (`patch: ''`). What only the app shows, Mods-6 says to name in the report as unchecked.
 
-**Build-9. Type-check a mod that has no `tsconfig.json` in a scratch copy of its own `hooks/` and
-`types/`, with file-tree's `tsconfig.json` and `types/engine` copied in, and nothing else of
-file-tree's.** File Tree's `types/index.d.ts` declares File Tree's own state, and in another mod
-it turns every state read into a type error. The unused `$` warnings (TS6133) in the Mods and
-Tasks test files were there before 2026-11-30; count only the other errors.
+**Build-9. Type-check every mod with `scripts/typecheck.py`.** A mod without a `tsconfig.json`
+is checked in a temporary copy of its own `hooks/` and `types/`, with file-tree's `tsconfig.json` and
+`types/engine` added and nothing else of file-tree's: File Tree's `types/index.d.ts` declares File
+Tree's own state, and in another mod it turns every state read into a type error. The script skips
+unused-variable warnings (TS6133), which the Mods and Tasks tests held before 2026-11-30.
 
 **Build-10. Size and place a Box in columns and lines, never pixels, and give a click layer a Box
 of its own to fill.** A Box's `width`, `height`, `left` and `top` count text columns and lines; only

@@ -146,7 +146,7 @@ export async function loadPrs($: EngineInterface): Promise<void> {
       return
     }
     // Ramzi's patch: the session that opened each PR, from the transcripts here (sessions.ts).
-    const sessions = await prSessions(io, `${claudeDirOf($)}/projects`).catch(() => new Map<string, string>())
+    const sessions = await prSessions(io, `${claudeDirOf($)}/projects`, mine.map(p => ({ url: p.url, head: p.head }))).catch(() => new Map<string, string>())
     const rows: PrRow[] = []
     for (const pr of mine) {
       const local = run.repos.find(r => r.slug.toLowerCase() === pr.slug.toLowerCase())

@@ -54,26 +54,34 @@ its commit message names each mod's new version and what changed in it. `scripts
 <mod>:<x.y.z> ...` raises both together.
 
 **Mods-5. Release in this order, and check every copy.** Commit, push (the hook checks first),
-then `claude plugin marketplace update ramzi-claude-mods` and `claude plugin update
-<mod>@ramzi-claude-mods`, then `python3 scripts/check-mods.py --installed`, which checks that
-the three copies on the host agree: this clone, its `origin/main` on GitHub, Claude Code's
-marketplace clone under `~/.claude/plugins/marketplaces/`, and the installed versions. Other
+then `python3 scripts/install-release.py <mod> ...`: it runs `claude plugin marketplace update
+ramzi-claude-mods`, `claude plugin update <mod>@ramzi-claude-mods` for each, and
+`scripts/check-mods.py --installed`, which checks that the three copies on the host agree: this
+clone, its `origin/main` on GitHub, Claude Code's marketplace clone under
+`~/.claude/plugins/marketplaces/`, and the installed versions. Other
 machines pick a release up on their next `claude plugin update`; [install.md](install.md) says when
 a chat loads it.
 
 **Mods-6. Test what a change draws, and say what was not seen.** Read [building.md](building.md)
 before writing a hook or a test: the app and the test engine part ways there. Run `claude plugin validate .`
 (the marketplace), `claude plugin validate plugins/<mod>`, the mod's suite
-(`claude plugin test plugins/<mod>`), and a type-check against the engine types: file-tree's
-`npx -y -p typescript@5.6.3 tsc -p .` in place, and for a mod without a `tsconfig.json` the same
-in a scratch copy (Build-9 in [building.md](building.md)). A session cannot
-see the desktop app: render a new picture (an SVG) in headless Chrome to check it, and say in
-the report which behaviour was not checked in the app.
+(`claude plugin test plugins/<mod>`), and the type-check against the engine types,
+`python3 scripts/typecheck.py [<mod> ...]` (Build-9 in [building.md](building.md) says how it
+copies). A session cannot see the desktop app: render a new picture (an SVG) with
+`python3 scripts/render-svg.py <out.png> <svg files | ->`, which shows it over a light and a dark
+background, look at it, and say in the report which behaviour was not checked in the app.
 
 **Mods-9. Set the mods' order in one place, `PANE_ORDER` in `platform.ts`, and nowhere else.** It is
 the order the panes' tabs open in at a session's start (Mods-2) and the order the Mods pane lists
 the mods in, so a change to it, or a new pane mod added to it, moves both at once. Ramzi set it
 (2026-12-04): Mods, then Git, File Tree, Tasks and Agents, Context Inventory.
+
+**Mods-10. Keep every tool a release or a check runs in this repo, never only in a session's
+scratchpad or `/tmp`.** A scratchpad is cleared between sessions, so a helper kept there is lost
+and rewritten by hand, a little differently each time (the version bump, 2026-12-04). The second
+time a helper is needed, it goes in `scripts/` (one mod's own in `plugins/<mod>/scripts/`) with a
+usage line, the rule that needs it names it, and every later run uses it from there. A one-off
+(a commit message, a probe of real data that will not recur) may stay in the scratchpad.
 
 ## Look and feel
 

@@ -10,6 +10,7 @@ import { aheadBehind, copyOfPath, fetchMyPrs, fetchRepoPrs, findRepos, type Io, 
 import { headlineText, laneLabel, readGraph } from '../hooks/graph'
 import { rowGlyphs, rowSvg, sliceWidth } from '../hooks/picture'
 import { agesText, aheadText, behindText, ciMark, DEFAULT_SORT, REVIEW_LABEL, tableRows } from '../hooks/prs'
+import { prSessions } from '../hooks/sessions'
 import type { PrRow } from '../types'
 
 const io: Io = {
@@ -52,18 +53,20 @@ for (const r of graph.rows) console.log(`  ${rowGlyphs(graph.cols, r.segs).padEn
 
 const mine = await fetchMyPrs(io, home)
 if (typeof mine === 'string') throw new Error(mine)
+// The session that opened each PR, as the pane names it (sessions.ts).
+const sessions = await prSessions(io, `${home}/.claude/projects`, mine.map(p => ({ url: p.url, head: p.head })))
 const rows: PrRow[] = []
 for (const pr of mine) {
   const local = repos.find(r => r.slug === pr.slug)
   const ab = local ? await aheadBehind(io, local.copies[0]!.path, `origin/${pr.base}`, `origin/${pr.head}`) : null
-  rows.push({ ...pr, ahead: ab?.ahead ?? (local ? null : pr.commits), behind: ab?.behind ?? null, cloned: Boolean(local) })
+  rows.push({ ...pr, ahead: ab?.ahead ?? (local ? null : pr.commits), behind: ab?.behind ?? null, cloned: Boolean(local), session: sessions.get(pr.url) ?? '' })
 }
 const now = Date.now()
 console.log(`\nMy open PRs: ${rows.length}`)
 // Each PR as the tab's two-line card, in the words the pane draws.
 for (const r of tableRows(rows, { query: '', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now })) {
   console.log(`  [${REVIEW_LABEL[r.review]}] ${r.title}  #${r.number}`)
-  console.log(`      ${[`${r.repo} › ${r.head}`, ciMark(r.ci), behindText(r), aheadText(r), agesText(r, now)].filter(Boolean).join('  ')}\n`)
+  console.log(`      ${[r.session, `${r.repo} › ${r.head}`, ciMark(r.ci), behindText(r), aheadText(r), agesText(r, now)].filter(Boolean).join('  ')}\n`)
 }
 console.log(`\nfiltered "review:requested": ${tableRows(rows, { query: 'review:requested', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => `#${r.number}`).join(' ')}`)
 

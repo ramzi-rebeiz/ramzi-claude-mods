@@ -77,11 +77,40 @@ async function titleOf(io: Io, projects: string, dirs: readonly string[], sid: s
 }
 
 // PR url → the name of the session that opened it, for every PR a transcript here records.
-export async function prSessions(io: Io, projects: string): Promise<Map<string, string>> {
+// The session that first worked in a branch's worktree (~/worktrees/<branch>/, RR-Claude-40's place
+// for it): the earliest record of any tool call naming that path. The fallback for a PR whose
+// opening no transcript here records (dev-standards #39, opened from a session whose record of it
+// is gone). The slashes keep `mods-ramzi-18` from matching `ds-ramzi-18`.
+export function parseFirstWorker(text: string, branch: string): { sid: string; at: string } | null {
+  const path = `/worktrees/${branch}/`
+  let first: { sid: string; at: string } | null = null
+  for (const line of text.split('\n')) {
+    if (!line.includes(path)) continue
+    let r: { sessionId?: unknown; timestamp?: unknown }
+    try {
+      r = JSON.parse(line) as typeof r
+    } catch {
+      continue
+    }
+    if (typeof r.sessionId !== 'string' || typeof r.timestamp !== 'string') continue
+    if (!first || r.timestamp < first.at) first = { sid: r.sessionId, at: r.timestamp }
+  }
+  return first
+}
+
+// PR url → the name of the session that opened it: the one whose record says it opened it, else
+// (for a PR in `branches`) the one that first worked in its branch's worktree.
+export async function prSessions(io: Io, projects: string, branches: readonly { url: string; head: string }[] = []): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const r = await io.run(['grep', '-rhF', '--include=*.jsonl', '"action":"created"', projects], projects, 20_000)
   if (r.exitCode > 1) return out
   const made = parseCreated(r.stdout)
+  for (const b of branches) {
+    if (made.has(b.url) || !/^[\w.-]+$/.test(b.head)) continue
+    const w = await io.run(['grep', '-rhF', '--include=*.jsonl', `/worktrees/${b.head}/`, projects], projects, 20_000)
+    const first = w.exitCode === 0 ? parseFirstWorker(w.stdout, b.head) : null
+    if (first) made.set(b.url, first)
+  }
   if (!made.size) return out
   const dirs = (await io.list(projects)).filter(e => e.kind === 'dir').map(e => e.name)
   const names = new Map<string, string>()
