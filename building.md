@@ -75,10 +75,12 @@ work from the open, or from a `$.clock.after(0, ...)` timer, which runs as anoth
 validate` refuses `read($, x)` and `update($, x, ...)` on an atom imported from another module. Git
 keeps its atoms in `state.ts` behind its `get` and `set`.
 
-**Build-13. Give a tooltip only as an interactive Svg's `<title>`, never as a Box revealed on
-hover.** A Box revealed in the flow reflows the pane; one drawn `position="absolute"` is, under the
-pointer, its parent's (the engine's `position` doc), so it keeps its control hovered and blocks
-hover and clicks on whatever it covers. An Svg drawn `isInteractive` renders in a sandboxed frame
-whose `<title>` the browser shows as its own tooltip, over everything and moving nothing; give it a
-clear `<rect>` under the text so the whole mark takes the pointer. Under a Client click layer the
-layer takes the pointer first and no title shows, so a clickable control carries no tooltip.
+**Build-13. Build a tooltip that neither moves anything nor traps the pointer** (style-guide.md's
+Tooltips). A Box revealed in the flow reflows the pane. One drawn `position="absolute"` is, under the
+pointer, its parent's (the engine's `position` doc), so it keeps its control hovered and blocks hover
+and clicks on whatever it covers: Git's hover cards and chip tips did both. An Svg drawn
+`isInteractive` renders in a sandboxed frame whose `<title>` the browser shows as its own tooltip,
+over everything and moving nothing; give it a clear `<rect>` under the text so the whole mark takes
+the pointer. A Client click layer over a picture takes the pointer before that title, so a clickable
+control's tip goes in room already there, on the layer's report of the pointer (`hit.tsx`'s
+`{ over }`, File Tree's `button.tsx`).

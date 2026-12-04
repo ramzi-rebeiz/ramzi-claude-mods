@@ -6,7 +6,7 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { loadGraph, loadPrs, loadRepos, noteEdit } from './load'
 import { OFF_LINE, renderBand, renderPane } from './pane'
-import { appendLog, endPane, findPaths, inVsCode, loadCloud, markPane, paneStartDelay, readSwitches, servePane, startPane } from './platform'
+import { appendLog, endPane, findPaths, inVsCode, loadCloud, markPane, paneTurn, readSwitches, servePane, startPane } from './platform'
 import { pick, pickCommit, press, toggleMenu } from './press'
 import { TITLE, get, run, set } from './state'
 
@@ -122,8 +122,8 @@ export const register: Register = on => {
       await $.command.register({ name: 'git', description: 'Open the Git pane: the branch graph and your open PRs', immediate: true })
       await startPane($, NAME, 'git', await $.session.id().catch(() => '')).catch(err => log($, 'pane start', err))
       await readSwitch($)
-      // After the Mods pane, whose tab is the left-most (Mods-2).
-      $.clock.after(paneStartDelay(NAME), () => {
+      // After the Mods pane, whose tab is the left-most, at its turn in PANE_ORDER (Mods-2).
+      void paneTurn($, NAME).then(() => {
         if (!off) void openPane($).catch(err => log($, 'open at start', err))
       })
       switchTimer?.cancel()
@@ -172,8 +172,15 @@ export const register: Register = on => {
   // posts { press: <hash> } for a left click and { menu: <hash> } for a right click.
   on('ui.message', { requestId: 'git' }, async ($, e, next) => {
     if (off) return next(e)
-    const data = (e.data && typeof e.data === 'object' ? e.data : {}) as { press?: unknown; menu?: unknown }
-    if (data.press === true) await press($, e.element, e.surface)
+    const data = (e.data && typeof e.data === 'object' ? e.data : {}) as { press?: unknown; menu?: unknown; over?: unknown }
+    if (typeof data.over === 'boolean') {
+      // A chip's hint, shown in the tab strip's spare room while the pointer is on the chip.
+      const now = data.over ? e.element : run.hovered === e.element ? '' : run.hovered
+      if (now !== run.hovered) {
+        run.hovered = now
+        $.ui.invalidate('ui.render')
+      }
+    } else if (data.press === true) await press($, e.element, e.surface)
     else if (typeof data.press === 'string') await pickCommit($, data.press, false)
     else if (typeof data.menu === 'string') await toggleMenu($, data.menu)
     else return next(e)

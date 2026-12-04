@@ -18,7 +18,7 @@ import { type Job, gitChanged, headOf, type Pending, startGit, finishGit, failAl
 import { scheduleScan, touched, reveal } from './activity'
 import { reset, followCwd, settleRoot, applyStart } from './root'
 import { PRESS } from './consts'
-import { loadCloud, paneStartDelay } from './platform'
+import { loadCloud, paneTurn } from './platform'
 import { bandMessage, noteOf, referenced, referencedBand, setStripHidden } from './referenced'
 import { grepMove, grepOn } from './grep'
 import { scrollSplit, scrollPreview } from './preview'
@@ -127,9 +127,9 @@ async function boot($: EngineInterface, opening: boolean): Promise<void> {
     await setActivities($, cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${a.kind} interrupted` } : a)))
     if (!machine.startCwd) machine.startCwd = await cwdOf($)
     const cwd = await startOf($)
-    // Ramzi's patch: the pane opens after the Mods pane, whose tab is the left-most, at its place in
-    // PANE_ORDER (paneStartDelay, platform.ts).
-    const opening = Promise.all([ready, new Promise<void>(r => $.clock.after(paneStartDelay(PANE), () => r()))]).then(() => undefined)
+    // Ramzi's patch: the pane opens after the Mods pane, whose tab is the left-most, at its turn in
+    // PANE_ORDER (paneTurn, platform.ts).
+    const opening = Promise.all([ready, paneTurn($, PANE)]).then(() => undefined)
     const shown = !t.root || t.nodes.length === 0 || (tree.follow && t.root !== cwd) ? reset($, cwd, false, opening) : opening.then(() => (settings.noDock ? undefined : openPane($, t.root)))
     await ready
     if (!power.off) startTimers($)

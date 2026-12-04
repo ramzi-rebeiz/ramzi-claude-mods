@@ -75,15 +75,18 @@ type Ctx = {
 }
 
 // A control: on the desktop a drawn chip (style-guide.md, Buttons) with its two looks and a click layer
-// (hit.tsx posts { press: true }, which press.ts runs by this key), and no hover tip (Build-13); in a cloud session,
+// (hit.tsx posts { press: true }, which press.ts runs by this key); a `tip` shows as the tab strip's
+// hint while the pointer is on it (hit.tsx's { over }), never as a box over other rows (Build-13); in a cloud session,
 // which draws no Client, and on the terminal, a Button pressed by the same key. `word` is what a cloud
 // Button says a press does; the terminal shows the label, bracketed while lit. `flash` (a fill count) draws
 // the desktop chip's two pulses, new with each count; `blink` inverts the terminal's label (a cloud
 // Button's word takes a dot) while the timers in press.ts hold it on.
-function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: string; flash?: number; blink?: boolean } = {}): RenderElement {
+function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: string; tip?: string; flash?: number; blink?: boolean } = {}): RenderElement {
   const { Box, Text, Button } = c.els
   const { Svg, Client } = c
   if (c.desk && Svg && Client) {
+    if (o.tip) run.hints.set(key, o.tip)
+    else run.hints.delete(key)
     const w = chipWidth(label)
     const sig = `${o.lit ? 'on' : 'off'}-${label}${o.flash ? `-f${o.flash}` : ''}`
     return (
@@ -96,7 +99,7 @@ function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: 
         </Box>
         <Svg key={`${key}-room`} source={room(w, BUTTON_PX)} alt={label} width={w} height={BUTTON_PX} />
         <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-          <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
+          <Client key={key} module="./hit.tsx" props={o.tip ? { id: key, over: true } : { id: key }} width="100%" height="100%" />
         </Box>
       </Box>
     )
@@ -173,7 +176,14 @@ async function tabStrip($: EngineInterface, c: Ctx, tab: Tab): Promise<RenderEle
           {control(c, 'tab-graph', 'Graph', { lit: tab === 'graph', word: 'Show the graph' })}
           {control(c, 'tab-commit', 'Commit', { lit: tab === 'commit', word: 'Show the commit', flash: flash.live ? flash.n : 0, blink: await get($, 'blink') })}
         </Box>
-        {control(c, 'refresh', '↻ Refresh', { word: 'Refresh' })}
+        <Box flexGrow={1} flexShrink={1} overflow="hidden" height={1} marginX={1}>
+          {run.hovered && run.hints.get(run.hovered) ? (
+            <Text dimColor wrap="truncate-end">
+              {run.hints.get(run.hovered)}
+            </Text>
+          ) : null}
+        </Box>
+        {control(c, 'refresh', '↻ Refresh', { word: 'Refresh', tip: 'git fetch, then read the graph and the PRs again' })}
       </Box>
       {note ? (
         <Text dimColor wrap="wrap">
@@ -479,9 +489,9 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
   // An additive switch carries its count in its label, on or off.
   out.push(
     <Box key="switches" flexDirection="row" alignItems="center" gap={1} flexWrap="wrap" width={c.cols}>
-      {control(c, 'follow', 'Follow edits', { lit: follow, word: follow ? 'Stop following edits' : 'Follow edits' })}
-      {g.others || showAll ? control(c, 'show-all', `Others' branches · ${g.others}`, { lit: showAll, word: showAll ? 'Show only mine' : `Show others' branches (${g.others})` }) : null}
-      {folded || showDone ? control(c, 'show-done', `Merged · ${showDone ? g.lanes.filter(l => l.done).length : folded}`, { lit: showDone, word: showDone ? 'Fold merged branches' : `Show merged branches (${folded})` }) : null}
+      {control(c, 'follow', 'Follow edits', { lit: follow, word: follow ? 'Stop following edits' : 'Follow edits', tip: follow ? 'On: the graph follows the repo Claude last edited in this chat' : 'Off: the graph stays on the repo you picked' })}
+      {g.others || showAll ? control(c, 'show-all', `Others' branches · ${g.others}`, { lit: showAll, word: showAll ? 'Show only mine' : `Show others' branches (${g.others})`, tip: showAll ? "Showing other people's branches too; press to show only yours" : `${g.others} branches of other people are hidden; press to show them` }) : null}
+      {folded || showDone ? control(c, 'show-done', `Merged · ${showDone ? g.lanes.filter(l => l.done).length : folded}`, { lit: showDone, word: showDone ? 'Fold merged branches' : `Show merged branches (${folded})`, tip: showDone ? 'Branches whose PR merged or closed are shown dimmed; press to fold them away' : `${folded} branches whose PR merged or closed are folded away; press to show them` }) : null}
       <Box flexGrow={1} />
       <Text dimColor wrap="truncate-end">{at ? `read ${ago(at, c.now)} ago` : ''}</Text>
     </Box>,
@@ -615,7 +625,7 @@ async function prsTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
           <Select key="f-repo" label="Repo" options={[{ value: '', label: 'All' }, ...repoNames.map(s => ({ value: s, label: s.split('/')[1] ?? s }))]} value={filters.repo} onSelect={() => undefined} />
           <Select key="f-review" label="Review" options={[{ value: '', label: 'All' }, ...REVIEWS.map(r => ({ value: r, label: REVIEW_LABEL[r] }))]} value={filters.review} onSelect={() => undefined} />
           <Select key="f-ci" label="CI" options={[{ value: '', label: 'All' }, ...CIS.map(s => ({ value: s, label: s === 'none' ? 'no checks' : s }))]} value={filters.ci} onSelect={() => undefined} />
-          {narrowed ? control(c, 'clear', 'Clear', { word: 'Clear the search' }) : null}
+          {narrowed ? control(c, 'clear', 'Clear', { word: 'Clear the search', tip: 'Clear the search and every filter' }) : null}
         </Box>
       ) : null}
       <Box key="sort-group" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>

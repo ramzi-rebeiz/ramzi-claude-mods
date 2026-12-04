@@ -204,12 +204,45 @@ export async function appendLog($: EngineInterface, name: string, line: string) 
 // itself to the front, so it is the one shown when a session starts.
 export const PANE_START_DELAY_MS = 800
 export const MODS_FRONT_MS = 2500
-// Ramzi's patch: the tabs' order after Mods: Git, File Tree, Tasks and Agents, Context Inventory. Each
-// opens its pane PANE_ORDER_STEP_MS after the one before it, the first PANE_START_DELAY_MS after its
-// start, so a mod that starts a little slower cannot swap two tabs.
-export const PANE_ORDER = ['git', 'file-tree', 'tasks-and-agents', 'context-inventory']
-export const PANE_ORDER_STEP_MS = 150
-export const paneStartDelay = (name: string) => PANE_START_DELAY_MS + Math.max(0, PANE_ORDER.indexOf(name)) * PANE_ORDER_STEP_MS
+// Ramzi's patch: the tabs' order after Mods: Git, File Tree, Tasks and Agents, Context Inventory, each
+// by its plugin name and its pane's id. A clock cannot keep it: the mods' session.start hooks run one
+// after another, each starting when the one before it is done, so a delay counted from each hook
+// lands them in install order (Git 0.7.0 opened after File Tree). So each mod waits its turn instead.
+export const PANE_ORDER: readonly { name: string; pane: string }[] = [
+  { name: 'git', pane: 'git' },
+  { name: 'file-tree', pane: 'file-tree' },
+  { name: 'tasks-and-agents', pane: 'tasks-agents' },
+  { name: 'context-inventory', pane: 'context-inventory' },
+]
+export const PANE_TURN_STEP_MS = 100
+export const PANE_TURN_CAP_MS = 4000
+// Resolves when it is this mod's turn to open its pane at a session's start: from
+// PANE_START_DELAY_MS on, once the Mods pane and the pane of every mod before it in PANE_ORDER that
+// is not switched off are open. Without the Mods pane (no Mods mod, a test of one mod) it does not
+// wait; a mod before it that never opens (disabled, not installed) holds it PANE_TURN_CAP_MS at most.
+export function paneTurn($: EngineInterface, name: string): Promise<void> {
+  return new Promise<void>(resolve => {
+    const at = Math.max(0, PANE_ORDER.findIndex(p => p.name === name))
+    let waited = 0
+    const ready = async () => {
+      const open = new Set((await $.ui.panes().catch(() => [])).map(p => p.id))
+      if (!open.has('mods')) return true
+      const off = (await readSwitches($)) ?? {}
+      return PANE_ORDER.slice(0, at).every(p => off[p.name] === false || open.has(p.pane))
+    }
+    const tick = () => {
+      void ready().then(
+        go => {
+          if (go || waited >= PANE_TURN_CAP_MS) return resolve()
+          waited += PANE_TURN_STEP_MS
+          $.clock.after(PANE_TURN_STEP_MS, tick)
+        },
+        () => resolve(),
+      )
+    }
+    $.clock.after(PANE_START_DELAY_MS, tick)
+  })
+}
 
 export type PaneFile = 'open' | 'close' | 'shown'
 export function paneFile($: EngineInterface, kind: PaneFile, id: string, sid: string) {

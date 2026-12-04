@@ -1,6 +1,6 @@
 {
   "name": "git",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Git: a side pane with a Graph tab (how far the branch is ahead of and behind main, your branches in coloured lanes with their PRs), a PRs tab (your open PRs across every repo, filterable and sortable) and a Commit tab (a double-clicked commit in full, with its diff)",
   "author": {
     "name": "Ramzi Rebeiz"

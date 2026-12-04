@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
 import { BUTTON_PX, COL_PX, EYE_PX, eyeSvg, HOVER_FILL, textPx } from './drawn'
-import { appendLog, claudeDirOf, clientOf, endPane, findPaths, inVsCode, loadCloud, markPane, mkdirs, paneRows, paneStartDelay, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
+import { appendLog, claudeDirOf, clientOf, endPane, findPaths, inVsCode, loadCloud, markPane, mkdirs, paneRows, paneTurn, readSwitches, servePane, startPane, tildePath, writeSwitches } from './platform'
 
 import type { BandPlan, Helper, HelperPhase, HelperProgress, PlanStatus, Step, StepKind } from '../types'
 import { type Usage, usageTotal, costOf, contextOf, ctxPercent, isFable, fmtTokens, fmtCost } from './usage'
@@ -1610,7 +1610,7 @@ export const register: Register = on => {
     await startPane($, NAME, PANE, sessionId).catch(err => log($, `pane start: ${String(err)}`))
     // Ramzi's patch: every mod's pane opens at a session's start; switched off, this one stays shut.
     // After the Mods pane, whose tab is the left-most (PANE_START_DELAY_MS, platform.ts).
-    $.clock.after(paneStartDelay(NAME), () => {
+    void paneTurn($, NAME).then(() => {
       if (!off) void openPane($).catch(err => log($, `open at start: ${String(err)}`))
     })
     await loadPlan($)

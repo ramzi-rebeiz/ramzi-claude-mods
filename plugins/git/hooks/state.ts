@@ -169,4 +169,7 @@ export const run = {
   repoPrs: new Map<string, Pr[]>(),
   edited: null as ViewAt | null,
   lastPress: { hash: '', at: 0 },
+  // The chip under the pointer, by key, and each chip's hint as last drawn (the tab strip shows it).
+  hovered: '',
+  hints: new Map<string, string>(),
 }

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { PANE_START_DELAY_MS, paneStartDelay } from './platform'
+import { PANE_START_DELAY_MS } from './platform'
 
 /** The `on` a test body is handed. */
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
@@ -715,7 +715,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(opened, 'not open right after the start').not.toContain('tasks-agents')
     expect(shown(files), 'and no marker').toBe(false)
-    await clock.advance(paneStartDelay('tasks-and-agents') - 1)
+    await clock.advance(PANE_START_DELAY_MS - 1)
     expect(opened, 'still shut just before the delay').not.toContain('tasks-agents')
     await clock.advance(1)
     expect(opened.filter(id => id === 'tasks-agents').length, 'open once the delay has passed').toBe(1)

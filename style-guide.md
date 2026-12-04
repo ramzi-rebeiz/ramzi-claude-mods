@@ -57,19 +57,25 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 
 ## Tooltips
 
-- **A tooltip never moves anything and never covers anything the pointer may want next** (Ramzi,
-  2026-12-03, after Git's hover cards and chip tips did both), so never a Box revealed on hover
-  (Build-13 in [building.md](building.md) says why).
-- **Use the browser's own tooltip:** the `<title>` of an Svg drawn `isInteractive` (Git's
-  `countSvg`). It floats over the page, moves nothing and goes when the pointer leaves.
-- **A clickable control gets no tooltip:** its click layer lies over its picture and takes the
-  pointer first, so a `<title>` there never shows. Its label says what it does instead, and a
-  cloud Button's word what a press does.
-- **Kept by Ramzi's word (2026-12-03): File Tree's icon-only header buttons keep their hover
-  tips** (`tip` in its `look.tsx`). An icon with no label needs its name, and Ramzi wants them; do
-  not remove or convert them under the rule above.
+- **Tooltips are welcome, on controls and marks alike. A tooltip is a pop-up and nothing more**
+  (Ramzi, 2026-12-03):
+  1. **It never moves anything.** It is drawn over the pane, or in room already there; never put
+     into the flow, where it pushes the content around.
+  2. **It never traps the pointer.** It shows only while the pointer is on what it explains, goes
+     the moment the pointer leaves, and the pointer always reaches whatever is under or beside it.
+- **How, in this engine** (Build-13 in [building.md](building.md) says why):
+  - A mark that is not clickable: the `<title>` of an Svg drawn `isInteractive` (Git's
+    `countSvg`, the Mods pane's token mark).
+  - A clickable control, whose click layer takes the pointer before any `<title>`: a hint in room
+    already there, shown while the pointer is on the control (File Tree's header row; Git's tab
+    strip, through `hit.tsx`'s `{ over }`).
+  - Never a Box revealed on hover over other rows: it traps the pointer.
+- If no way meets both points, ask Ramzi; never drop the tooltip.
 - Not in the band above the prompt: there the app drew tooltips offset above the band. A band
   control's look under the pointer is its cue.
+- **Kept by Ramzi's word (2026-12-03): File Tree's icon-only header buttons keep their hover
+  tips** (`tip` in its `look.tsx`), though they are boxes over the tree's first rows; leave them
+  unless he asks.
 
 ## Lists and records
 
