@@ -81,6 +81,9 @@ pointer, its parent's (the engine's `position` doc), so it keeps its control hov
 and clicks on whatever it covers: Git's hover cards and chip tips did both. An Svg drawn
 `isInteractive` renders in a sandboxed frame whose `<title>` the browser shows as its own tooltip,
 over everything and moving nothing: `withTip` (`drawn.ts`) builds it, with a clear rect so the
-whole picture takes the pointer. A Client click layer over a picture takes the pointer before that title, so a clickable
-control's tip goes in room already there, on the layer's report of the pointer (`hit.tsx`'s
-`{ over }`, File Tree's `button.tsx`).
+whole picture takes the pointer. A Client click layer over a picture takes the pointer before that title, and the layer
+cannot hold the tooltip itself: a Client draws only `ClientElements` (Box, Text, Button, Link; no
+Svg), none of which takes a title, and an interactive Svg laid over it would take the clicks too
+(checked 2026-12-04). So a clickable control's tip goes in room already there, on the layer's
+report of the pointer (`hit.tsx`'s `{ over }`, File Tree's `button.tsx`); Ramzi likes Git's
+tab-strip hint for this.
