@@ -6,7 +6,7 @@ export type AheadBehind = { ahead: number; behind: number }
 export type FileStat = { path: string; add: number; del: number }
 
 export type PrState = 'OPEN' | 'MERGED' | 'CLOSED'
-export type Review = 'approved' | 'changes asked' | 'waiting' | 'draft'
+export type Review = 'approved' | 'changes asked' | 're-review' | 'waiting' | 'draft'
 export type Ci = 'passing' | 'failing' | 'running' | 'none'
 export type Pr = {
   /** owner/repo. */

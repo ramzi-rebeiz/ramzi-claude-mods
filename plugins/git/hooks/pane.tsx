@@ -32,13 +32,14 @@ const LANE_TINT = '#8080802e'
 const COMMIT_FILES = 40
 // The search terms, said once, in the box itself.
 const SEARCH_HINT = 'Search   (column:text, age:>7)'
-// A review state's pill, in GitHub's merge-box colours: Changes requested red, Approval required
-// amber, Changes approved green, Draft grey and faint.
+// A review state's pill; its colour says whose move it is: red yours (Changes requested), amber the
+// reviewer's (Approval required, Re-review requested), green nobody's (Changes approved), Draft grey.
 const GREY: Tone = { light: '#59636e', dark: '#9198a1' }
 const GREEN: Tone = { light: '#1a7f37', dark: '#3fb950' }
 const REVIEW_TONE: Record<Review, Tone> = {
   approved: GREEN,
   'changes asked': { light: '#cf222e', dark: '#f85149' },
+  're-review': { light: '#9a6700', dark: '#d29922' },
   waiting: { light: '#9a6700', dark: '#d29922' },
   draft: { ...GREY, faint: true },
 }

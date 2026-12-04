@@ -65,7 +65,7 @@ const sortKey = (row: PrRow, id: ColumnId, now: number): string | number => {
 }
 
 export const ALL = ''
-export const REVIEWS: readonly Review[] = ['approved', 'changes asked', 'waiting', 'draft']
+export const REVIEWS: readonly Review[] = ['approved', 'changes asked', 're-review', 'waiting', 'draft']
 export const CIS: readonly Ci[] = ['passing', 'failing', 'running', 'none']
 
 // One term of the search: `col:text`, `col:>n`, or plain text matched against every column.
@@ -124,8 +124,9 @@ export const turnSort = (sort: Sort): Sort => ({ col: sort.col, desc: !sort.desc
 
 // ---- The words of a PR card, alike on every surface ----
 
-// Ramzi's patch: GitHub's own words for a PR's state, as its merge box shows them.
-export const REVIEW_LABEL: Record<Review, string> = { approved: 'Changes approved', 'changes asked': 'Changes requested', waiting: 'Approval required', draft: 'Draft' }
+// Ramzi's patch: GitHub's own words for a PR's state, as its merge box shows them, and Re-review
+// requested where GitHub still says Changes requested though the PR is back with the reviewer.
+export const REVIEW_LABEL: Record<Review, string> = { approved: 'Changes approved', 'changes asked': 'Changes requested', 're-review': 'Re-review requested', waiting: 'Approval required', draft: 'Draft' }
 export const ciMark = (c: Ci) => (c === 'passing' ? '✓' : c === 'failing' ? '✗' : c === 'running' ? '●' : '')
 export const behindText = (row: PrRow) => (row.behind ? `${row.behind} behind main` : '')
 export const aheadText = (row: PrRow) => (row.ahead ? `${row.ahead} ahead` : '')

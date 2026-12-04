@@ -240,12 +240,17 @@ export function splitPatch(text: string): { files: { path: string; add: number; 
 
 // ---- PRs ----
 
-export function reviewOf(decision: unknown, draft: unknown): Review {
+// Ramzi's patch: GitHub keeps CHANGES_REQUESTED until the reviewer reviews again, even once the author
+// has asked them to (a review request is pending), so that case reads as its own state, 're-review':
+// the reviewer's move, not the author's.
+export function reviewOf(decision: unknown, draft: unknown, requested = 0): Review {
   if (draft === true) return 'draft'
   if (decision === 'APPROVED') return 'approved'
-  if (decision === 'CHANGES_REQUESTED') return 'changes asked'
+  if (decision === 'CHANGES_REQUESTED') return requested > 0 ? 're-review' : 'changes asked'
   return 'waiting'
 }
+// How many reviews a PR has pending: the GraphQL count, or gh pr list's array.
+const requestsOf = (v: unknown): number => (Array.isArray(v) ? v.length : Number(obj(v).totalCount ?? 0))
 export function ciOf(state: unknown): Ci {
   if (state === 'SUCCESS') return 'passing'
   if (state === 'FAILURE' || state === 'ERROR') return 'failing'
@@ -258,7 +263,7 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 // Every open PR authored by the person signed in to gh, across every repo they can see: GitHub's PR
 // search (what `gh search prs --author @me --state open` asks), in one GraphQL call so the review
 // state, CI and branch come with it.
-export const MY_PRS_QUERY = `query { search(query: "is:pr is:open author:@me archived:false", type: ISSUE, first: 100) { nodes { ... on PullRequest { number title url state createdAt updatedAt isDraft headRefName baseRefName reviewDecision repository { nameWithOwner name } commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state } } } } } } } }`
+export const MY_PRS_QUERY = `query { search(query: "is:pr is:open author:@me archived:false", type: ISSUE, first: 100) { nodes { ... on PullRequest { number title url state createdAt updatedAt isDraft headRefName baseRefName reviewDecision reviewRequests(first: 1) { totalCount } repository { nameWithOwner name } commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state } } } } } } } }`
 export function parseMyPrs(text: string): Pr[] {
   const nodes = obj(obj(obj(JSON.parse(text)).data).search).nodes
   if (!Array.isArray(nodes)) return []
@@ -275,7 +280,7 @@ export function parseMyPrs(text: string): Pr[] {
       head: String(n.headRefName ?? ''),
       base: String(n.baseRefName ?? ''),
       state: (n.state as PrState) ?? 'OPEN',
-      review: reviewOf(n.reviewDecision, n.isDraft),
+      review: reviewOf(n.reviewDecision, n.isDraft, requestsOf(n.reviewRequests)),
       ci: ciOf(obj(last.statusCheckRollup).state),
       created: ms(n.createdAt),
       updated: ms(n.updatedAt),
@@ -306,7 +311,7 @@ export function parseRepoPrs(text: string, slug: string): Pr[] {
     head: String(n.headRefName ?? ''),
     base: String(n.baseRefName ?? ''),
     state: (n.state as PrState) ?? 'OPEN',
-    review: reviewOf(n.reviewDecision, n.isDraft),
+    review: reviewOf(n.reviewDecision, n.isDraft, requestsOf(n.reviewRequests)),
     ci: 'none' as Ci,
     created: ms(n.createdAt),
     updated: ms(n.updatedAt),
@@ -316,7 +321,7 @@ export function parseRepoPrs(text: string, slug: string): Pr[] {
 export async function fetchRepoPrs(io: Io, cwd: string, slug: string): Promise<Pr[]> {
   if (!slug) return []
   try {
-    const r = await io.run(['gh', 'pr', 'list', '-R', slug, '--state', 'all', '--limit', '100', '--json', 'number,title,url,state,headRefName,baseRefName,isDraft,reviewDecision,createdAt,updatedAt'], cwd, 30_000)
+    const r = await io.run(['gh', 'pr', 'list', '-R', slug, '--state', 'all', '--limit', '100', '--json', 'number,title,url,state,headRefName,baseRefName,isDraft,reviewDecision,reviewRequests,createdAt,updatedAt'], cwd, 30_000)
     return r.exitCode === 0 ? parseRepoPrs(r.stdout, slug) : []
   } catch {
     return []
