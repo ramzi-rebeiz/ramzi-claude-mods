@@ -1,0 +1,88 @@
+// Ramzi's patch: which Claude session opened each PR, read from the sessions' own transcripts on this
+// host (<config>/projects), so a PR card can say what project it belongs to. No model, no tokens.
+//
+// Claude Code writes a record when a session's `gh pr create` opens a PR:
+//   {"sessionId": "...", "timestamp": "...", "toolUseResult": {"gitOperation": {"pr": {"url": ..., "action": "created"}}}}
+// A fork's transcript copies its parent's records, so one PR can show up in several files; the
+// earliest record names the session that made it. Its name is the one Ramzi gave it
+// (<project>/<id>/custom-title.json, or a customTitle record) or else the app's own (aiTitle).
+import type { Io } from './git'
+
+type Made = { url: string; sid: string; at: string }
+
+// The PR-creation records among grep's whole lines, the earliest per PR.
+export function parseCreated(text: string): Map<string, { sid: string; at: string }> {
+  const out = new Map<string, { sid: string; at: string }>()
+  for (const line of text.split('\n')) {
+    if (!line.includes('"action":"created"')) continue
+    let r: unknown
+    try {
+      r = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const o = r as { sessionId?: unknown; timestamp?: unknown; toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } } }
+    const pr = o.toolUseResult?.gitOperation?.pr
+    if (!pr || pr.action !== 'created' || typeof pr.url !== 'string' || typeof o.sessionId !== 'string') continue
+    const made: Made = { url: pr.url, sid: o.sessionId, at: typeof o.timestamp === 'string' ? o.timestamp : '' }
+    const had = out.get(made.url)
+    if (!had || (made.at && (!had.at || made.at < had.at))) out.set(made.url, { sid: made.sid, at: made.at })
+  }
+  return out
+}
+
+// The name as the sidebar shows it, less its environment prefix ("SSH - ", "Remote - ", "R/S - "), named
+// one by one so a title that merely has a dash in it keeps its words.
+export const sessionName = (title: string) => title.replace(/^(?:SSH|R\/S|Remote|Local|Cloud)\s*-\s*/i, '').trim()
+
+// The last customTitle, else the last aiTitle, among grep's matches in a transcript.
+export function titleIn(text: string): string {
+  let custom = ''
+  let ai = ''
+  for (const m of text.matchAll(/"(customTitle|aiTitle)":("(?:[^"\\]|\\.)*")/g)) {
+    let v = ''
+    try {
+      v = JSON.parse(m[2] ?? '""') as string
+    } catch {
+      continue
+    }
+    if (m[1] === 'customTitle') custom = v
+    else ai = v
+  }
+  return custom || ai
+}
+
+async function titleOf(io: Io, projects: string, dirs: readonly string[], sid: string): Promise<string> {
+  for (const dir of dirs) {
+    const base = `${projects}/${dir}`
+    const named = `${base}/${sid}/custom-title.json`
+    if ((await io.mtime(named)) > 0) {
+      const r = await io.run(['cat', named], base, 5_000)
+      const t = titleIn(r.stdout)
+      if (t) return t
+    }
+    const main = `${base}/${sid}.jsonl`
+    if ((await io.mtime(main)) > 0) {
+      const r = await io.run(['grep', '-oE', '"(customTitle|aiTitle)":"([^"\\\\]|\\\\.)*"', main], base, 10_000)
+      return titleIn(r.stdout)
+    }
+  }
+  return ''
+}
+
+// PR url → the name of the session that opened it, for every PR a transcript here records.
+export async function prSessions(io: Io, projects: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const r = await io.run(['grep', '-rhF', '--include=*.jsonl', '"action":"created"', projects], projects, 20_000)
+  if (r.exitCode > 1) return out
+  const made = parseCreated(r.stdout)
+  if (!made.size) return out
+  const dirs = (await io.list(projects)).filter(e => e.kind === 'dir').map(e => e.name)
+  const names = new Map<string, string>()
+  for (const [url, m] of made) {
+    if (!names.has(m.sid)) names.set(m.sid, sessionName(await titleOf(io, projects, dirs, m.sid)))
+    const name = names.get(m.sid)
+    if (name) out.set(url, name)
+  }
+  return out
+}

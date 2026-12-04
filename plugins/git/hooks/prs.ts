@@ -7,6 +7,7 @@ import type { Ci, ColumnId, Filters, PrRow, Review, Sort } from '../types'
 
 export type Column = { id: ColumnId; label: string; numeric: boolean }
 export const COLUMNS: readonly Column[] = [
+  { id: 'session', label: 'Session', numeric: false },
   { id: 'repo', label: 'Repo', numeric: false },
   { id: 'branch', label: 'Branch', numeric: false },
   { id: 'pr', label: 'PR', numeric: true },
@@ -31,6 +32,8 @@ export const aheadBehindText = (ahead: number | null, behind: number | null) => 
 // What a cell says, as the table draws it and as the search reads it.
 export function cellText(row: PrRow, id: ColumnId, now: number): string {
   switch (id) {
+    case 'session':
+      return row.session || '—'
     case 'repo':
       return row.repo
     case 'branch':
@@ -74,7 +77,7 @@ export const CIS: readonly Ci[] = ['passing', 'failing', 'running', 'none']
 
 // One term of the search: `col:text`, `col:>n`, or plain text matched against every column.
 type Term = { col: ColumnId | 'ahead' | 'behind' | null; op: '' | '<' | '>'; text: string }
-const ALIASES: Record<string, ColumnId | 'ahead' | 'behind'> = { title: 'about', active: 'activity', vs: 'main', ahead: 'ahead', behind: 'behind', number: 'pr' }
+const ALIASES: Record<string, ColumnId | 'ahead' | 'behind'> = { project: 'session', title: 'about', active: 'activity', vs: 'main', ahead: 'ahead', behind: 'behind', number: 'pr' }
 export function parseQuery(query: string): Term[] {
   return query
     .trim()

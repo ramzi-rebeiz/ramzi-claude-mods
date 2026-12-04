@@ -7,6 +7,8 @@ import type { PrRow, RepoChoice, ViewAt } from '../types'
 import { aheadBehind, copyOfPath, fetchMyPrs, fetchOrigin, fetchRepoPrs, findRepos, type Io, readPatch, type Repo, splitPatch } from './git'
 import { readGraph } from './graph'
 import { get, run, set } from './state'
+import { prSessions } from './sessions'
+import { claudeDirOf } from './platform'
 
 // Every read leaves git's credential prompt off: a fetch that would ask fails at once instead of waiting
 // out its timeout.
@@ -143,12 +145,14 @@ export async function loadPrs($: EngineInterface): Promise<void> {
       await note($, `Could not read your PRs from GitHub: ${mine}`)
       return
     }
+    // Ramzi's patch: the session that opened each PR, from the transcripts here (sessions.ts).
+    const sessions = await prSessions(io, `${claudeDirOf($)}/projects`).catch(() => new Map<string, string>())
     const rows: PrRow[] = []
     for (const pr of mine) {
       const local = run.repos.find(r => r.slug.toLowerCase() === pr.slug.toLowerCase())
       const cwd = local?.copies[0]?.path
       const ab = cwd ? await aheadBehind(io, cwd, `origin/${pr.base}`, `origin/${pr.head}`) : null
-      rows.push({ ...pr, ahead: ab?.ahead ?? (local ? null : pr.commits), behind: ab?.behind ?? null, cloned: Boolean(local) })
+      rows.push({ ...pr, ahead: ab?.ahead ?? (local ? null : pr.commits), behind: ab?.behind ?? null, cloned: Boolean(local), session: sessions.get(pr.url) ?? '' })
     }
     await set($, 'prs', rows)
     const now = await $.clock.now()

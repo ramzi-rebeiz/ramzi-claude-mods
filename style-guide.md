@@ -92,7 +92,8 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 - **A record is a card of two lines, a blank line between cards, never a row of a table** (Git's PRs
   tab; the table read as a wall of text). Line 1: its state as a pill, its title in normal weight and
   full brightness cut with …, its number at the right, dim and linked. Line 2, dim and at `footnote`
-  size on the desktop: where it lives (repo › branch, each a link), a mark only where it says
+  size on the desktop: the Claude session that opened it, in Claude's orange (Git's `sessions.ts`), then
+  where it lives (repo › branch, each a link), a mark only where it says
   something (a CI mark; "61 behind main" in amber, only above 0), and its age at the right. The whole
   card tints under the pointer.
 - **A pill marks a state**: a small rounded picture filled faintly in its colour, its word in the

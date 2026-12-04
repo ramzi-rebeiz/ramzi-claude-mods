@@ -556,6 +556,9 @@ function prCard(c: Ctx, row: PrRow): RenderElement {
         <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1} overflow="hidden" height={1}>
           <Box flexShrink={1} overflow="hidden" height={1}>
             <Text size={small} dimColor wrap="truncate-end">
+              {/* Ramzi's patch: the session that opened it leads, so the card says what project it is. */}
+              {row.session ? <Text color={ACCENT} dimColor={false}>{row.session}</Text> : null}
+              {row.session ? ' · ' : null}
               {narrow ? null : <Link href={repoUrl(row.slug)}>{row.repo}</Link>}
               {narrow ? null : ' › '}
               <Link href={branchUrl(row.slug, row.head)}>{row.head}</Link>

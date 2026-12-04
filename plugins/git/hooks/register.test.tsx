@@ -220,7 +220,7 @@ test('a patch splits by file with its counts, and a long one is cut', async () =
 
 test('the PRs list filters on every column and sorts by any, either way', async () => {
   const now = NOW_MS
-  const row = (n: number, o: Partial<PrRow>): PrRow => ({ slug: 'a/x', repo: 'x', number: n, title: `t${n}`, url: '', head: `x-ramzi-${n}`, base: 'main', state: 'OPEN', review: 'waiting', ci: 'none', created: now - n * 86_400_000, updated: now - n * 3_600_000, commits: 1, ahead: n, behind: 0, cloned: true, ...o })
+  const row = (n: number, o: Partial<PrRow>): PrRow => ({ slug: 'a/x', repo: 'x', number: n, title: `t${n}`, url: '', head: `x-ramzi-${n}`, base: 'main', state: 'OPEN', review: 'waiting', ci: 'none', created: now - n * 86_400_000, updated: now - n * 3_600_000, commits: 1, ahead: n, behind: 0, cloned: true, session: '', ...o })
   const rows = [row(1, { review: 'approved', ci: 'passing' }), row(2, { review: 'changes asked', ci: 'failing', behind: 4 }), row(9, { slug: 'b/y', repo: 'y', title: 'Billing timeline' })]
   const q = (query: string) => tableRows(rows, { query, filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => r.number)
   expect(q('billing'), 'plain text matches the About column').toEqual([9])

@@ -26,7 +26,8 @@ export type Pr = {
   commits: number
 }
 /** A row of the PRs tab: the PR, how far its branch is ahead of and behind main, and whether it is cloned here. */
-export type PrRow = Pr & { ahead: number | null; behind: number | null; cloned: boolean }
+/** `session`: the name of the Claude session that opened it, '' when no transcript here says (sessions.ts). */
+export type PrRow = Pr & { ahead: number | null; behind: number | null; cloned: boolean; session: string }
 
 /**
  * A piece of one graph row's slice: a vertical run in a column (0 top, 1 middle, 2 bottom), a curve
@@ -104,7 +105,7 @@ export type CommitView = {
 /** A commit's patch, one entry a file, for the Commit tab's diff; `cut` when files or lines past the cap were left out. */
 export type DiffView = { hash: string; subject: string; files: { path: string; add: number; del: number; patch: string }[]; cut: boolean }
 
-export type ColumnId = 'repo' | 'branch' | 'pr' | 'about' | 'review' | 'ci' | 'age' | 'activity' | 'main'
+export type ColumnId = 'session' | 'repo' | 'branch' | 'pr' | 'about' | 'review' | 'ci' | 'age' | 'activity' | 'main'
 export type Sort = { col: ColumnId; desc: boolean }
 export type Filters = { repo: string; review: string; ci: string }
 
