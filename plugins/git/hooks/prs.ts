@@ -1,7 +1,7 @@
 // The PRs tab's list as data: its columns, what each says, how the cards filter and sort, and the words
 // a card draws. Every column sorts from the Sort by picker (its order a toggle beside it), and every
 // column filters: the Search box matches every column's text, `column:text` narrows to one
-// (`branch:dc-`, `review:changes`), and a figure column takes `<` or `>` (`age:>7`, `behind:>0`); the
+// (`branch:dc-`, `review:ready`), and a figure column takes `<` or `>` (`age:>7`, `behind:>0`); the
 // Repo, Review and CI pickers are the same filter as a list.
 import type { Ci, ColumnId, Filters, PrRow, Review, Sort } from '../types'
 
@@ -40,7 +40,7 @@ export function cellText(row: PrRow, id: ColumnId, now: number): string {
     case 'about':
       return row.title
     case 'review':
-      return row.review
+      return REVIEW_LABEL[row.review]
     case 'ci':
       return row.ci === 'none' ? '—' : row.ci
     case 'age':
@@ -124,7 +124,8 @@ export const turnSort = (sort: Sort): Sort => ({ col: sort.col, desc: !sort.desc
 
 // ---- The words of a PR card, alike on every surface ----
 
-export const REVIEW_LABEL: Record<Review, string> = { approved: 'Approved', 'changes asked': 'Changes asked', waiting: 'Waiting', draft: 'Draft' }
+// Ramzi's patch: Claude Code's own words for a PR's state, as its sidebar shows them.
+export const REVIEW_LABEL: Record<Review, string> = { approved: 'Approved', 'changes asked': 'Changes requested', waiting: 'Ready', draft: 'Draft' }
 export const ciMark = (c: Ci) => (c === 'passing' ? '✓' : c === 'failing' ? '✗' : c === 'running' ? '●' : '')
 export const behindText = (row: PrRow) => (row.behind ? `${row.behind} behind main` : '')
 export const aheadText = (row: PrRow) => (row.ahead ? `${row.ahead} ahead` : '')

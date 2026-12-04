@@ -349,7 +349,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(has(text, 'A library change'), 'a PR of a repo not cloned here').toBe(true)
     expect(has(text, 'https://github.com/ramzi/lib/pull/9'), 'the PR linked to GitHub').toBe(true)
     expect(has(text, 'https://github.com/ramzi/proj/tree/dc-ramzi-2'), 'the branch linked to GitHub').toBe(true)
-    expect(has(text, 'Changes asked'), 'the review state').toBe(true)
+    expect(has(text, 'Changes requested'), 'the review state, in the sidebar\'s words').toBe(true)
     expect(has(text, '✗'), 'the CI mark').toBe(true)
     expect(has(text, '2 behind main') || has(text, '↓2'), 'behind main, counted in the clone').toBe(true)
     expect(has(text, '3 ahead') || has(text, '↑3'), 'and ahead').toBe(true)

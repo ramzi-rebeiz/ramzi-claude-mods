@@ -34,12 +34,14 @@ const TIP_INK = 'inverseText'
 const COMMIT_FILES = 40
 // The search terms, said once, in the box itself.
 const SEARCH_HINT = 'Search   (column:text, age:>7)'
-// A review state's pill: Approved green, Changes asked orange, Waiting grey, Draft grey and faint.
+// A review state's pill, in Claude Code's sidebar colours: Changes requested red, Ready and Approved
+// green, Draft grey and faint.
 const GREY: Tone = { light: '#59636e', dark: '#9198a1' }
+const GREEN: Tone = { light: '#1a7f37', dark: '#3fb950' }
 const REVIEW_TONE: Record<Review, Tone> = {
-  approved: { light: '#1a7f37', dark: '#3fb950' },
-  'changes asked': { light: '#bc4c00', dark: '#f0883e' },
-  waiting: GREY,
+  approved: GREEN,
+  'changes asked': { light: '#cf222e', dark: '#f85149' },
+  waiting: GREEN,
   draft: { ...GREY, faint: true },
 }
 
@@ -203,7 +205,7 @@ function laneRow(c: Ctx, g: GraphView, l: LaneView, lit: boolean): RenderElement
   const label = laneLabel(l, g.base)
   // What the lane says beside its name: wide, "from master · 2 ahead"; narrow, "↑2".
   const detail = l.kind === 'main' ? '' : l.done ? doneWord(l) : narrow ? `↑${l.ahead}` : `${label} · ${l.ahead} ahead${l.older ? ` · ${l.older} older not drawn` : ''}`
-  const pr = l.pr ? (narrow || l.pr.state !== 'OPEN' ? `#${l.pr.number}` : `#${l.pr.number} ${l.pr.review}`) : ''
+  const pr = l.pr ? (narrow || l.pr.state !== 'OPEN' ? `#${l.pr.number}` : `#${l.pr.number} ${REVIEW_LABEL[l.pr.review].toLowerCase()}`) : ''
   return (
     <Box key={`lane:${l.name}`} flexDirection="row" alignItems="center" gap={1} width={c.cols} backgroundColor={lit ? LANE_TINT : undefined} height={1}>
       {c.desk && c.Svg ? <c.Svg key={`dot:${l.name}:${l.color}:${l.done}`} source={dotSvg(l.color, l.done)} alt={l.name} width={14} height={14} /> : <Text color={l.color}>{l.done ? '○' : '●'}</Text>}
@@ -476,10 +478,19 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
     </Box>,
   )
 
-  // The lanes, each in its colour with where it left from and its PR.
+  // The lanes, each in its colour with where it left from and its PR. Ramzi's patch: a quiet heading
+  // says what the list is and what its ↑ counts, so it reads without a legend.
+  const shownLanes = g.lanes.filter(l => l.shown)
   out.push(
     <Box key="lanes" flexDirection="column" width={c.cols} marginTop={1}>
-      {g.lanes.filter(l => l.shown).map(l => laneRow(c, g, l, l.name === lane))}
+      <Box key="lanes-head" flexDirection="row" alignItems="center" width={c.cols} height={1}>
+        <Text dimColor>{`Branches · ${shownLanes.length}`}</Text>
+        <Box flexGrow={1} />
+        <Box flexShrink={1} overflow="hidden" height={1}>
+          <Text dimColor wrap="truncate-end">{narrow ? `↑ not in ${g.base}` : `↑ commits not in ${g.base} yet`}</Text>
+        </Box>
+      </Box>
+      {shownLanes.map(l => laneRow(c, g, l, l.name === lane))}
     </Box>,
   )
 
