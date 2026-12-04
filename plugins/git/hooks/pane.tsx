@@ -58,6 +58,10 @@ export function when(ms: number, now: number): string {
 }
 export const prColor = (state: string) => (state === 'OPEN' ? GOOD : state === 'MERGED' ? MERGED : BAD)
 const ciColor = (c: Ci) => (c === 'passing' ? GOOD : c === 'failing' ? BAD : c === 'running' ? BUSY : undefined)
+// Ramzi's patch: below this many columns a lane, the headline and a PR card drop their longer words
+// for compact ones (↑2 ↓67, #160, 4m), so nothing wraps inside a one-line row.
+const TIGHT_COLS = 72
+const tight = (c: { cols: number }) => c.cols < TIGHT_COLS
 const doneWord = (l: LaneView) => (l.pr?.state === 'MERGED' ? 'merged' : l.pr?.state === 'CLOSED' ? 'closed' : 'in main')
 
 // What one drawing needs: the elements, the surface, the width and the clock.
@@ -157,8 +161,8 @@ async function tabStrip($: EngineInterface, c: Ctx, tab: Tab): Promise<RenderEle
     <Box key="strip" flexDirection="column" width={c.cols}>
       <Box flexDirection="row" alignItems="center" justifyContent="space-between" width={c.cols}>
         <Box flexDirection="row" gap={1} flexShrink={0}>
-          {control(c, 'tab-graph', 'Graph', { lit: tab === 'graph', word: 'Show the graph' })}
           {control(c, 'tab-prs', 'PRs', { lit: tab === 'prs', word: 'Show the PRs' })}
+          {control(c, 'tab-graph', 'Graph', { lit: tab === 'graph', word: 'Show the graph' })}
           {control(c, 'tab-commit', 'Commit', { lit: tab === 'commit', word: 'Show the commit', flash: flash.live ? flash.n : 0, blink: await get($, 'blink') })}
         </Box>
         {control(c, 'refresh', '↻ Refresh', { word: 'Refresh', tip: 'git fetch, then read the graph and the PRs again', right: true })}
@@ -188,26 +192,33 @@ function repoPicker(c: Ctx, choices: readonly RepoChoice[], at: string, follow: 
       ) : (
         <Text dimColor>{options.length ? '' : 'Looking for git repos under ~…'}</Text>
       )}
-      {control(c, 'follow', 'Follow edits', { lit: follow, word: follow ? 'Stop following edits' : 'Follow edits', tip: 'On: the graph shows the repo last edited in this chat, and comes back to it when edits land' })}
     </Box>
   )
 }
 
 function laneRow(c: Ctx, g: GraphView, l: LaneView, lit: boolean): RenderElement {
   const { Box, Text } = c.els
-  const label = laneLabel(l, g.base)
+  const narrow = tight(c)
   const head = l.name === g.branch
+  const label = laneLabel(l, g.base)
+  // What the lane says beside its name: wide, "from master · 2 ahead"; narrow, "↑2".
+  const detail = l.kind === 'main' ? '' : l.done ? doneWord(l) : narrow ? `↑${l.ahead}` : `${label} · ${l.ahead} ahead${l.older ? ` · ${l.older} older not drawn` : ''}`
+  const pr = l.pr ? (narrow || l.pr.state !== 'OPEN' ? `#${l.pr.number}` : `#${l.pr.number} ${l.pr.review}`) : ''
   return (
     <Box key={`lane:${l.name}`} flexDirection="row" alignItems="center" gap={1} width={c.cols} backgroundColor={lit ? LANE_TINT : undefined} height={1}>
       {c.desk && c.Svg ? <c.Svg key={`dot:${l.name}:${l.color}:${l.done}`} source={dotSvg(l.color, l.done)} alt={l.name} width={14} height={14} /> : <Text color={l.color}>{l.done ? '○' : '●'}</Text>}
-      <Box flexShrink={1} overflow="hidden" height={1}>
+      <Box flexGrow={1} flexShrink={1} overflow="hidden" height={1}>
         <Text bold={!l.done} dimColor={l.done} color={l.done ? undefined : l.color} wrap="truncate-end">
-          {`${l.name}${head ? ' (checked out)' : ''}`}
+          {l.name}
+          {head ? <Text dimColor>{narrow ? ' ◂' : '  ◂ checked out'}</Text> : null}
         </Text>
       </Box>
-      {label ? <Text dimColor>{label}</Text> : null}
-      {l.kind !== 'main' ? <Text dimColor>{l.done ? doneWord(l) : `${l.ahead} ahead${l.older ? ` · ${l.older} older not drawn` : ''}`}</Text> : null}
-      {l.pr ? link(c, `lane-pr:${l.name}`, l.pr.url, `#${l.pr.number} ${l.pr.state.toLowerCase()}${l.pr.state === 'OPEN' ? ` · ${l.pr.review}` : ''}`, prColor(l.pr.state)) : null}
+      {detail ? (
+        <Box flexShrink={0} height={1}>
+          <Text dimColor wrap="truncate-end">{detail}</Text>
+        </Box>
+      ) : null}
+      {l.pr ? <Box flexShrink={0} height={1}>{link(c, `lane-pr:${l.name}`, l.pr.url, pr, prColor(l.pr.state))}</Box> : null}
     </Box>
   )
 }
@@ -420,15 +431,33 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
   const at = await get($, 'graphAt')
   const headPr = g.lanes.find(l => l.name === g.branch)?.pr
 
+  // Ramzi's patch: the header is three quiet rows. The checked-out branch in its lane's colour, with how
+  // far it is ahead of and behind the default branch (behind in amber) and its PR at the right; the
+  // repo picker; then the switches, each saying what it shows, and when the graph was read.
+  const narrow = tight(c)
+  const headLane = g.lanes.find(l => l.name === g.branch)
+  const hl = g.headline
   out.push(
-    <Box key="headline" flexDirection="column" width={c.cols} marginTop={c.desk ? 1 : 0}>
-      <Text bold color={g.headline && g.headline.behind > 0 ? BUSY : undefined} wrap="wrap">
-        {headlineText(g)}
-      </Text>
-      <Text dimColor wrap="truncate-end">
-        {`${g.branch === 'HEAD' ? 'detached' : g.branch} in ${g.repo} · ${tildePath(g.copy, run.home)}`}
-        {headPr ? <Text color={prColor(headPr.state)}>{`  #${headPr.number} ${headPr.state.toLowerCase()}`}</Text> : null}
-      </Text>
+    <Box key="headline" flexDirection="row" alignItems="center" gap={1} width={c.cols} height={1} marginTop={c.desk ? 1 : 0}>
+      <Box flexShrink={1} overflow="hidden" height={1}>
+        <Text bold color={headLane?.color} wrap="truncate-end">
+          {g.branch === 'HEAD' ? 'detached HEAD' : g.branch}
+        </Text>
+      </Box>
+      {hl ? (
+        <Box flexShrink={0} flexDirection="row" gap={1} height={1}>
+          <Text dimColor>{narrow ? `↑${hl.ahead}` : `↑${hl.ahead} ahead`}</Text>
+          <Text color={hl.behind > 0 ? BUSY : undefined} dimColor={hl.behind === 0}>
+            {narrow ? `↓${hl.behind}` : `↓${hl.behind} behind ${g.base}`}
+          </Text>
+        </Box>
+      ) : (
+        <Box flexShrink={1} overflow="hidden" height={1}>
+          <Text dimColor wrap="truncate-end">{headlineText(g)}</Text>
+        </Box>
+      )}
+      <Box flexGrow={1} />
+      {headPr ? <Box flexShrink={0} height={1}>{link(c, 'head-pr', headPr.url, `#${headPr.number}`, prColor(headPr.state))}</Box> : null}
     </Box>,
   )
   out.push(repoPicker(c, repos, g.copy, follow))
@@ -436,11 +465,14 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
   const folded = g.lanes.filter(l => l.done && !l.shown).length
   const showAll = await get($, 'showAll')
   const showDone = await get($, 'showDone')
+  // An additive switch carries its count in its label, on or off.
   out.push(
     <Box key="switches" flexDirection="row" alignItems="center" gap={1} flexWrap="wrap" width={c.cols}>
-      {g.others || showAll ? control(c, 'show-all', showAll ? 'All branches' : `Others' · ${g.others}`, { lit: showAll, word: showAll ? 'Show only mine' : `Show others' branches (${g.others})`, tip: showAll ? 'Showing every branch; press to show only yours, main and the view branches' : `${g.others} branches of others are hidden; press to show them` }) : null}
-      {folded || showDone ? control(c, 'show-done', showDone ? 'Merged shown' : `Merged · ${folded}`, { lit: showDone, word: showDone ? 'Fold merged branches' : `Show merged branches (${folded})`, tip: showDone ? 'Merged and closed branches are drawn dimmed; press to fold them' : `${folded} merged or closed branches are folded away; press to draw them dimmed` }) : null}
-      <Text dimColor>{at ? `read ${ago(at, c.now)} ago` : ''}</Text>
+      {control(c, 'follow', 'Follow edits', { lit: follow, word: follow ? 'Stop following edits' : 'Follow edits', tip: 'On: the graph shows the repo Claude last edited in this chat, and comes back to it when edits land' })}
+      {g.others || showAll ? control(c, 'show-all', `Others' branches · ${g.others}`, { lit: showAll, word: showAll ? 'Show only mine' : `Show others' branches (${g.others})`, tip: showAll ? 'Showing other people\'s branches too; press to show only yours, main and the view branches' : `${g.others} branches of other people are hidden; press to show them` }) : null}
+      {folded || showDone ? control(c, 'show-done', `Merged · ${showDone ? g.lanes.filter(l => l.done).length : folded}`, { lit: showDone, word: showDone ? 'Fold merged branches' : `Show merged branches (${folded})`, tip: showDone ? 'Branches whose PR merged or closed are drawn dimmed; press to fold them away' : `${folded} branches whose PR merged or closed are folded away; press to draw them dimmed` }) : null}
+      <Box flexGrow={1} />
+      <Text dimColor wrap="truncate-end">{at ? `read ${ago(at, c.now)} ago` : ''}</Text>
     </Box>,
   )
 
@@ -474,8 +506,10 @@ function prCard(c: Ctx, row: PrRow): RenderElement {
   const id = `${row.slug}#${row.number}`
   const small = c.desk ? ('footnote' as const) : undefined
   const ci = ciMark(row.ci)
-  const behind = behindText(row)
-  const ahead = aheadText(row)
+  const narrow = tight(c)
+  const behind = row.behind ? (narrow ? `↓${row.behind}` : behindText(row)) : ''
+  const ahead = row.ahead ? (narrow ? `↑${row.ahead}` : aheadText(row)) : ''
+  const ages = narrow ? ago(row.updated, c.now) : agesText(row, c.now)
   return (
     <Box key={`pr:${id}`} flexDirection="column" width={c.cols} paddingX={c.desk ? 1 : 0} marginBottom={1} {...(c.desk ? { hover: { backgroundColor: HOVER_TINT } } : {})}>
       <Box flexDirection="row" alignItems="center" gap={1} height={1}>
@@ -491,8 +525,8 @@ function prCard(c: Ctx, row: PrRow): RenderElement {
         <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1} overflow="hidden" height={1}>
           <Box flexShrink={1} overflow="hidden" height={1}>
             <Text size={small} dimColor wrap="truncate-end">
-              <Link href={repoUrl(row.slug)}>{row.repo}</Link>
-              {' › '}
+              {narrow ? null : <Link href={repoUrl(row.slug)}>{row.repo}</Link>}
+              {narrow ? null : ' › '}
               <Link href={branchUrl(row.slug, row.head)}>{row.head}</Link>
             </Text>
           </Box>
@@ -503,24 +537,24 @@ function prCard(c: Ctx, row: PrRow): RenderElement {
           ) : null}
         </Box>
         {ci ? (
-          <Text size={small} color={ciColor(row.ci)}>
-            {ci}
-          </Text>
+          <Box flexShrink={0} height={1}>
+            <Text size={small} color={ciColor(row.ci)}>{ci}</Text>
+          </Box>
         ) : null}
         {behind ? (
-          <Text size={small} color={BUSY}>
-            {behind}
-          </Text>
+          <Box flexShrink={0} height={1}>
+            <Text size={small} color={BUSY}>{behind}</Text>
+          </Box>
         ) : null}
         {ahead ? (
-          <Text size={small} dimColor>
-            {ahead}
-          </Text>
+          <Box flexShrink={0} height={1}>
+            <Text size={small} dimColor>{ahead}</Text>
+          </Box>
         ) : null}
         <Box flexGrow={1} />
-        <Text size={small} dimColor wrap="truncate-end">
-          {agesText(row, c.now)}
-        </Text>
+        <Box flexShrink={0} height={1}>
+          <Text size={small} dimColor>{ages}</Text>
+        </Box>
       </Box>
     </Box>
   )

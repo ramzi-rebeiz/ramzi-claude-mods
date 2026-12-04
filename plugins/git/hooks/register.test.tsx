@@ -162,6 +162,8 @@ const fresh = (o: Partial<World> = {}): World => ({ files: {}, ran: [], opened: 
 const props = (bodyColumns: number) => ({ title: 'Git', isFocused: false, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} }) as never
 const has = (text: string, part: string) => text.includes(part)
 const drawn = async (ui: { drawn: () => Promise<unknown> }) => JSON.stringify(await ui.drawn())
+// The repo the Graph tab shows: its picker's value.
+const repoShown = async (ui: { find: (q: { key: string }) => Promise<{ props?: Record<string, unknown> } | undefined> }) => String((await ui.find({ key: 'repo' }))?.props?.value ?? '')
 
 async function start($: Engine, on: On, w: World, surface: 'desktop' | 'terminal', cols = 120) {
   const clock = world(on, w)
@@ -169,6 +171,11 @@ async function start($: Engine, on: On, w: World, surface: 'desktop' | 'terminal
   await clock.advance(1000)
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'git', surface, component: 'Pane', requestId: 'git', props: props(cols) })
+  await clock.settle()
+  // PRs is the first and default tab; most tests here are about the graph. A cloud session has no
+  // click layer, so its tab is a Button.
+  if (surface === 'desktop') await ui.post({ press: true }, { in: 'tab-graph' }).catch(() => ui.press({ key: 'tab-graph' }))
+  else await ui.press({ key: 'tab-graph' })
   await clock.settle()
   return { clock, ui }
 }
@@ -255,8 +262,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(w.opened, 'the pane opened at the start, after the Mods pane').toContain('git')
     expect(w.files[`${HOME}/.claude/mods-logs/git.log`] ?? '', 'nothing failed on the way').toBe('')
     const text = await drawn(ui)
-    expect(has(text, '3 ahead · 0 behind main'), 'the headline: ahead of and behind main').toBe(true)
-    expect(has(text, 'dc-ramzi-2 in proj'), 'the checked-out branch and its repo').toBe(true)
+    expect(has(text, '↑3 ahead') && has(text, '↓0 behind main'), 'the headline: ahead of and behind main').toBe(true)
+    expect(has(text, 'dc-ramzi-2') && (await repoShown(ui)) === PROJ, 'the checked-out branch and its repo').toBe(true)
     expect(has(text, 'from main'), "a branch that left main says so").toBe(true)
     expect(has(text, 'on dc-ramzi-1'), 'a stacked branch names the one under it').toBe(true)
     expect(has(text, 'https://github.com/ramzi/proj/pull/5'), 'its PR, linked to GitHub').toBe(true)
@@ -328,7 +335,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(has(await drawn(ui), '+new line'), 'Hide the diff takes it away').toBe(false)
     await press(ui, surface, 'tab-graph')
     await clock.settle()
-    expect(has(await drawn(ui), '3 ahead · 0 behind main'), 'back to the graph').toBe(true)
+    expect(has(await drawn(ui), '↓0 behind main'), 'back to the graph').toBe(true)
   })
 
   test(`the PRs tab lists open PRs across repos, searches, filters, sorts and jumps to the graph (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -344,8 +351,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(has(text, 'https://github.com/ramzi/proj/tree/dc-ramzi-2'), 'the branch linked to GitHub').toBe(true)
     expect(has(text, 'Changes asked'), 'the review state').toBe(true)
     expect(has(text, '✗'), 'the CI mark').toBe(true)
-    expect(has(text, '2 behind main'), 'behind main, counted in the clone').toBe(true)
-    expect(has(text, '3 ahead'), 'and ahead').toBe(true)
+    expect(has(text, '2 behind main') || has(text, '↓2'), 'behind main, counted in the clone').toBe(true)
+    expect(has(text, '3 ahead') || has(text, '↑3'), 'and ahead').toBe(true)
     expect(has(text, '"placeholder":"Search'), 'the search box says Search').toBe(true)
     expect(has(text, 'column:text narrows'), 'no help line under the filters').toBe(false)
     await ui.input({ key: 'q', text: 'library', kind: 'change' })
@@ -369,7 +376,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.press({ key: 'br:ramzi/proj#6' })
     await clock.settle()
     text = await drawn(ui)
-    expect(has(text, '3 ahead · 0 behind main'), 'the branch opens the Graph tab on its repo').toBe(true)
+    expect(has(text, '↓0'), 'the branch opens the Graph tab on its repo').toBe(true)
   })
 
   test(`a double-click fills the Commit tab without moving to it, and its chip flashes (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -390,7 +397,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await rowPress()
     await clock.settle()
     let text = await drawn(ui)
-    expect(has(text, '3 ahead · 0 behind main'), 'the Graph tab stays shown').toBe(true)
+    expect(has(text, '↓0 behind main'), 'the Graph tab stays shown').toBe(true)
     if (surface === 'desktop') expect(has(text, '<animate'), "the Commit chip's picture flashes").toBe(true)
     else expect(has(text, '"inverse":true'), 'the Commit chip blinks').toBe(true)
     const sent = JSON.stringify(await $.prompt.submit({ text: 'x', wait: false, origin: { kind: 'composer' } } as never))
@@ -422,20 +429,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await edit(`${OTHER}/x.ts`)
     await clock.advance(2000)
     await clock.settle()
-    expect(has(await drawn(ui), 'main in other'), 'an edit in another repo moves the graph there').toBe(true)
+    expect(await repoShown(ui), 'an edit in another repo moves the graph there').toBe(OTHER)
     await ui.select({ key: 'repo', value: PROJ })
     await clock.settle()
-    expect(has(await drawn(ui), 'dc-ramzi-2 in proj'), 'a pick shows the repo picked').toBe(true)
+    expect(await repoShown(ui), 'a pick shows the repo picked').toBe(PROJ)
     await edit(`${OTHER}/y.ts`)
     await clock.advance(2000)
     await clock.settle()
-    expect(has(await drawn(ui), 'main in other'), 'the next edit brings it back').toBe(true)
+    expect(await repoShown(ui), 'the next edit brings it back').toBe(OTHER)
     await press(ui, surface, 'follow')
     await ui.select({ key: 'repo', value: PROJ })
     await edit(`${OTHER}/z.ts`)
     await clock.advance(2000)
     await clock.settle()
-    expect(has(await drawn(ui), 'dc-ramzi-2 in proj'), 'with follow off it stays').toBe(true)
+    expect(await repoShown(ui), 'with follow off it stays').toBe(PROJ)
   })
 
   test(`refresh fetches the shown repo, then reads again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -444,7 +451,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press(ui, surface, 'refresh')
     await clock.settle()
     expect(w.ran.some(a => a[0] === 'git' && a[1] === 'fetch'), 'a git fetch ran').toBe(true)
-    expect(has(await drawn(ui), '3 ahead · 0 behind main'), 'the graph is drawn again').toBe(true)
+    expect(has(await drawn(ui), '↓0 behind main'), 'the graph is drawn again').toBe(true)
   })
 
   test(`switched off, the pane closes, says so, and nothing rides with a message (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

@@ -11,7 +11,7 @@ export const PANE = 'git'
 export const TITLE = 'Git'
 
 const offA = atom({ plugin: 'git', key: 'off' } as const, false)
-const tabA = atom({ plugin: 'git', key: 'tab' } as const, 'graph' as 'graph' | 'prs' | 'commit')
+const tabA = atom({ plugin: 'git', key: 'tab' } as const, 'prs' as 'graph' | 'prs' | 'commit')
 const viewA = atom({ plugin: 'git', key: 'view' } as const, null as ViewAt | null)
 const reposA = atom({ plugin: 'git', key: 'repos' } as const, [] as RepoChoice[])
 const followA = atom({ plugin: 'git', key: 'follow' } as const, true)
