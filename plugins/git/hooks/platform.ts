@@ -204,6 +204,12 @@ export async function appendLog($: EngineInterface, name: string, line: string) 
 // itself to the front, so it is the one shown when a session starts.
 export const PANE_START_DELAY_MS = 800
 export const MODS_FRONT_MS = 2500
+// Ramzi's patch: the tabs' order after Mods: Git, File Tree, Tasks and Agents, Context Inventory. Each
+// opens its pane PANE_ORDER_STEP_MS after the one before it, the first PANE_START_DELAY_MS after its
+// start, so a mod that starts a little slower cannot swap two tabs.
+export const PANE_ORDER = ['git', 'file-tree', 'tasks-and-agents', 'context-inventory']
+export const PANE_ORDER_STEP_MS = 150
+export const paneStartDelay = (name: string) => PANE_START_DELAY_MS + Math.max(0, PANE_ORDER.indexOf(name)) * PANE_ORDER_STEP_MS
 
 export type PaneFile = 'open' | 'close' | 'shown'
 export function paneFile($: EngineInterface, kind: PaneFile, id: string, sid: string) {

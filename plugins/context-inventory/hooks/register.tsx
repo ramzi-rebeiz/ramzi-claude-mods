@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import { appendLog, claudeDirOf, endPane, findPaths, inVsCode, markPane, PANE_START_DELAY_MS, paneRows, readSwitches, servePane, startPane, tildePath } from './platform'
+import { appendLog, claudeDirOf, endPane, findPaths, inVsCode, markPane, paneRows, paneStartDelay, readSwitches, servePane, startPane, tildePath } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, ConnectorRow, FileRow, Inventory, SkillRow } from '../types'
@@ -448,7 +448,7 @@ export const register: Register = on => {
     await readSwitch($)
     // Ramzi's patch: every mod's pane opens at a session's start; switched off, this one stays shut.
     // After the Mods pane, whose tab is the left-most (PANE_START_DELAY_MS, platform.ts).
-    $.clock.after(PANE_START_DELAY_MS, () => {
+    $.clock.after(paneStartDelay(NAME), () => {
       if (!off) void openPane($).catch(err => logError($, 'open at start', err))
     })
     if (!switchTimer)

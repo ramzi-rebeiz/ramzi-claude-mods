@@ -31,7 +31,7 @@ pane does not open at the start.
 
 **Mods-2. Open every mod's pane at a session's start, and again when it is switched on.** At the
 start each pane mod opens its own pane unless it is switched off (Mods-1): the Mods pane first, so
-its tab is the left-most, the others `PANE_START_DELAY_MS` (`platform.ts`) later, and then the Mods
+its tab is the left-most, the others in `PANE_ORDER` from `PANE_START_DELAY_MS` on (`platform.ts`), and then the Mods
 pane comes to the front, so it is the one shown; for its first `FRONT_WATCH_MS` it comes back to the
 front whenever another mod's pane opens late. Switched on later, the
 Mods pane leaves the same open request its eye leaves, and the mod serves it on its next poll.

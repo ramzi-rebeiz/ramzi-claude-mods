@@ -153,10 +153,13 @@ const AI: Record<string, { uses: boolean; tip: string }> = {
 // that is pure machinery (a cog reads as a settings button).
 const CRAB_PATH = 'M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z'
 const ABACUS = '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18"/><circle cx="8" cy="9" r="1.35" fill="currentColor"/><circle cx="12" cy="9" r="1.35" fill="currentColor"/><circle cx="15" cy="15" r="1.35" fill="currentColor"/><circle cx="7" cy="15" r="1.35" fill="currentColor"/><circle cx="17" cy="9" r="1.35" fill="currentColor"/>'
-const aiSvg = (uses: boolean) =>
+// Ramzi's patch: the mark carries what it costs as its <title>, drawn interactive, so the browser shows
+// it as its own tooltip (Build-13 in building.md); a clear rect lets the whole mark take the pointer.
+const tipEsc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+const aiSvg = (uses: boolean, tip: string) =>
   uses
-    ? `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="#d97757" fill-rule="evenodd" d="${CRAB_PATH}"/></svg>`
-    : `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${INK}" color="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ABACUS}</svg>`
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><g><title>${tipEsc(tip)}</title><rect width="24" height="24" fill="#000" fill-opacity="0"/><path fill="#d97757" fill-rule="evenodd" d="${CRAB_PATH}"/></g></svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><g><title>${tipEsc(tip)}</title><rect width="24" height="24" fill="#000" fill-opacity="0"/><g fill="none" stroke="${INK}" color="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ABACUS}</g></g></svg>`
 
 const MODS: readonly Mod[] = [
   { name: 'cache-clock', title: 'Cache Clock', what: 'Counts down until the cache goes cold', hide: true, ask: false, tip: '/cacheclock to show or hide' },
@@ -697,13 +700,8 @@ export const register: Register = on => {
       const ai = AI[m.name]
       // Ramzi's patch: after the name, a crab for a mod that spends AI tokens or an abacus for one that is
       // 100% deterministic, with what it costs on hover (the engine's hover reveal, theme colours).
-      // Ramzi's patch: the tip is an unkeyed hidden Box inside the mark's own keyed Box, so the engine
-      // reveals it only while the pointer is on the mark itself (its nearest keyed Box). It is absolute,
-      // so it paints over the rows without pushing them, and the eye and switch hit layers (relative
-      // Boxes drawn after the title) paint over it. It opens downward, starts at the text column's left
-      // (a negative left of the title's length plus the mark's margin) and is as wide as the text
-      // column, so it never reaches the controls. The hidden Box must stay unkeyed: the engine refuses
-      // a hover target that is itself drawn hidden.
+      // Ramzi's patch: what the mark costs is its picture's own tooltip (aiSvg), never a Box revealed on
+      // hover over the rows below (Build-13).
       const title =
         drawn && ai ? (
           <Box key={`title-${m.name}`} flexDirection="row" alignItems="center">
@@ -711,12 +709,7 @@ export const register: Register = on => {
               {m.title}
             </Text>
             <Box key={`ai-${m.name}`} position="relative" flexShrink={0} marginLeft={1}>
-              <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} />
-              <Box display="none" hover={{ display: 'flex' }} position="absolute" top={1} left={-(m.title.length + 1)} width={width} backgroundColor="text" paddingX={1}>
-                <Text color="inverseText" wrap="wrap">
-                  {ai.tip}
-                </Text>
-              </Box>
+              <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses, ai.tip)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} isInteractive />
             </Box>
           </Box>
         ) : (

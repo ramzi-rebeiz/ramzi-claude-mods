@@ -6,7 +6,7 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { loadGraph, loadPrs, loadRepos, noteEdit } from './load'
 import { OFF_LINE, renderBand, renderPane } from './pane'
-import { appendLog, endPane, findPaths, inVsCode, loadCloud, markPane, PANE_START_DELAY_MS, readSwitches, servePane, startPane } from './platform'
+import { appendLog, endPane, findPaths, inVsCode, loadCloud, markPane, paneStartDelay, readSwitches, servePane, startPane } from './platform'
 import { pick, pickCommit, press, toggleMenu } from './press'
 import { TITLE, get, run, set } from './state'
 
@@ -123,7 +123,7 @@ export const register: Register = on => {
       await startPane($, NAME, 'git', await $.session.id().catch(() => '')).catch(err => log($, 'pane start', err))
       await readSwitch($)
       // After the Mods pane, whose tab is the left-most (Mods-2).
-      $.clock.after(PANE_START_DELAY_MS, () => {
+      $.clock.after(paneStartDelay(NAME), () => {
         if (!off) void openPane($).catch(err => log($, 'open at start', err))
       })
       switchTimer?.cancel()

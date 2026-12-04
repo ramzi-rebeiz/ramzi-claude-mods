@@ -8,7 +8,7 @@ import type { Ci, CommitView, GraphRow, GraphView, LaneView, Picked, PrRow, PrSt
 import { BUTTON_PX } from './drawn'
 import { branchUrl, commitUrl, compareUrl, repoUrl } from './git'
 import { headlineText, laneLabel } from './graph'
-import { chipSvg, chipWidth, PILL_PX, pillSvg, pillWidth, ROW_PX, rowGlyphs, rowSvg, sliceWidth, type Tone } from './picture'
+import { countSvg, chipSvg, chipWidth, PILL_PX, pillSvg, pillWidth, ROW_PX, rowGlyphs, rowSvg, sliceWidth, type Tone } from './picture'
 import { clientOf, paneRows, tildePath } from './platform'
 import { agesText, ago, aheadText, behindText, ciMark, CIS, COLUMNS, REVIEW_LABEL, REVIEWS, tableRows } from './prs'
 import { get, run } from './state'
@@ -27,8 +27,6 @@ const ACCENT = '#d97757'
 const HOVER_TINT = '#8080801f'
 const PICK_TINT = '#d977572e'
 const LANE_TINT = '#8080802e'
-const TIP_BG = 'text'
-const TIP_INK = 'inverseText'
 
 // The Commit tab lists at most this many files; the diff under it has them all.
 const COMMIT_FILES = 40
@@ -77,12 +75,12 @@ type Ctx = {
 }
 
 // A control: on the desktop a drawn chip (style-guide.md, Buttons) with its two looks and a click layer
-// (hit.tsx posts { press: true }, which press.ts runs by this key) and a tooltip; in a cloud session,
+// (hit.tsx posts { press: true }, which press.ts runs by this key), and no hover tip (Build-13); in a cloud session,
 // which draws no Client, and on the terminal, a Button pressed by the same key. `word` is what a cloud
 // Button says a press does; the terminal shows the label, bracketed while lit. `flash` (a fill count) draws
 // the desktop chip's two pulses, new with each count; `blink` inverts the terminal's label (a cloud
 // Button's word takes a dot) while the timers in press.ts hold it on.
-function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: string; tip?: string; right?: boolean; flash?: number; blink?: boolean } = {}): RenderElement {
+function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: string; flash?: number; blink?: boolean } = {}): RenderElement {
   const { Box, Text, Button } = c.els
   const { Svg, Client } = c
   if (c.desk && Svg && Client) {
@@ -100,13 +98,6 @@ function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: 
         <Box position="absolute" top={0} left={0} right={0} bottom={0}>
           <Client key={key} module="./hit.tsx" props={{ id: key }} width="100%" height="100%" />
         </Box>
-        {o.tip ? (
-          <Box display="none" hover={{ display: 'flex' }} position="absolute" top={1} {...(o.right ? { right: 0 } : { left: 0 })} width={Math.max(16, Math.min(36, c.cols - 2))} backgroundColor={TIP_BG} paddingX={1}>
-            <Text color={TIP_INK} wrap="wrap">
-              {o.tip}
-            </Text>
-          </Box>
-        ) : null}
       </Box>
     )
   }
@@ -126,6 +117,21 @@ function control(c: Ctx, key: string, label: string, o: { lit?: boolean; word?: 
 
 // A pill: on the desktop a picture filled faintly in its colour (picture.ts); elsewhere its word in the
 // colour, a faint one dimmed.
+// Ramzi's patch: a count with a tooltip saying what it counts. On the desktop a countSvg picture whose
+// <title> is the browser's own tooltip, never a Box revealed on hover (Build-13); elsewhere the text.
+const AMBER: Tone = { light: '#9a6700', dark: '#d29922' }
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+const aheadTip = (n: number, branch: string, base: string) => `${plural(n, 'commit')} on ${branch} that ${base} doesn't have yet`
+const behindTip = (n: number, branch: string, base: string) => `${plural(n, 'commit')} on ${base} that ${branch} doesn't have yet; rebase or merge ${base} to catch up`
+function count(c: Ctx, key: string, text: string, tip: string, tone: Tone, small = false): RenderElement {
+  const { Text } = c.els
+  if (c.desk && c.Svg) {
+    const p = countSvg(text, tone, tip, small ? 11.5 : 13)
+    return <c.Svg key={`${key}:${text}`} source={p.source} alt={tip} width={p.w} height={p.h} isInteractive />
+  }
+  return tone === AMBER ? <Text color={BUSY}>{text}</Text> : <Text dimColor>{text}</Text>
+}
+
 function pill(c: Ctx, key: string, label: string, tone: Tone): RenderElement {
   const { Box, Text } = c.els
   if (c.desk && c.Svg)
@@ -167,7 +173,7 @@ async function tabStrip($: EngineInterface, c: Ctx, tab: Tab): Promise<RenderEle
           {control(c, 'tab-graph', 'Graph', { lit: tab === 'graph', word: 'Show the graph' })}
           {control(c, 'tab-commit', 'Commit', { lit: tab === 'commit', word: 'Show the commit', flash: flash.live ? flash.n : 0, blink: await get($, 'blink') })}
         </Box>
-        {control(c, 'refresh', '↻ Refresh', { word: 'Refresh', tip: 'git fetch, then read the graph and the PRs again', right: true })}
+        {control(c, 'refresh', '↻ Refresh', { word: 'Refresh' })}
       </Box>
       {note ? (
         <Text dimColor wrap="wrap">
@@ -203,8 +209,11 @@ function laneRow(c: Ctx, g: GraphView, l: LaneView, lit: boolean): RenderElement
   const narrow = tight(c)
   const head = l.name === g.branch
   const label = laneLabel(l, g.base)
-  // What the lane says beside its name: wide, "from master · 2 ahead"; narrow, "↑2".
-  const detail = l.kind === 'main' ? '' : l.done ? doneWord(l) : narrow ? `↑${l.ahead}` : `${label} · ${l.ahead} ahead${l.older ? ` · ${l.older} older not drawn` : ''}`
+  // What the lane says beside its name: wide, "from master · ↑2 ahead"; narrow, "↑2". The count
+  // carries its tooltip.
+  const live = l.kind !== 'main' && !l.done
+  const detail = l.kind === 'main' ? '' : l.done ? doneWord(l) : narrow ? '' : `${label} · `
+  const more = live && !narrow && l.older ? ` · ${l.older} older not drawn` : ''
   const pr = l.pr ? (narrow || l.pr.state !== 'OPEN' ? `#${l.pr.number}` : `#${l.pr.number} ${REVIEW_LABEL[l.pr.review].toLowerCase()}`) : ''
   return (
     <Box key={`lane:${l.name}`} flexDirection="row" alignItems="center" gap={1} width={c.cols} backgroundColor={lit ? LANE_TINT : undefined} height={1}>
@@ -215,9 +224,11 @@ function laneRow(c: Ctx, g: GraphView, l: LaneView, lit: boolean): RenderElement
           {head ? <Text dimColor>{narrow ? ' ◂' : '  ◂ checked out'}</Text> : null}
         </Text>
       </Box>
-      {detail ? (
-        <Box flexShrink={0} height={1}>
-          <Text dimColor wrap="truncate-end">{detail}</Text>
+      {detail || live ? (
+        <Box flexShrink={0} flexDirection="row" alignItems="center" height={1}>
+          {detail ? <Text dimColor>{detail}</Text> : null}
+          {live ? count(c, `lane-ahead:${l.name}`, narrow ? `↑${l.ahead}` : `↑${l.ahead} ahead`, aheadTip(l.ahead, l.name, g.base), GREY) : null}
+          {more ? <Text dimColor>{more}</Text> : null}
         </Box>
       ) : null}
       {l.pr ? <Box flexShrink={0} height={1}>{link(c, `lane-pr:${l.name}`, l.pr.url, pr, prColor(l.pr.state))}</Box> : null}
@@ -448,10 +459,8 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
       </Box>
       {hl ? (
         <Box flexShrink={0} flexDirection="row" gap={1} height={1}>
-          <Text dimColor>{narrow ? `↑${hl.ahead}` : `↑${hl.ahead} ahead`}</Text>
-          <Text color={hl.behind > 0 ? BUSY : undefined} dimColor={hl.behind === 0}>
-            {narrow ? `↓${hl.behind}` : `↓${hl.behind} behind ${g.base}`}
-          </Text>
+          {count(c, 'head-ahead', narrow ? `↑${hl.ahead}` : `↑${hl.ahead} ahead`, aheadTip(hl.ahead, g.branch, g.base), GREY)}
+          {count(c, 'head-behind', narrow ? `↓${hl.behind}` : `↓${hl.behind} behind ${g.base}`, behindTip(hl.behind, g.branch, g.base), hl.behind > 0 ? AMBER : GREY)}
         </Box>
       ) : (
         <Box flexShrink={1} overflow="hidden" height={1}>
@@ -470,9 +479,9 @@ async function graphTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
   // An additive switch carries its count in its label, on or off.
   out.push(
     <Box key="switches" flexDirection="row" alignItems="center" gap={1} flexWrap="wrap" width={c.cols}>
-      {control(c, 'follow', 'Follow edits', { lit: follow, word: follow ? 'Stop following edits' : 'Follow edits', tip: 'On: the graph shows the repo Claude last edited in this chat, and comes back to it when edits land' })}
-      {g.others || showAll ? control(c, 'show-all', `Others' branches · ${g.others}`, { lit: showAll, word: showAll ? 'Show only mine' : `Show others' branches (${g.others})`, tip: showAll ? 'Showing other people\'s branches too; press to show only yours, main and the view branches' : `${g.others} branches of other people are hidden; press to show them` }) : null}
-      {folded || showDone ? control(c, 'show-done', `Merged · ${showDone ? g.lanes.filter(l => l.done).length : folded}`, { lit: showDone, word: showDone ? 'Fold merged branches' : `Show merged branches (${folded})`, tip: showDone ? 'Branches whose PR merged or closed are drawn dimmed; press to fold them away' : `${folded} branches whose PR merged or closed are folded away; press to draw them dimmed` }) : null}
+      {control(c, 'follow', 'Follow edits', { lit: follow, word: follow ? 'Stop following edits' : 'Follow edits' })}
+      {g.others || showAll ? control(c, 'show-all', `Others' branches · ${g.others}`, { lit: showAll, word: showAll ? 'Show only mine' : `Show others' branches (${g.others})` }) : null}
+      {folded || showDone ? control(c, 'show-done', `Merged · ${showDone ? g.lanes.filter(l => l.done).length : folded}`, { lit: showDone, word: showDone ? 'Fold merged branches' : `Show merged branches (${folded})` }) : null}
       <Box flexGrow={1} />
       <Text dimColor wrap="truncate-end">{at ? `read ${ago(at, c.now)} ago` : ''}</Text>
     </Box>,
@@ -554,12 +563,12 @@ function prCard(c: Ctx, row: PrRow): RenderElement {
         ) : null}
         {behind ? (
           <Box flexShrink={0} height={1}>
-            <Text size={small} color={BUSY}>{behind}</Text>
+            {count(c, `pr-behind:${id}`, behind, behindTip(row.behind ?? 0, row.head, row.base), AMBER, true)}
           </Box>
         ) : null}
         {ahead ? (
           <Box flexShrink={0} height={1}>
-            <Text size={small} dimColor>{ahead}</Text>
+            {count(c, `pr-ahead:${id}`, ahead, aheadTip(row.ahead ?? 0, row.head, row.base), GREY, true)}
           </Box>
         ) : null}
         <Box flexGrow={1} />
@@ -606,7 +615,7 @@ async function prsTab($: EngineInterface, c: Ctx): Promise<RenderElement[]> {
           <Select key="f-repo" label="Repo" options={[{ value: '', label: 'All' }, ...repoNames.map(s => ({ value: s, label: s.split('/')[1] ?? s }))]} value={filters.repo} onSelect={() => undefined} />
           <Select key="f-review" label="Review" options={[{ value: '', label: 'All' }, ...REVIEWS.map(r => ({ value: r, label: REVIEW_LABEL[r] }))]} value={filters.review} onSelect={() => undefined} />
           <Select key="f-ci" label="CI" options={[{ value: '', label: 'All' }, ...CIS.map(s => ({ value: s, label: s === 'none' ? 'no checks' : s }))]} value={filters.ci} onSelect={() => undefined} />
-          {narrowed ? control(c, 'clear', 'Clear', { word: 'Clear the search', tip: 'Clear the search and every filter', right: true }) : null}
+          {narrowed ? control(c, 'clear', 'Clear', { word: 'Clear the search' }) : null}
         </Box>
       ) : null}
       <Box key="sort-group" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>

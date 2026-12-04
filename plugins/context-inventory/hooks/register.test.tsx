@@ -78,8 +78,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const opened: string[] = []
     const clock = setup(on, {}, opened, [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    // The pane opens PANE_START_DELAY_MS after the start, behind the Mods pane.
-    await clock.advance(1000)
+    // The pane opens at its place in PANE_ORDER after the start, behind the Mods pane.
+    await clock.advance(2000)
 
     // A loose signature: the full tool-input union is too heavy for tsc here.
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
@@ -262,8 +262,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const up = new Set<string>()
     const clock = setup(on, files, opened, [], up)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    // The pane opens PANE_START_DELAY_MS after the start, behind the Mods pane.
-    await clock.advance(1000)
+    // The pane opens at its place in PANE_ORDER after the start, behind the Mods pane.
+    await clock.advance(2000)
     expect(MARK in files, 'open at start, marked').toBe(true)
     // The tab's ✕, then the next poll.
     up.delete('context-inventory')

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { PANE_START_DELAY_MS } from './platform'
+import { PANE_START_DELAY_MS, paneStartDelay } from './platform'
 
 /** The `on` a test body is handed. */
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
@@ -179,8 +179,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`two helpers get live cards, then both are done (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { agents, statuses, opened, clock } = rig(on, {})
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    // The pane opens PANE_START_DELAY_MS after the start, behind the Mods pane.
-    await clock.advance(1000)
+    // The pane opens at its place in PANE_ORDER after the start, behind the Mods pane.
+    await clock.advance(2000)
     // A plain signature: the connector-typed one is too deep for tsc.
     const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
 
@@ -715,7 +715,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(opened, 'not open right after the start').not.toContain('tasks-agents')
     expect(shown(files), 'and no marker').toBe(false)
-    await clock.advance(PANE_START_DELAY_MS - 1)
+    await clock.advance(paneStartDelay('tasks-and-agents') - 1)
     expect(opened, 'still shut just before the delay').not.toContain('tasks-agents')
     await clock.advance(1)
     expect(opened.filter(id => id === 'tasks-agents').length, 'open once the delay has passed').toBe(1)

@@ -57,19 +57,16 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 
 ## Tooltips
 
-- A button in a pane has one, shown only while the pointer is on the control itself (a hidden Box
-  under the control's keyed Box, revealed by `hover={{ display: 'flex' }}`; no hook runs).
+- **A tooltip never moves anything and never covers anything the pointer may want next** (Ramzi,
+  2026-12-03, after Git's hover cards and chip tips did both), so never a Box revealed on hover
+  (Build-13 in [building.md](building.md) says why).
+- **Use the browser's own tooltip:** the `<title>` of an Svg drawn `isInteractive` (Git's
+  `countSvg`). It floats over the page, moves nothing and goes when the pointer leaves.
+- **A clickable control gets no tooltip:** its click layer lies over its picture and takes the
+  pointer first, so a `<title>` there never shows. Its label says what it does instead, and a
+  cloud Button's word what a press does.
 - Not in the band above the prompt: there the app drew tooltips offset above the band. A band
   control's look under the pointer is its cue.
-- Draw it absolute, in the theme's inverse colours (`backgroundColor="text"`, text
-  `color="inverseText"`), over the rows around it, never pushing rows down and never covered by
-  another control (draw it last).
-- It wraps within the room between its control and the pane's edge; it never runs past the edge.
-  A path is the one exception: cut it at its start (`truncate-start`) to keep its own name.
-
-- **A right-click opens a one-row menu right under the row clicked** (File Tree's GitHub link, Git's
-  commit actions): Links that open GitHub, chips for the rest, ✕ to close it. Where there is no right
-  click (the terminal, a cloud session), the row's press picks it and opens the same row.
 
 ## Lists and records
 
