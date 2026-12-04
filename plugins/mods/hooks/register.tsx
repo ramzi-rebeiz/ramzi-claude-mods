@@ -133,9 +133,12 @@ type Row = Mod & { switchable: boolean; chatOnly: boolean; via: 'file' | 'plugin
 // 2026-11-29. None calls a model itself ($.model.*); a mod spends tokens only by adding text Claude
 // reads (a tool's definition, a note on the prompt, a line in a subagent's brief) or by asking it
 // to call a tool. A mod not listed shows no mark: nobody has audited it.
-const AI: Record<string, { uses: boolean; tip: string }> = {
+// Ramzi's patch: `crabs` draws that many crabs for a mod that spends a lot (Tasks and Agents, three);
+// one when absent.
+const AI: Record<string, { uses: boolean; tip: string; crabs?: number }> = {
   'tasks-and-agents': {
     uses: true,
+    crabs: 3,
     tip: 'Uses AI tokens. Its step tool (~175 tokens of definition; ~345 with its plan tool outside the desktop app) goes with every request Claude makes: each step of a reply, in the main chat and in each subagent; mostly cached, billed at a tenth. Each subagent gets a ~55-token line asking it to report progress and name its steps, then ~50 tokens per report. Off: none of this.',
   },
   'file-tree': {
@@ -154,13 +157,20 @@ const AI: Record<string, { uses: boolean; tip: string }> = {
 const CRAB_PATH = 'M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z'
 const ABACUS = '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18"/><circle cx="8" cy="9" r="1.35" fill="currentColor"/><circle cx="12" cy="9" r="1.35" fill="currentColor"/><circle cx="15" cy="15" r="1.35" fill="currentColor"/><circle cx="7" cy="15" r="1.35" fill="currentColor"/><circle cx="17" cy="9" r="1.35" fill="currentColor"/>'
 // Ramzi's patch: the mark carries what it costs as its tooltip (withTip, drawn.ts).
-const aiSvg = (uses: boolean, tip: string) =>
-  withTip(
+// The crabs sit side by side in one picture, so the whole set carries one tooltip.
+const CRAB_PX = 16
+const CRAB_GAP = 2
+const aiWidth = (uses: boolean, crabs = 1) => (uses ? crabs * CRAB_PX + (crabs - 1) * CRAB_GAP : CRAB_PX)
+const aiSvg = (uses: boolean, tip: string, crabs = 1) => {
+  const w = aiWidth(uses, crabs)
+  const crab = (i: number) => `<svg x="${i * (CRAB_PX + CRAB_GAP)}" y="0" width="${CRAB_PX}" height="${CRAB_PX}" viewBox="0 0 24 24"><path fill="#d97757" fill-rule="evenodd" d="${CRAB_PATH}"/></svg>`
+  return withTip(
     uses
-      ? `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="#d97757" fill-rule="evenodd" d="${CRAB_PATH}"/></svg>`
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${CRAB_PX}" viewBox="0 0 ${w} ${CRAB_PX}">${Array.from({ length: crabs }, (_, i) => crab(i)).join('')}</svg>`
       : `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${INK}" color="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ABACUS}</svg>`,
     tip,
   )
+}
 
 const MODS: readonly Mod[] = [
   { name: 'cache-clock', title: 'Cache Clock', what: 'Counts down until the cache goes cold', hide: true, ask: false, tip: '/cacheclock to show or hide' },
@@ -717,12 +727,12 @@ export const register: Register = on => {
               {m.title}
             </Text>
             <Box key={`ai-${m.name}`} position="relative" flexShrink={0} marginLeft={1}>
-              <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses, ai.tip)} alt={ai.uses ? 'uses AI tokens' : '100% deterministic'} width={16} height={16} isInteractive />
+              <Svg key={`ai-icon-${m.name}`} source={aiSvg(ai.uses, ai.tip, ai.crabs)} alt={ai.uses ? `uses ${(ai.crabs ?? 1) > 1 ? 'a lot of ' : ''}AI tokens` : '100% deterministic'} width={aiWidth(ai.uses, ai.crabs)} height={16} isInteractive />
             </Box>
           </Box>
         ) : (
           <Text bold dimColor={off} wrap="truncate-end">
-            {fit(ai ? `${m.title} ${ai.uses ? '✦ AI' : '≡ no AI'}` : m.title)}
+            {fit(ai ? `${m.title} ${ai.uses ? `${'✦'.repeat(ai.crabs ?? 1)} AI` : '≡ no AI'}` : m.title)}
           </Text>
         )
       const about = (
