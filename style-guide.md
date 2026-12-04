@@ -88,8 +88,8 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   card tints under the pointer.
 - **A pill marks a state**: a small rounded picture filled faintly in its colour, its word in the
   colour, with an ink for light mode and one for dark (Git's `pillSvg`). Git's commit branches take
-  it too. A PR's state takes Claude Code's own sidebar words and colours: Changes requested red,
-  Ready green, Approved green, Draft grey.
+  it too. A PR's state takes GitHub's own merge-box words and colours: Changes requested red,
+  Approval required amber, Changes approved green, Draft grey.
 - **Search, filters and sort sit above the list, never on column headers.** The Search box has a row
   of its own and matches every column; `column:text` narrows to one and a figure column takes `<` or
   `>` (`age:>7`), said briefly in its placeholder and nowhere else. Under it, one row of controls

@@ -65,7 +65,7 @@ for (const r of tableRows(rows, { query: '', filters: { repo: '', review: '', ci
   console.log(`  [${REVIEW_LABEL[r.review]}] ${r.title}  #${r.number}`)
   console.log(`      ${[`${r.repo} › ${r.head}`, ciMark(r.ci), behindText(r), aheadText(r), agesText(r, now)].filter(Boolean).join('  ')}\n`)
 }
-console.log(`\nfiltered "review:changes": ${tableRows(rows, { query: 'review:changes', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => `#${r.number}`).join(' ')}`)
+console.log(`\nfiltered "review:requested": ${tableRows(rows, { query: 'review:requested', filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => `#${r.number}`).join(' ')}`)
 
 const top = graph.rows.find(r => r.files.length)
 if (top) {

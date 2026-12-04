@@ -225,7 +225,7 @@ test('the PRs list filters on every column and sorts by any, either way', async 
   const q = (query: string) => tableRows(rows, { query, filters: { repo: '', review: '', ci: '' }, sort: DEFAULT_SORT, now }).map(r => r.number)
   expect(q('billing'), 'plain text matches the About column').toEqual([9])
   expect(q('x-ramzi-2'), 'and the branch').toEqual([2])
-  expect(q('review:changes'), 'column:text narrows one column').toEqual([2])
+  expect(q('review:requested'), 'column:text narrows one column').toEqual([2])
   expect(q('ci:pass'), 'the CI column').toEqual([1])
   expect(q('age:>5'), 'a figure column compares').toEqual([9])
   expect(q('behind:>0'), 'behind main').toEqual([2])
