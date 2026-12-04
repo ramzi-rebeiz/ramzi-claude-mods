@@ -64,8 +64,11 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
   2. **It never traps the pointer.** It shows only while the pointer is on what it explains, goes
      the moment the pointer leaves, and the pointer always reaches whatever is under or beside it.
 - **How, in this engine** (Build-13 in [building.md](building.md) says why):
-  - A mark that is not clickable: the `<title>` of an Svg drawn `isInteractive` (Git's
-    `countSvg`, the Mods pane's token mark).
+  - **The one tooltip, for anything not clickable:** `withTip` in `drawn.ts`, every mod's copy
+    the same. It gives a picture the browser's own tooltip, drawn `isInteractive`: Ramzi's
+    choice for its colour, its quiet look and its reach past a skinny pane (Git's counts, the
+    Mods pane's token mark). The browser waits about half a second before showing it; no mod
+    can make it instant.
   - A clickable control, whose click layer takes the pointer before any `<title>`: a hint in room
     already there, shown while the pointer is on the control (File Tree's header row; Git's tab
     strip, through `hit.tsx`'s `{ over }`).

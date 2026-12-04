@@ -1,7 +1,7 @@
 // The pictures the Git pane draws: one row's slice of the graph (an SVG on the desktop, glyphs on the
 // terminal), from the segments graph.ts lays out, the rounded chip buttons (drawn.ts's outline), and the
 // pills that mark a PR's review state and a commit's branches.
-import { BUTTON_PX, outline, textPx } from './drawn'
+import { BUTTON_PX, outline, textPx, withTip } from './drawn'
 import type { Seg } from '../types'
 
 // A lane's column is this wide and a row this tall, in CSS px: the desktop draws a row 24 px tall.
@@ -87,14 +87,12 @@ const PILL_PAD = 7
 export const pillWidth = (label: string) => Math.ceil(textPx(label, 11)) + PILL_PAD * 2
 // A small rounded pill, filled faintly in its colour, its word in the colour: a PR's review state, a
 // commit's branch.
-// Ramzi's patch: a count (↑2, ↓67 behind main) as text in a picture with its own <title>, drawn
-// interactive, so the app shows the title as the browser's own tooltip: it floats over the page,
-// moves nothing and covers nothing clickable (Build-13 in building.md). A clear rect under the text
-// takes the pointer over the whole count, not only its glyphs.
+// Ramzi's patch: a count (↑2, ↓67 behind main) as text in a picture carrying its tooltip (withTip,
+// drawn.ts).
 export function countSvg(text: string, tone: Tone, tip: string, size: number): { source: string; w: number; h: number } {
   const w = Math.ceil(textPx(text, size)) + 2
   const h = Math.round(size * 1.5)
-  const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><style>.t{fill:${tone.light}}@media (prefers-color-scheme: dark){.t{fill:${tone.dark}}}</style><g><title>${esc(tip)}</title><rect x="0" y="0" width="${w}" height="${h}" fill="#000" fill-opacity="0"/><text class="t" x="1" y="${(h * 0.72).toFixed(1)}" font-family="${FONT}" font-size="${size}" textLength="${(w - 2).toFixed(1)}" lengthAdjust="spacing">${esc(text)}</text></g></svg>`
+  const source = withTip(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><style>.t{fill:${tone.light}}@media (prefers-color-scheme: dark){.t{fill:${tone.dark}}}</style><text class="t" x="1" y="${(h * 0.72).toFixed(1)}" font-family="${FONT}" font-size="${size}" textLength="${(w - 2).toFixed(1)}" lengthAdjust="spacing">${esc(text)}</text></svg>`, tip)
   return { source, w, h }
 }
 

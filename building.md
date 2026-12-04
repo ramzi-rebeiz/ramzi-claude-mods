@@ -80,7 +80,7 @@ Tooltips). A Box revealed in the flow reflows the pane. One drawn `position="abs
 pointer, its parent's (the engine's `position` doc), so it keeps its control hovered and blocks hover
 and clicks on whatever it covers: Git's hover cards and chip tips did both. An Svg drawn
 `isInteractive` renders in a sandboxed frame whose `<title>` the browser shows as its own tooltip,
-over everything and moving nothing; give it a clear `<rect>` under the text so the whole mark takes
-the pointer. A Client click layer over a picture takes the pointer before that title, so a clickable
+over everything and moving nothing: `withTip` (`drawn.ts`) builds it, with a clear rect so the
+whole picture takes the pointer. A Client click layer over a picture takes the pointer before that title, so a clickable
 control's tip goes in room already there, on the layer's report of the pointer (`hit.tsx`'s
 `{ over }`, File Tree's `button.tsx`).

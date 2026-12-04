@@ -215,20 +215,33 @@ export const PANE_ORDER: readonly { name: string; pane: string }[] = [
   { name: 'context-inventory', pane: 'context-inventory' },
 ]
 export const PANE_TURN_STEP_MS = 100
-export const PANE_TURN_CAP_MS = 4000
+export const PANE_TURN_CAP_MS = 6000
+// The mods this machine's settings.json enables, by plugin name (enabledPlugins' "<name>@<market>").
+async function enabledMods($: EngineInterface): Promise<Set<string>> {
+  try {
+    const on = (JSON.parse(String(await $.fs.read(`${claudeDirOf($)}/settings.json`))) as { enabledPlugins?: Record<string, unknown> }).enabledPlugins ?? {}
+    return new Set(Object.keys(on).filter(k => on[k] === true).map(k => k.split('@')[0] ?? k))
+  } catch {
+    return new Set()
+  }
+}
 // Resolves when it is this mod's turn to open its pane at a session's start: from
-// PANE_START_DELAY_MS on, once the Mods pane and the pane of every mod before it in PANE_ORDER that
-// is not switched off are open. Without the Mods pane (no Mods mod, a test of one mod) it does not
-// wait; a mod before it that never opens (disabled, not installed) holds it PANE_TURN_CAP_MS at most.
+// PANE_START_DELAY_MS on, once every mod before it in PANE_ORDER that settings.json enables and
+// switches.json does not switch off has marked its pane shown in this session (markPane). It reads
+// the markers, not $.ui.panes(), which lists only this plugin's own panes (Git 0.8.0 opened last).
+// A mod before it that never opens holds it PANE_TURN_CAP_MS at most; with no session id it does
+// not wait.
 export function paneTurn($: EngineInterface, name: string): Promise<void> {
   return new Promise<void>(resolve => {
     const at = Math.max(0, PANE_ORDER.findIndex(p => p.name === name))
     let waited = 0
     const ready = async () => {
-      const open = new Set((await $.ui.panes().catch(() => [])).map(p => p.id))
-      if (!open.has('mods')) return true
+      if (!paneSid || at === 0) return true
+      const enabled = await enabledMods($)
       const off = (await readSwitches($)) ?? {}
-      return PANE_ORDER.slice(0, at).every(p => off[p.name] === false || open.has(p.pane))
+      const before = PANE_ORDER.slice(0, at).filter(p => enabled.has(p.name) && off[p.name] !== false)
+      for (const p of before) if (!(await $.fs.exists(paneFile($, 'shown', p.name, paneSid)).catch(() => false))) return false
+      return true
     }
     const tick = () => {
       void ready().then(

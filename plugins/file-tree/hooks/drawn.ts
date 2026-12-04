@@ -38,6 +38,16 @@ const ASCII_EM = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,27
 const SYSTEM_SANS = 1.05
 
 // The width in px of `s` in the system sans at `size` px; a character outside ASCII counts as a digit.
+// Ramzi's patch: the one tooltip every mod draws (style-guide.md's Tooltips). It wraps a picture's
+// markup so the picture carries `tip` as its <title>, over a clear rect so the whole picture takes
+// the pointer; draw the Svg with `isInteractive`, and the app shows the title as the browser's own
+// tooltip: over everything, cut by no pane, moving nothing, gone when the pointer leaves. The
+// browser waits about half a second before showing it; no mod can change that.
+export function withTip(svg: string, tip: string): string {
+  const title = tip.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  return svg.replace(/^(<svg[^>]*>)/, `$1<g><title>${title}</title><rect width="100%" height="100%" fill="#000" fill-opacity="0"/>`).replace(/<\/svg>\s*$/, '</g></svg>')
+}
+
 export function textPx(s: string, size: number): number {
   return [...s].reduce((n, ch) => n + (ASCII_EM[ch.charCodeAt(0) - 32] ?? 556), 0) / 1000 * size * SYSTEM_SANS
 }
