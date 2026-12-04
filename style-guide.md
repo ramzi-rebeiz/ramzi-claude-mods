@@ -99,8 +99,9 @@ Mods-7 in [CLAUDE.md](CLAUDE.md) says when to read it and when to add to it.
 - **A pill marks a state**: a small rounded picture filled faintly in its colour, its word in the
   colour, with an ink for light mode and one for dark (Git's `pillSvg`). Git's commit branches take
   it too. A PR's state takes GitHub's own merge-box words, and its colour says whose move it is:
-  red yours (Changes requested), amber the reviewer's (Approval required; Re-review requested,
-  where GitHub still says Changes requested though a review is requested again), green nobody's
+  red yours (Changes requested), amber the reviewer's (Approval required in GitHub's attention amber;
+  Re-review requested in its orange-amber, where GitHub still says Changes requested though a
+  review is requested again), green nobody's
   (Changes approved), Draft grey.
 - **Search, filters and sort sit above the list, never on column headers.** The Search box has a row
   of its own and matches every column; `column:text` narrows to one and a figure column takes `<` or

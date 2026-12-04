@@ -39,7 +39,9 @@ const GREEN: Tone = { light: '#1a7f37', dark: '#3fb950' }
 const REVIEW_TONE: Record<Review, Tone> = {
   approved: GREEN,
   'changes asked': { light: '#cf222e', dark: '#f85149' },
-  're-review': { light: '#9a6700', dark: '#d29922' },
+  // Two of GitHub's warm colours, told apart: its orange-amber for a PR sent back to the reviewer, its
+  // attention amber for one waiting on a first review.
+  're-review': { light: '#bc4c00', dark: '#db6d28' },
   waiting: { light: '#9a6700', dark: '#d29922' },
   draft: { ...GREY, faint: true },
 }

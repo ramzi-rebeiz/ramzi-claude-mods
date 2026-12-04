@@ -9,6 +9,7 @@
 import type { Io } from './git'
 
 type Made = { url: string; sid: string; at: string }
+const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g
 
 // The PR-creation records among grep's whole lines, the earliest per PR.
 export function parseCreated(text: string): Map<string, { sid: string; at: string }> {
@@ -21,12 +22,17 @@ export function parseCreated(text: string): Map<string, { sid: string; at: strin
     } catch {
       continue
     }
-    const o = r as { sessionId?: unknown; timestamp?: unknown; toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } } }
+    const o = r as { sessionId?: unknown; timestamp?: unknown; toolUseResult?: { stdout?: unknown; gitOperation?: { pr?: { url?: unknown; action?: unknown } } } }
     const pr = o.toolUseResult?.gitOperation?.pr
     if (!pr || pr.action !== 'created' || typeof pr.url !== 'string' || typeof o.sessionId !== 'string') continue
-    const made: Made = { url: pr.url, sid: o.sessionId, at: typeof o.timestamp === 'string' ? o.timestamp : '' }
-    const had = out.get(made.url)
-    if (!had || (made.at && (!had.at || made.at < had.at))) out.set(made.url, { sid: made.sid, at: made.at })
+    // One command can open several PRs (two `gh pr create` in one Bash call), and the record names only
+    // the last; every PR link the command printed is one it opened (docker-containers #168).
+    const printed = typeof o.toolUseResult?.stdout === 'string' ? o.toolUseResult.stdout.match(PR_URL) ?? [] : []
+    for (const url of new Set([pr.url, ...printed])) {
+      const made: Made = { url, sid: o.sessionId, at: typeof o.timestamp === 'string' ? o.timestamp : '' }
+      const had = out.get(made.url)
+      if (!had || (made.at && (!had.at || made.at < had.at))) out.set(made.url, { sid: made.sid, at: made.at })
+    }
   }
   return out
 }

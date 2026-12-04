@@ -50,7 +50,8 @@ doubt.
 
 **Mods-4. One version, written in two places, raised together.** A release raises the version in
 the mod's `.claude-plugin/plugin.json` and its entry in `.claude-plugin/marketplace.json`, and
-its commit message names each mod's new version and what changed in it.
+its commit message names each mod's new version and what changed in it. `scripts/bump-version.py
+<mod>:<x.y.z> ...` raises both together.
 
 **Mods-5. Release in this order, and check every copy.** Commit, push (the hook checks first),
 then `claude plugin marketplace update ramzi-claude-mods` and `claude plugin update
