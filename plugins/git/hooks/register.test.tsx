@@ -76,7 +76,7 @@ function world(on: On, w: World) {
   on('session.id', () => ({ value: 'sid' }))
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('ui.open', (_$, e) => {
-    w.opened.push(e.id)
+    w.opened.push(e.focus ? `front:${e.id}` : e.id)
     w.up.add(e.id)
     return { value: { isPlaced: true } }
   })
@@ -480,6 +480,30 @@ test('a cloud session draws no Client: every control is a Button saying what it 
   await ui.press({ key: 'tab-prs' })
   await clock.settle()
   expect(has(await drawn(ui), '2 open PRs of yours'), 'and it works').toBe(true)
+})
+
+// Ramzi's patch: Git's pane is the one in front once a session's panes are open (FRONT_ORDER): it takes
+// the front after its own open, and takes it back each time a later mod's pane opens (its marker),
+// until every enabled pane is open.
+test('at the start the Git pane keeps the front while the later panes open', { timeoutMs: 30000 }, async ($, on) => {
+  const w = fresh()
+  w.files[`${HOME}/.claude/settings.json`] = JSON.stringify({ enabledPlugins: { 'mods@m': true, 'git@m': true, 'file-tree@m': true, 'context-inventory@m': true } })
+  const clock = world(on, w)
+  await $.session.start({ source: 'startup', cwd: HOME, surface: 'desktop', isInteractive: true } as never)
+  await clock.advance(1000)
+  await clock.settle()
+  const fronts = () => w.opened.filter(o => o === 'front:git').length
+  expect(w.opened.slice(0, 2), 'opened, then brought to the front').toEqual(['git', 'front:git'])
+  w.files[`${HOME}/.claude/mods/.shown-file-tree-sid`] = ''
+  await clock.advance(500)
+  expect(fronts(), 'back in front after File Tree opened').toBe(2)
+  await clock.advance(2000)
+  expect(fronts(), 'no new pane: it leaves the front alone').toBe(2)
+  w.files[`${HOME}/.claude/mods/.shown-context-inventory-sid`] = ''
+  await clock.advance(500)
+  expect(fronts(), 'back in front after the last pane opened').toBe(3)
+  await clock.advance(20_000)
+  expect(fronts(), 'every pane is open: the watch is over').toBe(3)
 })
 
 test('in VS Code the mod is off and its pane never opens', { timeoutMs: 30000 }, async ($, on) => {

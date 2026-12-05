@@ -14,7 +14,11 @@ const keyOf = (files: Record<string, string>, path: string) =>
 let specs: { isDeferred?: boolean }[] = []
 
 /** Mocks every $ call the mod makes; `files` stands in for the disk. */
-function rig(on: On, files: Record<string, string>) {
+// Ramzi's patch: a chat this mod has started in before, unless newChat: a chat's first start switches
+// the mod off (offAtStart).
+const STARTED = '*/.claude/mods/.started-tasks-and-agents-sess1'
+function rig(on: On, files: Record<string, string>, newChat = false) {
+  if (!newChat && !(STARTED in files)) files[STARTED] = ''
   const ids = ['agent-a1', 'agent-a2', 'agent-a3']
   const agents: Agent[] = []
   const statuses: (string | undefined)[] = []
@@ -721,6 +725,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(opened.filter(id => id === 'tasks-agents').length, 'open once the delay has passed').toBe(1)
     expect(shown(files), 'and marked').toBe(true)
   })
+
+  // Ramzi's patch: a chat's first start switches this mod off and keeps every other switch; a later
+  // start of the same chat (a reload, a resume) finds its marker and leaves the switch as it is.
+  for (const again of [false, true]) {
+    test(`a chat's ${again ? 'later start leaves its switch alone' : 'first start switches it off: no pane'} (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const files: Record<string, string> = { '*/.claude/mods/switches.json': JSON.stringify({ 'tasks-and-agents': true, git: false }) }
+      const { opened, clock } = rig(on, files, !again)
+      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.advance(PANE_START_DELAY_MS + 1000)
+      const written = Object.keys(files).find(k => !k.startsWith('*') && k.endsWith('/.claude/mods/switches.json'))
+      const json = JSON.parse(files[written ?? '*/.claude/mods/switches.json'] ?? '{}') as Record<string, unknown>
+      expect(json, 'the switch, the others kept').toEqual({ 'tasks-and-agents': again, git: false })
+      expect(opened.includes('tasks-agents'), 'its pane').toBe(again)
+      expect(Object.keys(files).some(k => k.endsWith('/.started-tasks-and-agents-sess1')), 'the marker is left').toBe(true)
+    })
+  }
 
   test(`in a VS Code session it reads as off: no pane at the start (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}

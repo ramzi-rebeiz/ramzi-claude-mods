@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { MODS_FRONT_MS } from './platform'
+import { FRONT_POLL_MS, FRONT_WATCH_MS } from './platform'
 
 const props = { title: 'Mods', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as never
 
@@ -482,7 +482,7 @@ test('in a VS Code session the Mods pane does not open at the start; /mods still
   on('fs.list', async () => ({ value: [] }) as never)
   mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' })
   await $.session.start({ source: 'startup', cwd: '/work', surface: 'terminal', isInteractive: true } as never)
-  await clock.advance(MODS_FRONT_MS + 1000)
+  await clock.advance(FRONT_WATCH_MS)
   expect(opened, 'no Mods pane at the start in VS Code').not.toContain('mods')
   await $.command.run({ command: 'mods', args: '' } as never)
   await clock.settle()
@@ -569,13 +569,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
-// Ramzi's patch: at a session's start the Mods pane opens at once, so its tab is the left-most; the
-// other mods' panes open PANE_START_DELAY_MS later; after MODS_FRONT_MS it opens itself again with
-// focus, so it is the tab shown, unless it was closed by then.
-for (const closed of [false, true]) {
-  test(`at the start the Mods pane opens at once, then ${closed ? 'stays shut once closed' : 'comes to the front'} after MODS_FRONT_MS`, { timeoutMs: 20000 }, async ($, on) => {
+// Ramzi's patch: at a session's start the Mods pane opens at once, so its tab is the left-most. It is
+// the pane in front only when Git is not enabled or is switched off (FRONT_ORDER): then it takes the
+// front, and takes it back each time another mod's pane newly opens (its marker file), until every
+// enabled pane is open. With Git on it never takes the front: Git's pane does.
+for (const gitOn of [false, true]) {
+  test(`at the start the Mods pane opens at once, and ${gitOn ? 'leaves the front to Git' : 'keeps the front while the others open'}`, { timeoutMs: 20000 }, async ($, on) => {
     const opens: { id: string; focus?: boolean }[] = []
     const up = new Set<string>()
+    const shown = new Set<string>()
     on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
     on('session.id', async () => ({ value: 'sid-9' }) as never)
     on('command.register', async () => ({ value: undefined }) as never)
@@ -586,11 +588,15 @@ for (const closed of [false, true]) {
       up.add(id)
       return { value: { isPlaced: true } } as never
     })
-    on('ui.panes', async () => ({ value: [...up].map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }) as never)
+    // As in the app: only this plugin's own panes.
+    on('ui.panes', async () => ({ value: [...up].filter(id => id === 'mods').map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }) as never)
     on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
-    on('fs.exists', async () => ({ value: false }) as never)
+    on('fs.exists', async ($, e) => ({ value: [...shown].some(n => (e as { path: string }).path.endsWith(`/.shown-${n}-sid-9`)) }) as never)
+    const plugins = { 'mods@m': true, 'file-tree@m': true, 'context-inventory@m': true, ...(gitOn ? { 'git@m': true } : {}) }
     on('fs.read', async ($, e) => {
-      throw new Error(`ENOENT ${(e as { path: string }).path}`)
+      const path = (e as { path: string }).path
+      if (path.endsWith('/settings.json')) return { value: JSON.stringify({ enabledPlugins: plugins }) } as never
+      throw new Error(`ENOENT ${path}`)
     })
     on('fs.write', async () => ({ value: undefined }) as never)
     on('fs.list', async () => ({ value: [] }) as never)
@@ -599,27 +605,61 @@ for (const closed of [false, true]) {
     await $.session.start({ source: 'startup', cwd: '/work', surface: 'desktop', isInteractive: true } as never)
     await clock.settle()
     const mods = () => opens.filter(o => o.id === 'mods')
-    expect(mods(), 'open at once, without taking focus').toEqual([{ id: 'mods', focus: undefined }])
-    // The tab's ✕ before the front time.
-    if (closed) up.delete('mods')
-    await clock.advance(MODS_FRONT_MS - 1)
-    expect(mods().length, 'not yet in front').toBe(1)
-    await clock.advance(1)
-    expect(mods(), closed ? 'a closed pane is not opened again' : 'opened again, with focus').toEqual(closed ? [{ id: 'mods', focus: undefined }] : [{ id: 'mods', focus: undefined }, { id: 'mods', focus: true }])
-
-    if (closed) return
-    // Another mod's pane opening late takes the front; the Mods pane comes back in front of it.
-    up.add('context-inventory')
-    await clock.advance(1000)
-    expect(mods().length, 'back in front after a late pane opened').toBe(3)
-    await clock.advance(1000)
+    if (gitOn) {
+      shown.add('git')
+      shown.add('file-tree')
+      await clock.advance(FRONT_WATCH_MS)
+      expect(mods(), 'opened once, never brought to the front').toEqual([{ id: 'mods', focus: undefined }])
+      return
+    }
+    expect(mods(), 'opened at once, then brought to the front').toEqual([{ id: 'mods', focus: undefined }, { id: 'mods', focus: true }])
+    // Another mod's pane opening takes the front; the Mods pane takes it back.
+    shown.add('file-tree')
+    await clock.advance(FRONT_POLL_MS)
+    expect(mods().length, 'back in front after File Tree opened').toBe(3)
+    await clock.advance(FRONT_POLL_MS * 4)
     expect(mods().length, 'no new pane: it leaves the front alone').toBe(3)
-    up.add('file-preview')
-    await clock.advance(1000)
-    expect(mods().length, "the person's Preview tab keeps the front").toBe(3)
-    await clock.advance(20_000)
-    up.add('tasks-agents')
-    await clock.advance(1000)
-    expect(mods().length, 'after the watch ends, a new pane keeps the front').toBe(3)
+    shown.add('context-inventory')
+    await clock.advance(FRONT_POLL_MS)
+    expect(mods().length, 'back in front after the last pane opened').toBe(4)
+    // Every enabled pane is open: the watch is over, and a pane opened again keeps the front.
+    shown.delete('file-tree')
+    await clock.advance(FRONT_POLL_MS)
+    shown.add('file-tree')
+    await clock.advance(FRONT_POLL_MS * 2)
+    expect(mods().length, 'after the watch ends, a pane keeps the front').toBe(4)
   })
 }
+
+test('a Mods pane closed before the others open is not opened again to take the front', { timeoutMs: 20000 }, async ($, on) => {
+  const opens: { id: string; focus?: boolean }[] = []
+  const up = new Set<string>()
+  const shown = new Set<string>()
+  on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
+  on('session.id', async () => ({ value: 'sid-9' }) as never)
+  on('command.register', async () => ({ value: undefined }) as never)
+  const clock = mock.clock(on, { now: new Date(2026, 10, 29, 12, 0).getTime() })
+  on('ui.open', async ($, e) => {
+    const { id, focus } = e as { id: string; focus?: boolean }
+    opens.push({ id, focus })
+    up.add(id)
+    return { value: { isPlaced: true } } as never
+  })
+  on('ui.panes', async () => ({ value: [...up].map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }) as never)
+  on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
+  on('fs.exists', async ($, e) => ({ value: [...shown].some(n => (e as { path: string }).path.endsWith(`/.shown-${n}-sid-9`)) }) as never)
+  on('fs.read', async ($, e) => {
+    const path = (e as { path: string }).path
+    if (path.endsWith('/settings.json')) return { value: JSON.stringify({ enabledPlugins: { 'mods@m': true, 'file-tree@m': true } }) } as never
+    throw new Error(`ENOENT ${path}`)
+  })
+  on('fs.write', async () => ({ value: undefined }) as never)
+  on('fs.list', async () => ({ value: [] }) as never)
+  mock.env(on, { HOME: '/home/tom' })
+  await $.session.start({ source: 'startup', cwd: '/work', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  up.delete('mods')
+  shown.add('file-tree')
+  await clock.advance(FRONT_WATCH_MS)
+  expect(opens.filter(o => o.id === 'mods').length, 'not opened again after its ✕').toBe(2)
+})

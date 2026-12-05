@@ -6,7 +6,7 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { loadGraph, loadPrs, loadRepos, noteEdit } from './load'
 import { OFF_LINE, renderBand, renderPane } from './pane'
-import { appendLog, endPane, findPaths, inVsCode, loadCloud, markPane, paneTurn, readSwitches, servePane, startPane } from './platform'
+import { appendLog, endPane, findPaths, frontWatch, inVsCode, loadCloud, markPane, paneTurn, readSwitches, servePane, startPane } from './platform'
 import { pick, pickCommit, press, toggleMenu } from './press'
 import { TITLE, get, run, set } from './state'
 
@@ -122,9 +122,13 @@ export const register: Register = on => {
       await $.command.register({ name: 'git', description: 'Open the Git pane: the branch graph and your open PRs', immediate: true })
       await startPane($, NAME, 'git', await $.session.id().catch(() => '')).catch(err => log($, 'pane start', err))
       await readSwitch($)
-      // After the Mods pane, whose tab is the left-most, at its turn in PANE_ORDER (Mods-2).
-      void paneTurn($, NAME).then(() => {
-        if (!off) void openPane($).catch(err => log($, 'open at start', err))
+      // After the Mods pane, whose tab is the left-most, at its turn in PANE_ORDER (Mods-2); then it
+      // keeps the front while the later panes open (frontWatch, FRONT_ORDER).
+      const sid = await $.session.id().catch(() => '')
+      void paneTurn($, NAME).then(async () => {
+        if (off) return
+        await openPane($).catch(err => log($, 'open at start', err))
+        frontWatch($, NAME, 'git', sid, () => $.ui.open({ id: 'git', title: TITLE, focus: true }))
       })
       switchTimer?.cancel()
       switchTimer = $.clock.every(SWITCH_POLL_MS, () => void readSwitch($))

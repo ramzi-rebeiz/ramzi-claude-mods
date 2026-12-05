@@ -87,3 +87,10 @@ Svg), none of which takes a title, and an interactive Svg laid over it would tak
 (checked 2026-12-04). So a clickable control's tip goes in room already there, on the layer's
 report of the pointer (`hit.tsx`'s `{ over }`, File Tree's `button.tsx`); Ramzi likes Git's
 tab-strip hint for this.
+
+**Build-14. Never read a mod's `session.start` as a new chat.** The engine's event carries only
+`cwd`, `surface` and `isInteractive`, no `source` (that is the settings hooks' `SessionStart`),
+and it fires again at a mod's reload and at a resume. A chat's first start is the one that finds no
+marker of its own for that session id and leaves one (Tasks and Agents' `offAtStart`); a fork has a
+new session id. And never read another mod's pane from `$.ui.panes()`, which lists only the asking
+plugin's own: read the `.shown-` markers (`paneTurn`, `frontWatch` in `platform.ts`).

@@ -843,6 +843,19 @@ async function setOff($: EngineInterface, value: boolean) {
 
 // Ramzi's patch: the key for the bar above the prompt; it is written only as false, shown deletes it.
 const BAND_KEY = `${NAME}:band`
+// The engine's session.start says nothing of why it fired, and it fires again at a reload and a
+// resume: so a chat's first start is the one that finds no .started-<mod>-<sid> marker, which it then
+// leaves. A fork has a new session id, so it counts as new.
+async function offAtStart($: EngineInterface, sid: string) {
+  if (!sid) return
+  const mark = `${claudeDirOf($)}/mods/.started-${NAME}-${sid}`
+  if (await $.fs.exists(mark).catch(() => true)) return
+  await mkdirs($, `${claudeDirOf($)}/mods`)
+  await $.fs.write(mark, '')
+  const json = await readSwitches($)
+  if (json && json[NAME] !== false) await writeSwitches($, { ...json, [NAME]: false })
+}
+
 async function readSwitch($: EngineInterface) {
   try {
     // Ramzi's patch: a broken file (null) changes nothing: it never turns the mod off, nor on.
@@ -1605,6 +1618,10 @@ export const register: Register = on => {
     }).catch(err => log($, `register step tool: ${String(err)}`))
     // Ramzi's patch: no status line; cleared once here, as an earlier version may have set one.
     $.ui.status(undefined)
+    // Ramzi's patch: a new chat starts with this mod switched off (2026-12-05); switched on, it stays
+    // on until the next new chat. The switch is one file for every chat (Mods-1), so a new chat turns
+    // it off in the chats already open too.
+    await offAtStart($, sessionId).catch(err => log($, `off at start: ${String(err)}`))
     await readSwitch($)
     // Ramzi's patch: no request from before a reload is answered, and the marker follows the pane.
     await startPane($, NAME, PANE, sessionId).catch(err => log($, `pane start: ${String(err)}`))

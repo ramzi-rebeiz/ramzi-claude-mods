@@ -200,10 +200,9 @@ export async function appendLog($: EngineInterface, name: string, line: string) 
 // the mod answers on its next poll and keeps .shown-<id>-<sid> there exactly while its pane is open
 // in that chat, which the eye reads.
 // Ramzi's patch: the start order of the mods' panes. The Mods pane opens at once, so its tab is the
-// left-most; every other mod opens its pane this long after its start; then the Mods pane brings
-// itself to the front, so it is the one shown when a session starts.
+// left-most; every other mod opens its pane this long after its start; then the front pane
+// (FRONT_ORDER) brings itself to the front, so it is the one shown when a session starts.
 export const PANE_START_DELAY_MS = 800
-export const MODS_FRONT_MS = 2500
 // Ramzi's patch: the tabs' order after Mods: Git, File Tree, Tasks and Agents, Context Inventory, each
 // by its plugin name and its pane's id. A clock cannot keep it: the mods' session.start hooks run one
 // after another, each starting when the one before it is done, so a delay counted from each hook
@@ -255,6 +254,52 @@ export function paneTurn($: EngineInterface, name: string): Promise<void> {
     }
     $.clock.after(PANE_START_DELAY_MS, tick)
   })
+}
+
+// Ramzi's patch: the pane shown once a session's panes are open: Git's, its PRs tab the one Ramzi
+// reads first (2026-12-05); the Mods pane when Git is not enabled or is switched off. Every open
+// takes the front, so the front mod takes it back each time another mod's pane newly opens, for
+// FRONT_WATCH_MS or until every enabled pane is open. It reads the markers (markPane), never
+// $.ui.panes(), which lists only this plugin's own panes: the Mods pane watched that, saw no other
+// pane open, and a late Context Inventory kept the front. A tab the person picks while no pane opens
+// stays theirs, and a front pane the person closed is not opened again.
+export const FRONT_ORDER: readonly string[] = ['git', 'mods']
+export const FRONT_WATCH_MS = 15_000
+export const FRONT_POLL_MS = 500
+// The pane mods this session opens, in PANE_ORDER: enabled in settings.json, not switched off.
+async function liveMods($: EngineInterface): Promise<string[]> {
+  const enabled = await enabledMods($)
+  const off = (await readSwitches($)) ?? {}
+  return PANE_ORDER.map(p => p.name).filter(n => enabled.has(n) && off[n] !== false)
+}
+// Watches from now as the front mod `name` whose pane is `pane`; `focus` brings that pane to the front.
+// Any other mod returns at its first look.
+export function frontWatch($: EngineInterface, name: string, pane: string, sid: string, focus: () => Promise<unknown>): void {
+  if (!sid) return
+  let seen: Set<string> | null = null
+  let waited = 0
+  const look = async (): Promise<boolean> => {
+    const live = await liveMods($)
+    if (FRONT_ORDER.find(n => n === 'mods' || live.includes(n)) !== name) return false
+    if (!(await $.ui.panes().then(ps => ps.some(p => p.id === pane), () => false))) return false
+    const others = live.filter(n => n !== name)
+    const shown = new Set<string>()
+    for (const n of others) if (await $.fs.exists(paneFile($, 'shown', n, sid)).catch(() => false)) shown.add(n)
+    const fresh = seen === null || [...shown].some(n => !seen?.has(n))
+    seen = shown
+    if (fresh) await focus()
+    return shown.size < others.length
+  }
+  const tick = () => {
+    void look().then(
+      more => {
+        waited += FRONT_POLL_MS
+        if (more && waited < FRONT_WATCH_MS) $.clock.after(FRONT_POLL_MS, tick)
+      },
+      () => undefined,
+    )
+  }
+  tick()
 }
 
 export type PaneFile = 'open' | 'close' | 'shown'

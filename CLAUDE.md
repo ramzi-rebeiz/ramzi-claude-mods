@@ -31,9 +31,10 @@ pane does not open at the start.
 
 **Mods-2. Open every mod's pane at a session's start, and again when it is switched on.** At the
 start each pane mod opens its own pane unless it is switched off (Mods-1): the Mods pane first, so
-its tab is the left-most, the others each at its turn in `PANE_ORDER` (`paneTurn` in `platform.ts`), and then the Mods
-pane comes to the front, so it is the one shown; for its first `FRONT_WATCH_MS` it comes back to the
-front whenever another mod's pane opens late. Switched on later, the
+its tab is the left-most, the others each at its turn in `PANE_ORDER` (`paneTurn` in `platform.ts`), and the pane
+`FRONT_ORDER` names (Git's; the Mods pane when Git is off) takes the front each time another pane
+opens, so it is the one shown once all are open (`frontWatch`; Build-14 in
+[building.md](building.md) says how a mod sees another's pane). Tasks and Agents is the one mod a new chat switches off (Ramzi, 2026-12-05). Switched on later, the
 Mods pane leaves the same open request its eye leaves, and the mod serves it on its next poll.
 Nothing else opens a pane by itself: no subagent, tool call or selection. One pane is the exception
 and opens only on demand, never at a start: File Tree's Preview tab (`file-preview`, desktop only),
